@@ -809,6 +809,8 @@ const DataGrid = ({
     // For single-select, we handle click selection manually to support toggle behavior
     enableClickSelection: multiSelect ? !checkboxSelect : false,
     headerCheckbox: checkboxSelect && multiSelect,
+    // AG Grid's default of 'all' would also select and clear rows hidden by a column filter.
+    selectAll: 'filtered',
     // A checkbox that can never be checked still takes focus, so it is hidden rather than disabled.
     ...(isRowSelectable && { isRowSelectable, hideDisabledCheckboxes: true }),
   }), [multiSelect, checkboxSelect, isRowSelectable]);
