@@ -216,8 +216,8 @@ const Associations = () => {
   useEffect(() => {
     if(selectedBlock && vNets) {
       const blockVnets = Array.isArray(selectedBlock.vnets) ? selectedBlock.vnets : [];
-      const blockVnetIds = blockVnets.map(vnet => vnet.id).sort();
-      const selectedIds = selectedRows.map(row => row.id).sort();
+      const blockVnetIds = blockVnets.map(vnet => vnet.id.toLowerCase()).sort();
+      const selectedIds = selectedRows.map(row => row.id.toLowerCase()).sort();
       setUnchanged(isEqual(blockVnetIds, selectedIds));
     } else {
       setUnchanged(true);
@@ -282,7 +282,9 @@ const Associations = () => {
           setVNets(newVNetData);
 
           // Set initial selection based on block vnets
-          const selection = newVNetData.filter(vnet => blockVnets.some(bv => bv.id === vnet.id));
+          // Stored IDs keep the casing they were associated with, which can differ from Azure's.
+          const blockIds = new Set(blockVnets.map(vnet => vnet.id.toLowerCase()));
+          const selection = newVNetData.filter(vnet => blockIds.has(vnet.id.toLowerCase()));
           setInitialSelection(selection);
           setSelectedRows(selection);
         } catch (e) {
