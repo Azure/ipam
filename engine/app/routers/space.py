@@ -810,7 +810,7 @@ async def update_space(
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
     scrubbed_patch = jsonpatch.JsonPatch(await scrub_space_patch(patch, space, tenant_id))
@@ -1244,7 +1244,7 @@ async def update_block(
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
     scrubbed_patch = jsonpatch.JsonPatch(await scrub_block_patch(patch, space, block, tenant_id))
@@ -1953,7 +1953,7 @@ async def update_ext_network(
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
     scrubbed_patch = jsonpatch.JsonPatch(await scrub_ext_network_patch(patch, space, block, external, tenant_id))
@@ -2250,7 +2250,7 @@ async def update_ext_subnet(
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
     scrubbed_patch = jsonpatch.JsonPatch(await scrub_ext_subnet_patch(patch, space, block, external, subnet, tenant_id))
@@ -2747,7 +2747,7 @@ async def update_ext_endpoint(
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
     scrubbed_patch = jsonpatch.JsonPatch(await scrub_ext_endpoint_patch(patch, space, block, external, subnet, endpoint, tenant_id))

@@ -396,6 +396,25 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $currentSpace.Name | Should -Be 'TestSpaceA'
       $currentSpace.Desc | Should -Be 'Test Space A'
     }
+
+    # PATCH /api/spaces/{space}
+    It 'Reject Space Patch with a Path That Is Not a JSON Pointer' {
+      $update = @(
+        @{
+          op = 'replace'
+          path = 'desc'
+          value = 'ShouldNotApply'
+        }
+      )
+
+      { Update-ApiResource '/spaces/TestSpaceA' $update } | Should -Throw -ExpectedMessage '*400*'
+
+      $space, $spaceStatus = Get-ApiResource '/spaces/TestSpaceA'
+
+      $spaceStatus | Should -Be 200
+
+      $space.Desc | Should -Be 'Test Space A'
+    }
   }
 
   Context 'Blocks' {
@@ -2814,6 +2833,23 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     It 'Returns an error removing a view that is not saved' {
 
       { Update-ApiResource '/users/me' @(@{ op = 'remove'; path = "/views/$($script:testViewKey)" }) } | Should -Throw -ExpectedMessage '*409*'
+    }
+
+    # PATCH /api/users/me
+    It 'Returns an error for a path that is not a JSON Pointer' {
+
+      { Update-ApiResource '/users/me' @(@{ op = 'replace'; path = 'darkMode'; value = $false }) } | Should -Throw -ExpectedMessage '*400*'
+    }
+
+    # PATCH /api/users/me
+    It 'Ignores a path nested inside a view' {
+
+      $null, $status = Update-ApiResource '/users/me' @(@{ op = 'add'; path = "/views/$($script:testViewKey)/columnState"; value = @{} })
+
+      $status | Should -Be 200
+
+      $me, $null = Get-ApiResource '/users/me?expand=true'
+      $me.views.PSObject.Properties[$script:testViewKey] | Should -BeNullOrEmpty
     }
 
     # PATCH /api/users/me

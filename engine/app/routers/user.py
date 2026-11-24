@@ -75,19 +75,19 @@ async def scrub_patch(patch):
     allowed_ops = [
         {
             "ops": ["replace"],
-            "path": "/apiRefresh",
+            "path": "/apiRefresh$",
             "valid": "(?:(?:^|, )(5|10|15|30))+$",
             "error": "apiRefresh must have a value in [5|10|15|30]."
         },
         {
             "ops": ["replace"],
-            "path": "/darkMode",
+            "path": "/darkMode$",
             "valid": "^(?:true|false)$",
             "error": "darkMode must be 'true' or 'false'."
         },
         {
             "ops": ["add", "replace"],
-            "path": f"/views/({VIEW_NAMES})",
+            "path": f"/views/({VIEW_NAMES})$",
             "valid": ViewSettings,
             "error": f"Valid views are [{VIEW_NAMES}]."
         },
@@ -234,13 +234,13 @@ async def update_user(
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
     try:
         scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch))
         user_data['data'] = scrubbed_patch.apply(user_data['data'], in_place = True)
-    except jsonpatch.JsonPatchConflict as e:
+    except (jsonpatch.JsonPatchConflict, jsonpatch.JsonPointerException) as e:
         raise HTTPException(status_code=409, detail=str(e).capitalize())
 
     await cosmos_replace(user_query[0], user_data)
