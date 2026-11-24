@@ -299,8 +299,11 @@ const Planner = () => {
               </li>
             )}
             renderOption={(props, option) => {
+              // MUI passes a key built from the option's label, which would override our own once spread
+              const { key, ...optionProps } = props;
+
               return (
-                <li key={option.id} {...props}>
+                <li key={option.id} {...optionProps}>
                   {option.name}
                 </li>
               );
