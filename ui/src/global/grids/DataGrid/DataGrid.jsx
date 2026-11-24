@@ -497,6 +497,7 @@ CombinedOverlay.displayName = 'CombinedOverlay';
  * @param {Function} props.onRowSelectionChanged - Callback when selection changes (receives array for multiSelect, single row otherwise)
  * @param {boolean} props.multiSelect - Enable multi-row selection (default: false)
  * @param {boolean} props.checkboxSelect - Show checkboxes and only allow selection via checkbox click (default: false)
+ * @param {boolean} props.readOnlySelection - Show initialSelectedRows as selected without letting the user change the selection (default: false)
  * @param {Array} props.extraMenuItems - Additional menu items for the header dropdown
  * @param {Array} props.initialSelectedRows - Rows to select initially
  * @param {Object} props.rowClassRules - AG Grid row class rules for conditional row styling
@@ -517,6 +518,7 @@ const DataGrid = ({
   onRowSelectionChanged,
   multiSelect = false,
   checkboxSelect = false,
+  readOnlySelection = false,
   extraMenuItems = [],
   initialSelectedRows = [],
   rowClassRules = {},
@@ -806,14 +808,16 @@ const DataGrid = ({
   const rowSelection = useMemo(() => ({
     mode: multiSelect ? 'multiRow' : 'singleRow',
     checkboxes: checkboxSelect,
-    // For single-select, we handle click selection manually to support toggle behavior
-    enableClickSelection: multiSelect ? !checkboxSelect : false,
+    // For single-select, we handle click selection manually to support toggle behavior.
+    // Keyboard selection needs a focused cell, which suppressCellFocus rules out, so with
+    // no checkboxes and no click selection the user has no way to change a read-only selection.
+    enableClickSelection: (multiSelect && !readOnlySelection) ? !checkboxSelect : false,
     headerCheckbox: checkboxSelect && multiSelect,
     // AG Grid's default of 'all' would also select and clear rows hidden by a column filter.
     selectAll: 'filtered',
     // A checkbox that can never be checked still takes focus, so it is hidden rather than disabled.
     ...(isRowSelectable && { isRowSelectable, hideDisabledCheckboxes: true }),
-  }), [multiSelect, checkboxSelect, isRowSelectable]);
+  }), [multiSelect, checkboxSelect, readOnlySelection, isRowSelectable]);
 
   // ============================================================================
   // Event Handlers
@@ -991,7 +995,7 @@ const DataGrid = ({
     }
 
     // Only handle clicks for single-select mode
-    if (multiSelect || !onRowSelectionChanged) return;
+    if (multiSelect || readOnlySelection || !onRowSelectionChanged) return;
 
     const clickedNode = event.node;
     const wasSelected = clickedNode.isSelected();
@@ -1005,7 +1009,7 @@ const DataGrid = ({
       clickedNode.setSelected(true);
       onRowSelectionChanged(event.data);
     }
-  }, [multiSelect, onRowSelectionChanged, onRowClicked]);
+  }, [multiSelect, readOnlySelection, onRowSelectionChanged, onRowClicked]);
 
   // Handle cell double-click - copies value to clipboard by default
   const handleCellDoubleClick = useCallback((params) => {

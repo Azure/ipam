@@ -630,6 +630,7 @@ const Associations = () => {
             extraMenuItems={extraMenuItems}
             multiSelect={true}
             checkboxSelect={isAdmin}
+            readOnlySelection={!isAdmin}
             isLoading={sending || refreshing}
             initialSelectedRows={initialSelection}
             onRowSelectionChanged={handleSelectionChanged}
