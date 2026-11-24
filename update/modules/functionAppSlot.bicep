@@ -49,12 +49,12 @@ resource functionApp 'Microsoft.Web/sites@2022-03-01' existing = {
 }
 
 // Live production app settings, read at deploy time to preserve user-added extras
-// AND deployment-owned secrets (storage connection string, content share, App Insights key)
+// AND deployment-owned secrets (storage connection string, App Insights key)
 var liveAppSettings = list('${functionApp.id}/config/appsettings', '2022-03-01').properties
 
 // Canonical baseline keys that Azure IPAM owns and enforces.
 // IMPORTANT: keep in sync with deploy/modules/functionApp.bicep (functionAppSiteConfig).
-// Storage/content-share/App Insights settings are intentionally NOT enforced here; they are
+// Storage/App Insights settings are intentionally NOT enforced here; they are
 // preserved as-is from the live site. Any user settings beyond these keys are also preserved.
 var canonicalBaseline = union(
   {
@@ -97,6 +97,14 @@ var canonicalBaseline = union(
 // values users have customized over time (e.g. version-pinned Key Vault secret references).
 var mergedSettings = union(canonicalBaseline, liveAppSettings)
 
+// Production's content share is left off: a slot sharing it would serve, and deploy over, production's code.
+// Supplied at creation without it, the platform generates a unique share, as Microsoft prescribes for slot
+// definitions. Applied later through config/appsettings instead, a missing share is rejected.
+var slotAppSettings = map(
+  filter(items(mergedSettings), setting => setting.key != 'WEBSITE_CONTENTSHARE'),
+  setting => { name: setting.key, value: setting.value }
+)
+
 // Replicate user VNet integration (regional) onto the slot, if present on production
 var prodSubnetId = functionApp.properties.?virtualNetworkSubnetId ?? ''
 
@@ -123,15 +131,9 @@ resource functionAppStagingSlot 'Microsoft.Web/sites/slots@2022-03-01' = {
       acrUserManagedIdentityID: acrUseManagedIdentity ? managedIdentityClientId : null
       linuxFxVersion: linuxFxVersion
       healthCheckPath: '/api/status'
+      appSettings: slotAppSettings
     }
   }
-}
-
-// Merged app settings (object map) applied via the dedicated appsettings config
-resource functionAppStagingSlotAppSettings 'Microsoft.Web/sites/slots/config@2022-03-01' = {
-  name: 'appsettings'
-  parent: functionAppStagingSlot
-  properties: mergedSettings
 }
 
 resource functionAppStagingSlotLogs 'Microsoft.Web/sites/slots/config@2022-03-01' = {
@@ -151,19 +153,6 @@ resource functionAppStagingSlotLogs 'Microsoft.Web/sites/slots/config@2022-03-01
         retentionInMb: 50
       }
     }
-  }
-}
-
-// Mark content-share settings as slot-sticky so a future swap never crosses the file share.
-// Container function apps don't use a content share, so this only applies to non-container plans.
-resource functionAppSlotConfigNames 'Microsoft.Web/sites/config@2022-03-01' = if (!deployAsContainer) {
-  name: 'slotConfigNames'
-  parent: functionApp
-  properties: {
-    appSettingNames: [
-      'WEBSITE_CONTENTAZUREFILECONNECTIONSTRING'
-      'WEBSITE_CONTENTSHARE'
-    ]
   }
 }
 

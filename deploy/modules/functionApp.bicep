@@ -166,11 +166,11 @@ var functionAppSiteConfig = {
   )
 }
 
-// Settings that must remain with their slot during a swap (not swapped)
-var functionAppStickySettingNames = [
-  'WEBSITE_CONTENTAZUREFILECONNECTIONSTRING'
-  'WEBSITE_CONTENTSHARE'
-]
+// A slot sharing production's content share would serve, and deploy over, production's code. Leaving it unset
+// on the slot lets the platform generate a unique one, as Microsoft prescribes for slot definitions.
+var functionAppSlotSiteConfig = union(functionAppSiteConfig, {
+  appSettings: filter(functionAppSiteConfig.appSettings, setting => setting.name != 'WEBSITE_CONTENTSHARE')
+})
 
 resource storageAccount 'Microsoft.Storage/storageAccounts@2021-06-01' existing = {
   name: storageAccountName
@@ -212,7 +212,8 @@ resource functionAppStagingSlot 'Microsoft.Web/sites/slots@2021-03-01' = {
   name: 'staging'
   parent: functionApp
   location: location
-  kind: 'functionapp,linux'
+  // A slot's kind must match production's, which the platform sets to include 'container' for container images
+  kind: deployAsContainer ? 'functionapp,linux,container' : 'functionapp,linux'
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
@@ -224,16 +225,7 @@ resource functionAppStagingSlot 'Microsoft.Web/sites/slots@2021-03-01' = {
     httpsOnly: true
     serverFarmId: functionPlan.id
     keyVaultReferenceIdentity: managedIdentityId
-    siteConfig: functionAppSiteConfig
-  }
-}
-
-// Mark content-share settings as slot-sticky so a future swap never crosses the file share
-resource functionAppSlotConfigNames 'Microsoft.Web/sites/config@2021-03-01' = {
-  name: 'slotConfigNames'
-  parent: functionApp
-  properties: {
-    appSettingNames: functionAppStickySettingNames
+    siteConfig: functionAppSlotSiteConfig
   }
 }
 

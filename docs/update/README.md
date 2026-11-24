@@ -292,7 +292,6 @@ Drift that may be detected and remediated:
 | Health check             | Configures the `/api/status` health check endpoint if missing                                         |
 | App settings             | Adds any missing baseline settings, and removes settings that no longer apply to your deployment type |
 | Staging slot             | Creates the `staging` deployment slot if missing (see [Staging Slots](#staging-slots))                |
-| Slot-specific settings   | Marks Function App content-share settings so they never follow a slot swap                            |
 
 Key behaviors:
 

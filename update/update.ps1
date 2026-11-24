@@ -1277,30 +1277,17 @@ function Get-IpamDriftPlan {
       -ForceRunFromPackage $ForceRunFromPackage
   }
 
-  # Content-share settings must stay with their slot during a swap (non-container Functions only)
-  $stickyMissing = @()
-
-  if ($IsFunction -and -not $IsContainer) {
-    $stickyNames = @('WEBSITE_CONTENTAZUREFILECONNECTIONSTRING', 'WEBSITE_CONTENTSHARE')
-    $slotConfigNames = Get-AzWebAppSlotConfigName -ResourceGroupName $ResourceGroupName -Name $AppName -ErrorAction SilentlyContinue
-    $currentSticky = @($slotConfigNames.AppSettingNames)
-
-    $stickyMissing = @($stickyNames | Where-Object { $_ -notin $currentSticky })
-  }
-
   return [PSCustomObject]@{
     ProdDrift        = $prodDrift
     SlotDrift        = $slotDrift
     Slot             = $slot
     SlotContext      = $slotContext
-    StickyMissing    = $stickyMissing
     IsFunction       = $IsFunction
     IsContainer      = $IsContainer
     HasDrift         = (
       $prodDrift.HasDrift -or
       ($slotDrift -and $slotDrift.HasDrift) -or
-      ($slotContext -and $slotContext.Supported) -or
-      ($stickyMissing.Count -gt 0)
+      ($slotContext -and $slotContext.Supported)
     )
   }
 }
@@ -1410,10 +1397,6 @@ function Show-IpamDriftPlan {
     }
   }
 
-  if ($Plan.StickyMissing.Count -gt 0) {
-    & $write 'Slot Settings' "mark slot-specific: $($Plan.StickyMissing -join ', ')"
-  }
-
   Write-Host
 
   if ($Plan.SlotContext -and -not $Plan.SlotContext.Supported) {
@@ -1468,23 +1451,6 @@ function Invoke-IpamDriftRemediation {
 
   if ($Plan.SlotContext -and $Plan.SlotContext.Supported) {
     New-IpamStagingSlot -SlotContext $Plan.SlotContext
-  }
-
-  if ($Plan.StickyMissing.Count -gt 0) {
-    Write-Host "🔧 Marking slot-specific app settings..." -ForegroundColor Cyan -NoNewline
-
-    try {
-      $slotConfigNames = Get-AzWebAppSlotConfigName -ResourceGroupName $ResourceGroupName -Name $AppName -ErrorAction SilentlyContinue
-      $names = @($slotConfigNames.AppSettingNames) + $Plan.StickyMissing | Where-Object { $_ } | Select-Object -Unique
-
-      Set-AzWebAppSlotConfigName -ResourceGroupName $ResourceGroupName -Name $AppName -AppSettingNames $names | Out-Null
-
-      Write-Host " ✅ Done" -ForegroundColor Green
-    }
-    catch {
-      Write-Host " ⚠️  Skipped" -ForegroundColor Yellow
-      Write-LogFile -Message "Unable to update slotConfigNames: $($_.Exception.Message)" -Level "WARNING" -ErrorRecord $_
-    }
   }
 }
 
