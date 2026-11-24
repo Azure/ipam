@@ -159,9 +159,10 @@ Restart-AzWebApp -ResourceGroupName "<your-ipam-rg>" -Name "<your-ipam-app>"
 Restart-AzWebAppSlot -ResourceGroupName "<your-ipam-rg>" -Name "<your-ipam-app>" -Slot "staging"
 
 # Function App
-$function = Get-AzFunctionApp -ResourceGroupName "<your-ipam-rg>" -Name "<your-ipam-function>"
+# The App Service cmdlets manage Function Apps too, and keep working when Azure adds a Functions runtime the Az.Functions cmdlets don't recognize
+$function = Get-AzWebApp -ResourceGroupName "<your-ipam-rg>" -Name "<your-ipam-function>"
 (Invoke-AzRestMethod -Method POST -Path "$($function.Id)/config/configreferences/appsettings/refresh?api-version=2022-03-01").StatusCode
-Restart-AzFunctionApp -ResourceGroupName "<your-ipam-rg>" -Name "<your-ipam-function>" -Force
+Restart-AzWebApp -ResourceGroupName "<your-ipam-rg>" -Name "<your-ipam-function>"
 
 # Function App Staging Slot (Only If It's Running)
 (Invoke-AzRestMethod -Method POST -Path "$($function.Id)/slots/staging/config/configreferences/appsettings/refresh?api-version=2022-03-01").StatusCode

@@ -7,7 +7,6 @@
 # Set minimum version requirements
 #Requires -Version 7.2
 #Requires -Modules @{ ModuleName="Az.Accounts"; ModuleVersion="2.16.0"}
-#Requires -Modules @{ ModuleName="Az.Functions"; ModuleVersion="4.0.7"}
 #Requires -Modules @{ ModuleName="Az.Resources"; ModuleVersion="6.16.0"}
 #Requires -Modules @{ ModuleName="Az.Websites"; ModuleVersion="3.2.0"}
 #Requires -Modules @{ ModuleName="Microsoft.Graph.Authentication"; ModuleVersion="2.0.0"}
@@ -1502,7 +1501,8 @@ process {
 
         Write-Host "INFO: Restarting Function App" -ForegroundColor Green
 
-        Restart-AzFunctionApp -Name $deployment.Outputs["appServiceName"].Value -ResourceGroupName $deployment.Outputs["resourceGroupName"].Value -Force | Out-Null
+        # Restart-AzFunctionApp first downloads the Functions runtime stacks, and fails whenever Azure adds one it doesn't recognize
+        Restart-AzWebApp -Name $deployment.Outputs["appServiceName"].Value -ResourceGroupName $deployment.Outputs["resourceGroupName"].Value | Out-Null
       }
       else {
         Write-Host "INFO: Building App container (" -ForegroundColor Green -NoNewline

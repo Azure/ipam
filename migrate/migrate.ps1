@@ -213,51 +213,37 @@ function Restart-IpamApp {
     [Parameter(Mandatory=$true)]
     [string]$AppName,
     [Parameter(Mandatory=$true)]
-    [string]$ResourceGroupName,
-    [Parameter(Mandatory=$false)]
-    [switch]$Function
+    [string]$ResourceGroupName
   )
 
-  $restartRetries = 5
-  $restartSuccess = $False
+  # Restart-AzWebApp restarts App Services and Function Apps alike. Restart-AzFunctionApp first downloads
+  # the Functions runtime stacks, and fails whenever Azure adds one it doesn't recognize.
+  $restartAttempts = 5
+  $restartDelaySeconds = 5
 
-  do {
+  for ($attempt = 1; $attempt -le $restartAttempts; $attempt++) {
     Write-Host "🔄 Restarting application..." -ForegroundColor Cyan -NoNewline
 
     try {
-      if ($Function) {
-        Restart-AzFunctionApp `
-          -Name $AppName `
-          -ResourceGroupName $ResourceGroupName `
-          -ErrorVariable restartErr `
-          -ErrorAction SilentlyContinue `
-          -Force `
-          | Out-Null
-      } else {
-        Restart-AzWebApp `
-          -Name $AppName `
-          -ResourceGroupName $ResourceGroupName `
-          -ErrorVariable restartErr `
-          -ErrorAction SilentlyContinue `
-          | Out-Null
-      }
+      Restart-AzWebApp -Name $AppName -ResourceGroupName $ResourceGroupName -ErrorAction Stop | Out-Null
 
-      if ($restartErr) {
-        throw $restartErr
-      }
-
-      $restartSuccess = $True
       Write-Host " ✅ Success" -ForegroundColor Green
-    } catch {
-      if($restartRetries -gt 0) {
+      return
+    }
+    catch {
+      if ($attempt -lt $restartAttempts) {
         Write-Host " ⚠️  Restart failed, retrying..." -ForegroundColor Yellow
-        $restartRetries--
-      } else {
+        Write-LogFile -Message "Restart attempt $attempt of $restartAttempts failed: $($_.Exception.Message)" -Level "WARNING" -ErrorRecord $_
+
+        # An immediate retry meets the same conflict or throttling, so give it a moment to clear
+        Start-Sleep -Seconds $restartDelaySeconds
+      }
+      else {
         Write-Host " ❌ Unable to restart application!" -ForegroundColor Red
-        throw $_
+        throw
       }
     }
-  } while ($restartSuccess -eq $False -and $restartRetries -gt 0)
+  }
 }
 
 function Get-AppSettingValue {
