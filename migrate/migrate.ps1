@@ -366,6 +366,34 @@ function Resolve-RegistryConfig {
   }
 }
 
+function Test-IsComposeDeployment {
+  param(
+    [Parameter(Mandatory = $false)]
+    [string]$LinuxFxVersion
+  )
+
+  return (-not [string]::IsNullOrWhiteSpace($LinuxFxVersion)) -and $LinuxFxVersion.StartsWith("COMPOSE|")
+}
+
+function Write-MigrationNotRequired {
+  <#
+    Explains that a deployment isn't a legacy Docker Compose deployment, which isn't an error:
+    this script only migrates those, so point the user to update.ps1 instead of throwing.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$AppName
+  )
+
+  Write-Section -Title "Migration Not Required"
+  Write-Host "WebApp '$AppName' is not a Docker Compose deployment. This script only migrates legacy" -ForegroundColor Yellow
+  Write-Host "Docker Compose deployments to the modern single-container model." -ForegroundColor Yellow
+  Write-Host
+  Write-Host "If this app is already a single-container deployment, use update.ps1 instead:" -ForegroundColor Yellow
+  Write-Host "  https://azure.github.io/ipam/#/update/README" -ForegroundColor Cyan
+  Write-Host
+}
+
 function Resolve-ContainerType {
   <#
     Resolves the container distro ('Debian' or 'RHEL') used to select the Dockerfile for the
@@ -758,16 +786,9 @@ function Get-WebAppDetail {
   # A non-Compose deployment isn't an error — this script only migrates legacy Docker Compose
   # deployments. Explain calmly and point the user to update.ps1 instead of throwing.
   $linuxFxVersion = $webApp.SiteConfig.LinuxFxVersion
-  if ([string]::IsNullOrWhiteSpace($linuxFxVersion) -or -not $linuxFxVersion.StartsWith("COMPOSE|")) {
+  if (-not (Test-IsComposeDeployment -LinuxFxVersion $linuxFxVersion)) {
     Write-Host " ℹ️  Skipped" -ForegroundColor Cyan
-
-    Write-Section -Title "Migration Not Required"
-    Write-Host "WebApp '$AppName' is not a Docker Compose deployment. This script only migrates legacy" -ForegroundColor Yellow
-    Write-Host "Docker Compose deployments to the modern single-container model." -ForegroundColor Yellow
-    Write-Host
-    Write-Host "If this app is already a single-container deployment, use update.ps1 instead:" -ForegroundColor Yellow
-    Write-Host "  https://azure.github.io/ipam/#/update/README" -ForegroundColor Cyan
-    Write-Host
+    Write-MigrationNotRequired -AppName $AppName
     exit 1
   }
 
@@ -1622,8 +1643,39 @@ try {
 
     $overrideWebApp = Get-AzWebApp -ResourceGroupName $overrideWebAppInfo.ResourceGroupName -Name $overrideWebAppInfo.ResourceName -ErrorAction Stop
 
-    $registryHost = Get-RegistryHost -LinuxFxVersion $overrideWebApp.SiteConfig.LinuxFxVersion
+    # A resource file names the resources, but the deployment must still be one auto-discovery would migrate
+    $overrideLinuxFxVersion = $overrideWebApp.SiteConfig.LinuxFxVersion
+    if (-not (Test-IsComposeDeployment -LinuxFxVersion $overrideLinuxFxVersion)) {
+      Write-MigrationNotRequired -AppName $overrideWebAppInfo.ResourceName
+      exit 1
+    }
+
+    $registryHost = Get-RegistryHost -LinuxFxVersion $overrideLinuxFxVersion
+    if ([string]::IsNullOrWhiteSpace($registryHost) -and [string]::IsNullOrWhiteSpace($details.ContainerRegistryResourceId)) {
+      throw [System.InvalidOperationException]::new("Unable to determine the container registry from the Docker Compose configuration for WebApp '$($overrideWebAppInfo.ResourceName)'. Add a 'Microsoft.ContainerRegistry/registries' entry naming it to '$($jsonFilePath.Name)'.")
+    }
+
     $registryConfig = Resolve-RegistryConfig -RegistryHost $registryHost -ResourceGroupName $overrideWebAppInfo.ResourceGroupName -AcrResourceId $details.ContainerRegistryResourceId
+
+    # Without an entry in the file, deploying would treat the app as using the public registry
+    if ($registryConfig.Mode -eq 'Divergent') {
+      Write-Section -Title "Container Registry Not Detected"
+      Write-Host "The container registry '$registryHost' is not the Azure IPAM public registry, and no" -ForegroundColor Yellow
+      Write-Host "matching Azure Container Registry was found in resource group '$($overrideWebAppInfo.ResourceGroupName)'." -ForegroundColor Yellow
+      Write-Host
+      Write-Host "Add a 'Microsoft.ContainerRegistry/registries' entry for it to '$($jsonFilePath.Name)'" -ForegroundColor Yellow
+      Write-Host "and re-run the migration. For guidance, see:" -ForegroundColor Yellow
+      Write-Host "  https://azure.github.io/ipam/#/migration/README" -ForegroundColor Cyan
+      Write-Host
+      Write-LogFile -Message "Container registry '$registryHost' could not be resolved and the JSON file declares none." -Level "ERROR"
+      exit 1
+    }
+
+    # A private ACR in the App Service's resource group needs no entry in the file, as auto-discovery finds it too
+    if ($registryConfig.Mode -eq 'PrivateManaged' -and [string]::IsNullOrWhiteSpace($details.ContainerRegistryResourceId)) {
+      $details.ContainerRegistryResourceId = $registryConfig.AcrResourceId
+      Write-LogFile -Message "Using private ACR discovered in the App Service's resource group: $($registryConfig.AcrResourceId)" -Level "INFO"
+    }
 
     $script:location = $overrideWebApp.Location
     $script:azureCloud = Get-AppSettingValue -AppSettings $overrideWebApp.SiteConfig.AppSettings -Name 'AZURE_ENV'
