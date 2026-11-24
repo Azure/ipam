@@ -1524,6 +1524,7 @@ try {
 
   $registryRepointed = $false
   $runFromPackageChanged = $false
+  $pythonRuntimeChanged = $false
 
   if (-not $driftPlan.HasDrift) {
     Write-Host "✅ Configuration is up to date, no changes required" -ForegroundColor Green
@@ -1538,6 +1539,8 @@ try {
 
       $runFromPackageChanged = $driftPlan.ProdDrift.AddSettings.Contains('WEBSITE_RUN_FROM_PACKAGE') -or
                                ($driftPlan.ProdDrift.RemoveSettings -contains 'WEBSITE_RUN_FROM_PACKAGE')
+
+      $pythonRuntimeChanged = -not $isContainer -and $driftPlan.ProdDrift.ConfigChanges.Contains('LinuxFxVersion')
 
       Invoke-IpamDriftRemediation `
         -Plan $driftPlan `
@@ -1822,7 +1825,8 @@ try {
 
     # Switching run-from-package mode requires a fresh deployment: the site would otherwise be
     # left pointing at a package that does not exist, so never short-circuit on version here.
-    if (-not $ZipFilePath -and -not $Force -and -not $runFromPackageChanged) {
+    # Nor after a Python runtime change, as the deployed packages were built for the old runtime.
+    if (-not $ZipFilePath -and -not $Force -and -not $runFromPackageChanged -and -not $pythonRuntimeChanged) {
       Write-Host "🔍 Comparing deployed version with the latest release..." -ForegroundColor Cyan -NoNewline
 
       $runningVersion = Get-RunningVersion -ExistingApp $existingApp
@@ -2029,6 +2033,9 @@ try {
       exit 1
     }
   } else {
+    # A supplied archive set the runtime the drift plan targeted; a downloaded one may not match this checkout
+    $archiveSupplied = [bool]$ZipFilePath
+
     if (-not $ZipFilePath) {
       if (-not $AssetFolder) {
         try {
@@ -2052,6 +2059,38 @@ try {
       $script:ZipFilePath = Join-Path -Path $AssetFolder.FullName -ChildPath $ZipFileName
     } else {
       $script:ZipFilePath = Get-Item -Path $ZipFilePath
+    }
+
+    # The runtime must match the Python version the archive declares: run-from-package archives carry
+    # wheels built for that version, and the code itself targets it. Checked against the archive being
+    # deployed, as a downloaded release can target a different version than this checkout.
+    $archivePythonVersion = Get-IpamZipPythonVersion -ZipFilePath (Get-Item -Path $ZipFilePath)
+    $runtimePythonVersion = if ($existingApp.SiteConfig.LinuxFxVersion -match '^PYTHON\|(\d+\.\d+)$') { $Matches[1] } else { $null }
+
+    if ($archivePythonVersion -match '^\d+\.\d+$' -and $archivePythonVersion -ne $runtimePythonVersion) {
+      $engineVersionFile = Join-Path -Path $ROOT_DIR -ChildPath 'engine' -AdditionalChildPath 'app', 'version.json'
+      $checkoutPythonVersion = (Get-Content -Path $engineVersionFile | ConvertFrom-Json).python
+
+      Write-Section -Title "Python Runtime Mismatch"
+      Write-Host "This release requires Python $archivePythonVersion, but the $($isFunction ? 'Function App' : 'App Service') runs" -ForegroundColor Yellow
+      Write-Host "'$($existingApp.SiteConfig.LinuxFxVersion)'. No changes were made to the application code." -ForegroundColor Yellow
+      Write-Host
+
+      if ($archiveSupplied -or ($archivePythonVersion -eq $checkoutPythonVersion)) {
+        Write-Host "Re-run the update and approve the configuration changes, which include the Python" -ForegroundColor Yellow
+        Write-Host "runtime. Add -SkipInfraUpdate to leave out the staging slot." -ForegroundColor Yellow
+      }
+      else {
+        Write-Host "The latest release targets Python $archivePythonVersion, but this copy of the update script" -ForegroundColor Yellow
+        Write-Host "targets Python $checkoutPythonVersion. Run the update script from the release you're deploying." -ForegroundColor Yellow
+      }
+
+      Write-Host
+      Write-LogFile -Message "Archive targets Python $archivePythonVersion, runtime is '$($existingApp.SiteConfig.LinuxFxVersion)'. Deployment stopped." -Level "ERROR"
+      exit 1
+    }
+    elseif (-not $archivePythonVersion) {
+      Write-LogFile -Message "The archive doesn't declare a Python version, so it can't be checked against the runtime." -Level "WARNING"
     }
 
     Write-Host "🚀 Uploading ZIP Deploy archive..." -ForegroundColor Cyan
