@@ -32,7 +32,7 @@ ipam_security = HTTPBearer(
     auto_error = False
 )
 
-# Documents the failure mode of the scheme above. Attached to every router that
+# Documents the failure modes of the scheme above. Attached to every router that
 # enforces authentication, so Swagger stops reporting these as "Undocumented".
 # The shape is {"error": ...} because the global exception handler in main.py
 # overrides FastAPI's default {"detail": ...} body.
@@ -40,6 +40,10 @@ UNAUTHORIZED = {
     401: {
         "model": Error,
         "description": "Access token is missing, malformed, expired, or otherwise invalid."
+    },
+    503: {
+        "model": Error,
+        "description": "Access tokens can't be validated because Microsoft Entra ID's signing keys couldn't be retrieved. Retry after the number of seconds in the Retry-After header."
     }
 }
 
@@ -62,17 +66,24 @@ _session = None
 
 _JWKS_MAX_ATTEMPTS = 5
 _JWKS_RETRY_STATUSES = (500, 502, 503, 504)
+_JWKS_FETCH_TIMEOUT = 10          # per attempt; the document is small and normally returns in well under a second
 
-_JWKS_REFRESH_INTERVAL = 3600   # soft deadline; keys are re-fetched past this
-_JWKS_REFRESH_JITTER = 300      # spreads refreshes so instances started together don't sync up
-_JWKS_MAX_STALE = 86400         # hard deadline; cached keys are unusable past this
-_JWKS_MIN_FETCH_INTERVAL = 300  # floor between fetch attempts, incl. unknown-kid refreshes
+_JWKS_REFRESH_INTERVAL = 3600     # soft deadline; keys are re-fetched in the background past this
+_JWKS_REFRESH_JITTER = 300        # spreads refreshes so instances started together don't sync up
+_JWKS_MAX_STALE = 86400           # hard deadline; cached keys are unusable past this
+_JWKS_MIN_FETCH_INTERVAL = 300    # floor between fetch attempts while usable keys are cached, incl. unknown-kid refreshes
+_JWKS_EMPTY_FETCH_INTERVAL = 10   # floor between fetch attempts while none are, also sent as Retry-After
 
 _jwks_keys = {}
 _jwks_refresh_after = 0.0
 _jwks_expires_after = 0.0
 _jwks_attempted_at = None
 _jwks_lock = asyncio.Lock()
+# Held so the event loop, which only keeps a weak reference, can't discard a running refresh
+_jwks_refresh_task = None
+
+class SigningKeysUnavailable(Exception):
+    """No usable signing keys are cached, and none could be fetched."""
 
 async def _fetch_jwks_keys():
     global _session
@@ -81,21 +92,32 @@ async def _fetch_jwks_keys():
     # by WEBSITES_INCLUDE_CLOUD_CERTS are honored. `requests` uses the bundled certifi
     # roots instead and cannot validate those endpoints.
     if _session is None or _session.closed:
-        _session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15))
+        _session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=_JWKS_FETCH_TIMEOUT))
 
     key_url = "https://" + globals.AUTHORITY_HOST + "/" + globals.TENANT_ID + "/discovery/v2.0/keys"
 
     for attempt in range(_JWKS_MAX_ATTEMPTS):
         final_attempt = attempt == _JWKS_MAX_ATTEMPTS - 1
 
-        async with _session.get(key_url) as resp:
-            if final_attempt or resp.status not in _JWKS_RETRY_STATUSES:
-                resp.raise_for_status()
+        try:
+            async with _session.get(key_url) as resp:
+                if final_attempt or resp.status not in _JWKS_RETRY_STATUSES:
+                    resp.raise_for_status()
 
-                # Sovereign clouds may label the response 'application/jwk-set+json'
-                return await resp.json(content_type=None)
+                    # Sovereign clouds may label the response 'application/jwk-set+json'
+                    return await resp.json(content_type=None)
+        except aiohttp.ClientConnectionError as e:
+            # DNS failures, refused or reset connections and disconnects fail fast and are
+            # often transient. A timeout has already spent the whole attempt, so retrying
+            # it would only keep a waiting request waiting longer.
+            if final_attempt or isinstance(e, TimeoutError):
+                raise
 
         await asyncio.sleep(0.1 * (2 ** attempt))
+
+async def close_jwks_session():
+    if _session is not None and not _session.closed:
+        await _session.close()
 
 def _jwk_to_pem(key):
     rsa_key = {
@@ -145,28 +167,69 @@ async def _refresh_jwks_cache():
     _jwks_refresh_after = now + _JWKS_REFRESH_INTERVAL + random.uniform(-_JWKS_REFRESH_JITTER, _JWKS_REFRESH_JITTER)
     _jwks_expires_after = now + _JWKS_MAX_STALE
 
+def _keys_usable():
+    return bool(_jwks_keys) and time.monotonic() < _jwks_expires_after
+
+def _fetch_throttled():
+    # A short floor while no usable keys are cached, so a failed fetch after a restart is
+    # retried within seconds, without every queued request repeating the attempt in turn
+    floor = _JWKS_MIN_FETCH_INTERVAL if _keys_usable() else _JWKS_EMPTY_FETCH_INTERVAL
+    last_attempt = _jwks_attempted_at
+
+    return last_attempt is not None and (time.monotonic() - last_attempt) < floor
+
+async def _refresh_jwks_cache_logged():
+    """Refresh the signing key cache, logging rather than raising a failure."""
+
+    async with _jwks_lock:
+        # Another request or refresh may have fetched while this one waited for the lock
+        if _keys_usable() and time.monotonic() < _jwks_refresh_after:
+            return
+
+        if _fetch_throttled():
+            return
+
+        try:
+            await _refresh_jwks_cache()
+        except Exception as e:
+            logger.warning(f"Unable to refresh signing keys: {e}")
+
+def _start_background_refresh():
+    global _jwks_refresh_task
+
+    if _jwks_refresh_task is None or _jwks_refresh_task.done():
+        _jwks_refresh_task = asyncio.create_task(_refresh_jwks_cache_logged())
+
+async def prefetch_signing_keys():
+    """Populate the signing key cache at startup, so the first request doesn't wait for it."""
+
+    await _refresh_jwks_cache_logged()
+
 async def get_signing_key(kid):
     """Return the PEM public key for `kid`, or None if the tenant doesn't publish it."""
 
-    if kid in _jwks_keys and time.monotonic() < _jwks_refresh_after:
+    # Cached keys are served without waiting, and an overdue refresh runs in the background
+    if kid in _jwks_keys and _keys_usable():
+        if time.monotonic() >= _jwks_refresh_after and not _fetch_throttled():
+            _start_background_refresh()
+
         return _jwks_keys[kid]
 
+    # Nothing usable is cached, or the token names a key that isn't, so the request
+    # has to wait for a fetch
     async with _jwks_lock:
         # A concurrent request may have refreshed while this one waited for the lock
-        if kid in _jwks_keys and time.monotonic() < _jwks_refresh_after:
+        if kid in _jwks_keys and _keys_usable():
             return _jwks_keys[kid]
 
-        last_attempt = _jwks_attempted_at
-        throttled = last_attempt is not None and (time.monotonic() - last_attempt) < _JWKS_MIN_FETCH_INTERVAL
-
-        if not throttled:
+        if not _fetch_throttled():
             try:
                 await _refresh_jwks_cache()
             except Exception as e:
                 logger.warning(f"Unable to refresh signing keys: {e}")
 
-        if not _jwks_keys or time.monotonic() >= _jwks_expires_after:
-            raise RuntimeError("No usable token signing keys available.")
+        if not _keys_usable():
+            raise SigningKeysUnavailable()
 
         return _jwks_keys.get(kid)
 
@@ -200,6 +263,13 @@ async def validate_token(
         token = await get_token_auth_header(request)
         unverified_header = jwt.get_unverified_header(token)
         rsa_pem_key_bytes = await get_signing_key(unverified_header.get("kid"))
+    except SigningKeysUnavailable:
+        logger.error("Unable to validate access tokens, no usable signing keys could be retrieved from Microsoft Entra ID.")
+        raise HTTPException(
+            status_code=503,
+            detail="Azure IPAM can't validate access tokens right now. Try again shortly.",
+            headers={"Retry-After": str(_JWKS_EMPTY_FETCH_INTERVAL)}
+        )
     except Exception as e:
         logger.error("Unable to parse authorization token.")
         logger.error(e)

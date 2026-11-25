@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import engine_access
+from app.dependencies import close_jwks_session, prefetch_signing_keys
 from app.engine_access import EngineAccessError
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
@@ -211,6 +212,11 @@ async def lifespan(app: FastAPI):
         # start background work. Staging never mutates the shared database.
         await run_convergence()
 
+        # Fetched now, as Microsoft's signing key guidance recommends, so the first
+        # request after a start doesn't wait for it. A failure is logged and retried
+        # when requests arrive, so it doesn't stop the engine from starting.
+        await prefetch_signing_keys()
+
         scheduler = AsyncIOScheduler()
         scheduler.add_job(func=find_reservations, trigger='interval', minutes=1)
         scheduler.start()
@@ -220,6 +226,8 @@ async def lifespan(app: FastAPI):
     # IPAM Shutdown Tasks
     if scheduler:
         scheduler.shutdown()
+
+    await close_jwks_session()
 
 app = FastAPI(
     title = "Azure IPAM",

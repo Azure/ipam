@@ -67,6 +67,8 @@ Your token is held only in the current browser session. Reloading the page clear
 
 > **NOTE:** Access tokens are short-lived. If requests that worked before start returning `401`, your token has most likely expired. Repeat the steps above with a new one.
 
+> **NOTE:** A `503` with a `Retry-After` header means Azure IPAM couldn't retrieve the token signing keys from Microsoft Entra ID, so it can't validate any access token yet. This can happen briefly after Azure IPAM starts. Wait the number of seconds in `Retry-After`, then repeat the request with the same token.
+
 ## Spaces
 
 Spaces are the top-level organizational unit in Azure IPAM. Each Space represents a logical grouping of non-overlapping IP address Blocks. For more on what Spaces are and how to manage them via the UI, see the [Spaces](/how-to/README.md#spaces) section of the How-To documentation.
