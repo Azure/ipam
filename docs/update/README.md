@@ -263,7 +263,7 @@ By default, the script keeps the ZIP file in a temporary folder, where a later r
 
 > **NOTE 3:** Only applies to private ACR deployments, which rebuild the container image. When omitted, the distro is auto-detected by probing the application's status API (`/api/status`). Specify it to skip that probe, for example when the application is stopped or unreachable, or when auto-detection returns the wrong distro.
 
-> **NOTE 4:** `-Force` applies **every** detected configuration change without prompting, including changes to your production site that recycle the application. It also bypasses the version comparison entirely, so it deploys a version older than the one running. Review a normal (non-forced) run first if you want to see the change plan before committing to it.
+> **NOTE 4:** `-Force` applies **every** detected configuration change without prompting, including changes to your production site that recycle the application. It also bypasses the version comparison entirely, so it deploys a version older than the one running. Review a normal (non-forced) run first if you want to see the change plan before committing to it. If you run the script unattended, for example from a scheduled job, start it from a PowerShell step or with `pwsh -Command '& ./update.ps1 -AppName "<your-ipam-app>" -ResourceGroupName "<your-ipam-rg>" -Force; exit $LASTEXITCODE'` rather than `pwsh -File`, so the job receives the script's exit code (see [PowerShell issue #23887](https://github.com/PowerShell/PowerShell/issues/23887)).
 
 ## Update Process Flow
 
