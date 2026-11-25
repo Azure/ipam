@@ -1,11 +1,11 @@
 import copy
-import re
 import uuid
+from typing import Annotated
 
 import jsonpatch
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel
+from pydantic import AfterValidator
 
 from app.dependencies import (
     UNAUTHORIZED,
@@ -24,8 +24,11 @@ from app.routers.common.helper import (
     cosmos_upsert,
     get_user_id_from_jwt,
 )
+from app.routers.common.patch import PatchRule, scrub_patch
 
 VIEW_NAMES = "spaces|blocks|vnets|vhubs|subnets|endpoints|networks|reservations|admins|exclusions|extnetworks|extsubnets|extendpoints"
+
+API_REFRESH_INTERVALS = (5, 10, 15, 30)
 
 router = APIRouter(
     prefix="/users",
@@ -69,57 +72,37 @@ async def new_user(user_id, tenant_id):
 
     return query_results
 
-async def scrub_patch(patch):
-    scrubbed_patch = []
+def _valid_api_refresh(value):
+    if value not in API_REFRESH_INTERVALS:
+        raise ValueError(f"apiRefresh must be one of {API_REFRESH_INTERVALS}")
 
-    allowed_ops = [
-        {
-            "ops": ["replace"],
-            "path": "/apiRefresh$",
-            "valid": "(?:(?:^|, )(5|10|15|30))+$",
-            "error": "apiRefresh must have a value in [5|10|15|30]."
-        },
-        {
-            "ops": ["replace"],
-            "path": "/darkMode$",
-            "valid": "^(?:true|false)$",
-            "error": "darkMode must be 'true' or 'false'."
-        },
-        {
-            "ops": ["add", "replace"],
-            "path": f"/views/({VIEW_NAMES})$",
-            "valid": ViewSettings,
-            "error": f"Valid views are [{VIEW_NAMES}]."
-        },
-        {
-            "ops": ["remove"],
-            "path": f"/views/({VIEW_NAMES})$",
-            "valid": None,
-            "error": f"Valid views are [{VIEW_NAMES}]."
-        }
-    ]
+    return value
 
-    for item in list(patch):
-        target = next((x for x in allowed_ops if ((item['op'] in x['ops']) and re.match(x['path'], item['path']))), None)
-
-        if target:
-            if target['valid'] is None:
-                scrubbed_patch.append(item)
-            elif isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif issubclass(target['valid'], BaseModel):
-                try:
-                    target['valid'](**item['value'])
-                    scrubbed_patch.append(item)
-                except Exception:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
+USER_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/apiRefresh",
+        type=Annotated[int, AfterValidator(_valid_api_refresh)],
+        error="apiRefresh must have a value in [5|10|15|30]."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/darkMode",
+        type=bool,
+        error="darkMode must be 'true' or 'false'."
+    ),
+    PatchRule(
+        ops=("add", "replace"),
+        path=f"/views/({VIEW_NAMES})",
+        type=ViewSettings,
+        error=f"Valid views are [{VIEW_NAMES}]."
+    ),
+    PatchRule(
+        ops=("remove",),
+        path=f"/views/({VIEW_NAMES})",
+        error=f"Valid views are [{VIEW_NAMES}]."
+    ),
+)
 
 @router.get(
     "",
@@ -238,7 +221,7 @@ async def update_user(
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
     try:
-        scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch))
+        scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, USER_PATCH_RULES))
         user_data['data'] = scrubbed_patch.apply(user_data['data'], in_place = True)
     except (jsonpatch.JsonPatchConflict, jsonpatch.JsonPointerException) as e:
         raise HTTPException(status_code=409, detail=str(e).capitalize())

@@ -415,6 +415,27 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
 
       $space.Desc | Should -Be 'Test Space A'
     }
+
+    # PATCH /api/spaces/{space}
+    It 'Reject Space Patch with a Value That Is Not a String' {
+      # A missing value is the easiest to send by mistake, and was stored as a null description
+      $updates = @(
+        @{ op = 'replace'; path = '/desc'; value = 123 },
+        @{ op = 'replace'; path = '/desc'; value = $null },
+        @{ op = 'replace'; path = '/desc' },
+        @{ op = 'replace'; path = '/name'; value = 123 }
+      )
+
+      foreach ($update in $updates) {
+        { Update-ApiResource '/spaces/TestSpaceA' @($update) } | Should -Throw -ExpectedMessage '*400*'
+      }
+
+      $spaces, $spacesStatus = Get-ApiResource '/spaces'
+
+      $spacesStatus | Should -Be 200
+
+      ($spaces | Where-Object { $_.Name -eq 'TestSpaceA' }).Desc | Should -Be 'Test Space A'
+    }
   }
 
   Context 'Blocks' {
@@ -2839,6 +2860,19 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     It 'Returns an error for a path that is not a JSON Pointer' {
 
       { Update-ApiResource '/users/me' @(@{ op = 'replace'; path = 'darkMode'; value = $false }) } | Should -Throw -ExpectedMessage '*400*'
+    }
+
+    # PATCH /api/users/me
+    It 'Returns an error for an apiRefresh value that is not one of the allowed intervals' {
+
+      $me, $null = Get-ApiResource '/users/me'
+
+      { Update-ApiResource '/users/me' @(@{ op = 'replace'; path = '/apiRefresh'; value = '5, 10' }) } | Should -Throw -ExpectedMessage '*400*'
+
+      $after, $status = Get-ApiResource '/users/me'
+
+      $status | Should -Be 200
+      $after.apiRefresh | Should -Be $me.apiRefresh
     }
 
     # PATCH /api/users/me

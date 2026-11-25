@@ -70,6 +70,7 @@ from app.routers.common.helper import (
     cosmos_upsert,
     get_username_from_jwt,
 )
+from app.routers.common.patch import PatchRule, scrub_patch
 
 SPACE_NAME_REGEX = r"^(?![\._-])([a-zA-Z0-9\._-]){1,64}(?<![\._-])$"
 SPACE_DESC_REGEX = r"^(?![ /\._-])([a-zA-Z0-9 /\._-]){1,128}(?<![ /\._-])$"
@@ -166,42 +167,22 @@ async def valid_space_name_update(name, space_name, tenant_id):
 
     return False
 
-async def scrub_space_patch(patch, space_name, tenant_id):
-    scrubbed_patch = []
-
-    allowed_ops = [
-        {
-            "op": "replace",
-            "path": "/name",
-            "valid": valid_space_name_update,
-            "error": "Space name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/desc",
-            "valid": SPACE_DESC_REGEX,
-            "error": "Space description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods."
-        }
-    ]
-
-    for item in list(patch):
-        target = next((x for x in allowed_ops if (x['op'] == item['op'] and x['path'] == item['path'])), None)
-
-        if target:
-            if isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif callable(target['valid']):
-                if await target['valid'](item['value'], space_name, tenant_id):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
+SPACE_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/name",
+        type=str,
+        check=valid_space_name_update,
+        error="Space name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/desc",
+        type=str,
+        check=SPACE_DESC_REGEX,
+        error="Space description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods."
+    ),
+)
 
 async def valid_block_name_update(name, space_name, block_name, tenant_id):
     other_blocks = await cosmos_query("SELECT VALUE LOWER(t.name) FROM c join t IN c.blocks WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) != LOWER(@block)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}])
@@ -266,42 +247,22 @@ async def valid_block_cidr_update(cidr, space_name, block_name, tenant_id):
 
     return True
 
-async def scrub_block_patch(patch, space_name, block_name, tenant_id):
-    scrubbed_patch = []
-
-    allowed_ops = [
-        {
-            "op": "replace",
-            "path": "/name",
-            "valid": valid_block_name_update,
-            "error": "Block name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/cidr",
-            "valid": valid_block_cidr_update,
-            "error": "Block CIDR must be in valid CIDR notation (x.x.x.x/x), cannot overlap existing Blocks within the Space and must contain all existing Virtual Networks, External Networks and unfulfilled Reservations within the Block."
-        }
-    ]
-
-    for item in list(patch):
-        target = next((x for x in allowed_ops if (x['op'] == item['op'] and x['path'] == item['path'])), None)
-
-        if target:
-            if isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif callable(target['valid']):
-                if await target['valid'](item['value'], space_name, block_name, tenant_id):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
+BLOCK_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/name",
+        type=str,
+        check=valid_block_name_update,
+        error="Block name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/cidr",
+        type=str,
+        check=valid_block_cidr_update,
+        error="Block CIDR must be in valid CIDR notation (x.x.x.x/x), cannot overlap existing Blocks within the Space and must contain all existing Virtual Networks, External Networks and unfulfilled Reservations within the Block."
+    ),
+)
 
 async def valid_ext_network_name_update(name, space_name, block_name, external_name, tenant_id):
     other_networks = await cosmos_query("SELECT VALUE LOWER(u.name) FROM c join t IN c.blocks join u in t.externals WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) != LOWER(@external)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}])
@@ -370,48 +331,29 @@ async def valid_ext_network_cidr_update(cidr, space_name, block_name, external_n
 
     return True
 
-async def scrub_ext_network_patch(patch, space_name, block_name, external_name, tenant_id):
-    scrubbed_patch = []
-
-    allowed_ops = [
-        {
-            "op": "replace",
-            "path": "/name",
-            "valid": valid_ext_network_name_update,
-            "error": "External Network name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/desc",
-            "valid": EXTERNAL_DESC_REGEX,
-            "error": "External Network description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/cidr",
-            "valid": valid_ext_network_cidr_update,
-            "error": "External Network CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing External Subnets and cannot overlap existing External Networks, Virtual Networks or unfulfilled Reservations within the Block."
-        }
-    ]
-
-    for item in list(patch):
-        target = next((x for x in allowed_ops if (x['op'] == item['op'] and x['path'] == item['path'])), None)
-
-        if target:
-            if isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif callable(target['valid']):
-                if await target['valid'](item['value'], space_name, block_name, external_name, tenant_id):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
+EXT_NETWORK_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/name",
+        type=str,
+        check=valid_ext_network_name_update,
+        error="External Network name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/desc",
+        type=str,
+        check=EXTERNAL_DESC_REGEX,
+        error="External Network description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/cidr",
+        type=str,
+        check=valid_ext_network_cidr_update,
+        error="External Network CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing External Subnets and cannot overlap existing External Networks, Virtual Networks or unfulfilled Reservations within the Block."
+    ),
+)
 
 async def valid_ext_subnet_name_update(name, space_name, block_name, external_name, subnet_name, tenant_id):
     other_subnets = await cosmos_query("SELECT VALUE v FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external) AND LOWER(v.name) != LOWER(@subnet)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}, {"name": "@subnet", "value": subnet_name}])
@@ -468,48 +410,29 @@ async def valid_ext_subnet_cidr_update(cidr, space_name, block_name, external_na
 
     return True
 
-async def scrub_ext_subnet_patch(patch, space_name, block_name, external_name, subnet_name, tenant_id):
-    scrubbed_patch = []
-
-    allowed_ops = [
-        {
-            "op": "replace",
-            "path": "/name",
-            "valid": valid_ext_subnet_name_update,
-            "error": "External Subnet name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/desc",
-            "valid": EXTSUBNET_DESC_REGEX,
-            "error": "External Subnet description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/cidr",
-            "valid": valid_ext_subnet_cidr_update,
-            "error": "External Subnet CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing Endpoints and cannot overlap existing External Subnets within the External Network."
-        }
-    ]
-
-    for item in list(patch):
-        target = next((x for x in allowed_ops if (x['op'] == item['op'] and x['path'] == item['path'])), None)
-
-        if target:
-            if isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif callable(target['valid']):
-                if await target['valid'](item['value'], space_name, block_name, external_name, subnet_name, tenant_id):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
+EXT_SUBNET_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/name",
+        type=str,
+        check=valid_ext_subnet_name_update,
+        error="External Subnet name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/desc",
+        type=str,
+        check=EXTSUBNET_DESC_REGEX,
+        error="External Subnet description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/cidr",
+        type=str,
+        check=valid_ext_subnet_cidr_update,
+        error="External Subnet CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing Endpoints and cannot overlap existing External Subnets within the External Network."
+    ),
+)
 
 async def valid_ext_endpoint_name_update(name, space_name, block_name, external_name, subnet_name, endpoint_name, tenant_id):
     other_endpoints = await cosmos_query("SELECT VALUE x FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets join x in v.endpoints WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external) AND LOWER(v.name) = LOWER(@subnet) AND LOWER(x.name) != LOWER(@endpoint)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}, {"name": "@subnet", "value": subnet_name}, {"name": "@endpoint", "value": endpoint_name}])
@@ -555,48 +478,29 @@ async def valid_ext_endpoint_ip_update(ip, space_name, block_name, external_name
 
     return True
 
-async def scrub_ext_endpoint_patch(patch, space_name, block_name, external_name, subnet_name, endpoint_name, tenant_id):
-    scrubbed_patch = []
-
-    allowed_ops = [
-        {
-            "op": "replace",
-            "path": "/name",
-            "valid": valid_ext_endpoint_name_update,
-            "error": "External Endpoint name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/desc",
-            "valid": EXTENDPOINT_DESC_REGEX,
-            "error": "External Endpoint description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/ip",
-            "valid": valid_ext_endpoint_ip_update,
-            "error": "External Endpoint IP must be in valid IPv4 notation (x.x.x.x) and cannot overlap existing External Endpoints within the External Subnet."
-        }
-    ]
-
-    for item in list(patch):
-        target = next((x for x in allowed_ops if (x['op'] == item['op'] and x['path'] == item['path'])), None)
-
-        if target:
-            if isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif callable(target['valid']):
-                if await target['valid'](item['value'], space_name, block_name, external_name, subnet_name, endpoint_name, tenant_id):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
+EXT_ENDPOINT_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/name",
+        type=str,
+        check=valid_ext_endpoint_name_update,
+        error="External Endpoint name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/desc",
+        type=str,
+        check=EXTENDPOINT_DESC_REGEX,
+        error="External Endpoint description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/ip",
+        type=str,
+        check=valid_ext_endpoint_ip_update,
+        error="External Endpoint IP must be in valid IPv4 notation (x.x.x.x) and cannot overlap existing External Endpoints within the External Subnet."
+    ),
+)
 
 @router.get(
     "",
@@ -813,7 +717,7 @@ async def update_space(
     except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_space_patch(patch, space, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, SPACE_PATCH_RULES, space, tenant_id))
     update_space = scrubbed_patch.apply(target_space)
 
     await cosmos_replace(target_space, update_space)
@@ -1247,7 +1151,7 @@ async def update_block(
     except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_block_patch(patch, space, block, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, BLOCK_PATCH_RULES, space, block, tenant_id))
     scrubbed_patch.apply(update_block, in_place=True)
 
     await cosmos_replace(target_space, update_space)
@@ -1956,7 +1860,7 @@ async def update_ext_network(
     except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_ext_network_patch(patch, space, block, external, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_NETWORK_PATCH_RULES, space, block, external, tenant_id))
     scrubbed_patch.apply(update_ext_network, in_place=True)
 
     await cosmos_replace(target_space, update_space)
@@ -2253,7 +2157,7 @@ async def update_ext_subnet(
     except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_ext_subnet_patch(patch, space, block, external, subnet, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_SUBNET_PATCH_RULES, space, block, external, subnet, tenant_id))
     scrubbed_patch.apply(update_ext_subnet, in_place=True)
 
     await cosmos_replace(target_space, update_space)
@@ -2750,7 +2654,7 @@ async def update_ext_endpoint(
     except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_ext_endpoint_patch(patch, space, block, external, subnet, endpoint, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_ENDPOINT_PATCH_RULES, space, block, external, subnet, endpoint, tenant_id))
     scrubbed_patch.apply(update_ext_endpoint, in_place=True)
 
     await cosmos_replace(target_space, update_space)
