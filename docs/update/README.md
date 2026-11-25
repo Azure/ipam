@@ -73,7 +73,7 @@ For detailed backup steps, see [Pre-Migration Backup](/migration/README.md#pre-m
 
 The update script handles version compatibility for you:
 
-- **Python version updates:** If the new version of Azure IPAM uses a different Python version, the script updates your App Service or Function App configuration.
+- **Python version updates:** If the new version of Azure IPAM uses a different Python version, the script updates your App Service or Function App configuration. For native deployments, the version comes from the ZIP file being deployed, so it's right whichever copy of the update script you run.
 - **Version comparison:** The script compares the currently running version (via the `/api/status` endpoint) against the target version using semantic versioning, and skips the update when you're already up to date. Use `-Force` to update anyway.
   - Native deployments compare against the latest GitHub release.
   - Private ACR container deployments compare against the repository, and skip the image build when they match.
@@ -231,7 +231,7 @@ To update from a local ZIP file, for testing or a custom build:
 
 ### Scenario 5: ZIP Deploy with a Custom Download Folder (Optional)
 
-By default, the script downloads the ZIP file to a temporary folder. Give it a folder of your own only if you want to choose where it's downloaded, or keep the file after the update:
+By default, the script keeps the ZIP file in a temporary folder, where a later run reuses it as long as it still matches the release. Give it a folder of your own only if you want to choose where it's downloaded:
 
 ```powershell
 # Update with a Custom Download Folder (the Folder Must Already Exist)
@@ -259,7 +259,7 @@ By default, the script downloads the ZIP file to a temporary folder. Give it a f
 
 > **NOTE 1:** Only for native (non-container) deployments. Container deployments ignore these parameters: public registry deployments pull the latest published image, and private ACR deployments build from your local copy of the repository.
 
-> **NOTE 2:** If you don't specify a folder, the script uses a temporary one.
+> **NOTE 2:** If you don't specify a folder, the script uses `azure-ipam-update` in your temporary folder, and removes the copies it kept there for earlier releases. A folder you specify is never cleaned up.
 
 > **NOTE 3:** Only applies to private ACR deployments, which rebuild the container image. When omitted, the distro is auto-detected by probing the application's status API (`/api/status`). Specify it to skip that probe, for example when the application is stopped or unreachable, or when auto-detection returns the wrong distro.
 
@@ -276,6 +276,17 @@ The update script works through the following stages, choosing the update method
 - Checks for legacy Docker Compose deployments (redirects to migration guide if found)
 - Determines deployment architecture (Public ACR, Private ACR, or Native ZIP Deploy)
 
+### Release Download (Native Deployments)
+
+For native deployments, the script gets the release before it changes anything, so the Python runtime is always set from the code being deployed and a problem with the download leaves your deployment as it was:
+
+- Finds the latest release in the repository set by `-GitHubUserName` and `-GitHubRepoName`, and checks that its ZIP file is attached
+- Downloads the ZIP file and checks it against the SHA-256 digest GitHub publishes for it
+- Reuses the ZIP file from an earlier run when it still matches, so running the update again doesn't download the same release twice
+- Stops without changing anything if GitHub can't be reached, the download doesn't match or the release's ZIP file hasn't been uploaded yet, which can happen for a few minutes after a release is published
+
+This stage is skipped when you give the script a ZIP file with `-ZipFilePath`.
+
 ### Configuration Drift Detection and Remediation
 
 Azure IPAM has evolved since earlier releases, and a deployment created with an older version can differ from what a fresh deployment produces today. Before updating any code, the script compares your deployment against the **current** deployment templates, shows you exactly what differs, and asks for approval before changing anything.
@@ -287,7 +298,7 @@ Drift that may be detected and remediated:
 | Item                     | Description                                                                                           |
 |--------------------------|-------------------------------------------------------------------------------------------------------|
 | Container image registry | Repoints legacy (`azureipam.azurecr.io`) or development registries to `registry.azureipam.com`        |
-| Runtime stack            | Aligns the Python version with the version the current release targets                                |
+| Runtime stack            | Aligns the Python version with the version the ZIP file being deployed targets                        |
 | Startup command          | Aligns the App Service startup command with the current release                                       |
 | Health check             | Configures the `/api/status` health check endpoint if missing                                         |
 | App settings             | Adds any missing baseline settings, and removes settings that no longer apply to your deployment type |
@@ -336,13 +347,11 @@ Use `-SkipInfraUpdate` to skip creating the staging slot. Legacy Docker Compose 
 - Compares the currently running version (via the `/api/status` endpoint) against the latest GitHub release and **skips the deployment if already up to date**
   - Use `-Force` to redeploy anyway
   - This check is also skipped when a local `-ZipFilePath` is supplied
-- Downloads the latest release's ZIP file from GitHub, from the repository set by `-GitHubUserName` and `-GitHubRepoName`
-- Uses the local ZIP file instead if `-ZipFilePath` is specified
-- Downloads to a temporary folder if `-AssetFolder` isn't specified
+- Deploys the ZIP file from the [Release Download](#release-download-native-deployments) stage, or the one given with `-ZipFilePath`
+- Stops before deploying if the App Service or Function App doesn't run the Python version the ZIP file targets, which happens only if you declined the configuration changes
 - Performs ZIP Deploy to App Service using PowerShell cmdlets
 - Falls back to Kudu API if standard ZIP Deploy using Azure PowerShell fails
 - Handles retry logic for deployment failures (3 attempts)
-- Cleans up temporary files
 
 ### Restart and Validation
 
@@ -471,7 +480,7 @@ For private ACR deployments, the container build works like this:
 
 For native deployments:
 
-1. **Download:** The script calls the GitHub API to get the latest release's download URL.
+1. **Download:** Before changing anything, the script finds the latest release through the GitHub API, then downloads its ZIP file and checks its SHA-256 digest, or reuses the copy from an earlier run.
 2. **Upload:** The script first tries `Publish-AzWebApp`, and falls back to the Kudu API if that fails.
 3. **Completion:** Allow about 5 minutes for ZIP Deploy to finish, as the script's output notes.
 

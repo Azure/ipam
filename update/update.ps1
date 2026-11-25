@@ -194,8 +194,6 @@ function Write-LogFile {
 
 $containerBuildError = $false
 
-$TempFolderObj = $null
-
 function Get-AccessToken {
   [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'Normalizes an ephemeral Azure access token across Az module versions (older Az returns a String, newer returns a SecureString). This is not a stored credential.')]
   param(
@@ -312,43 +310,94 @@ function Restart-IpamApp {
   }
 }
 
-function Get-ZipFile {
+function Get-LatestRelease {
+  # The latest release and its ZIP Deploy asset, or an error saying what to do when GitHub can't be
+  # reached or the asset hasn't been uploaded yet
   param(
     [Parameter(Mandatory=$true)]
     [string]$GitHubUserName,
     [Parameter(Mandatory=$true)]
     [string]$GitHubRepoName,
     [Parameter(Mandatory=$true)]
-    [string]$ZipFileName,
+    [string]$ZipFileName
+  )
+
+  Write-Host "🔍 Target GitHub repo: " -ForegroundColor Cyan -NoNewline
+  Write-Host "$GitHubUserName/$GitHubRepoName" -ForegroundColor White
+  Write-Host "🔍 Fetching the latest release..." -ForegroundColor Cyan -NoNewline
+
+  try {
+    $release = Invoke-RestMethod -Method GET -Uri "https://api.github.com/repos/$GitHubUserName/$GitHubRepoName/releases/latest" -ErrorAction Stop
+  } catch {
+    Write-Host " ❌ Failed" -ForegroundColor Red
+    Write-LogFile -Message "Unable to fetch the latest release: $($_.Exception.Message)" -Level "ERROR"
+    throw "Unable to reach GitHub to find the latest release. Check access to api.github.com, or download the release yourself and pass it with -ZipFilePath. Nothing was changed."
+  }
+
+  $asset = $release.assets | Where-Object { $_.name -eq $ZipFileName } | Select-Object -First 1
+
+  # Assets are built and uploaded by a separate workflow once a release is published
+  if (-not $asset) {
+    Write-Host " ❌ Not ready" -ForegroundColor Red
+    throw "Azure IPAM $($release.tag_name) doesn't include $ZipFileName yet. Release assets are uploaded a few minutes after a release is published, so run the update again shortly, or pass -ZipFilePath. Nothing was changed."
+  }
+
+  Write-Host " ✅ $($release.tag_name)" -ForegroundColor Green
+
+  return [pscustomobject]@{
+    Tag   = $release.tag_name
+    Asset = $asset
+  }
+}
+
+function Test-ZipFile {
+  # Whether a file is the release's ZIP Deploy asset: its SHA-256 digest when GitHub records one, otherwise its size
+  param(
+    [Parameter(Mandatory=$true)]
+    [string]$Path,
+    [Parameter(Mandatory=$true)]
+    [object]$Asset
+  )
+
+  if ((Get-Item -LiteralPath $Path).Length -ne $Asset.size) {
+    return $false
+  }
+
+  if ($Asset.digest -match '^sha256:([0-9a-fA-F]{64})$') {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Matches[1]
+  }
+
+  return $true
+}
+
+function Get-ZipFile {
+  # Download the release's ZIP Deploy asset into AssetFolder and verify it, leaving no partial file behind on failure
+  param(
+    [Parameter(Mandatory=$true)]
+    [object]$Release,
     [Parameter(Mandatory=$true)]
     [System.IO.DirectoryInfo]$AssetFolder
   )
 
-  $ZipFilePath = Join-Path -Path $AssetFolder.FullName -ChildPath $ZipFileName
+  $ZipFilePath = Join-Path -Path $AssetFolder.FullName -ChildPath $Release.Asset.name
+
+  Write-Host "🔍 Downloading the $($Release.Tag) ZIP archive to " -ForegroundColor Cyan -NoNewline
+  Write-Host $ZipFilePath -ForegroundColor White
 
   try {
-    $GitHubURL = "https://api.github.com/repos/$GitHubUserName/$GitHubRepoName/releases/latest"
-
-    Write-Host "🔍 Target GitHub repo: " -ForegroundColor Cyan -NoNewline
-    Write-Host "$GitHubUserName/$GitHubRepoName" -ForegroundColor White
-    Write-Host "🔍 Fetching latest release download URL..." -ForegroundColor Cyan -NoNewline
-
-    $GHResponse = Invoke-WebRequest -Method GET -Uri $GitHubURL
-    $JSONResponse = $GHResponse.Content | ConvertFrom-Json
-    $AssetList = $JSONResponse.assets
-    $Asset = $AssetList | Where-Object { $_.name -eq $ZipFileName }
-    $DownloadURL = $Asset.browser_download_url
-
-    Write-Host " ✅ Found" -ForegroundColor Green
-    Write-Host "🔍 Downloading ZIP archive to " -ForegroundColor Cyan -NoNewline
-    Write-Host $ZipFilePath -ForegroundColor White
-
-    Invoke-WebRequest -Uri $DownloadURL -OutFile $ZipFilePath
+    Invoke-WebRequest -Uri $Release.Asset.browser_download_url -OutFile $ZipFilePath
   } catch {
-    Write-Host " ❌ Failed" -ForegroundColor Red
-    Write-Host "  ❌ Unable to download ZIP Deploy archive!" -ForegroundColor Red
-    throw $_
+    Remove-Item -LiteralPath $ZipFilePath -Force -ErrorAction SilentlyContinue
+    Write-LogFile -Message "Unable to download $($Release.Asset.name): $($_.Exception.Message)" -Level "ERROR"
+    throw "Unable to download the $($Release.Tag) ZIP archive. Run the update again, or pass -ZipFilePath. Nothing was changed."
   }
+
+  if (-not (Test-ZipFile -Path $ZipFilePath -Asset $Release.Asset)) {
+    Remove-Item -LiteralPath $ZipFilePath -Force -ErrorAction SilentlyContinue
+    throw "The downloaded $($Release.Asset.name) doesn't match the size or SHA-256 digest GitHub reports for $($Release.Tag). Run the update again. Nothing was changed."
+  }
+
+  return Get-Item -LiteralPath $ZipFilePath
 }
 
 function Publish-ZipFile {
@@ -428,22 +477,6 @@ function Get-RunningVersion {
 
     $status = Invoke-RestMethod -Method Get -Uri "https://$appUri/api/status" -TimeoutSec 30 -ErrorAction Stop
     return $status.version
-  } catch {
-    return $null
-  }
-}
-
-function Get-LatestReleaseVersion {
-  param(
-    [Parameter(Mandatory = $true)]
-    [string]$GitHubUserName,
-    [Parameter(Mandatory = $true)]
-    [string]$GitHubRepoName
-  )
-
-  try {
-    $release = Invoke-RestMethod -Method GET -Uri "https://api.github.com/repos/$GitHubUserName/$GitHubRepoName/releases/latest" -ErrorAction Stop
-    return $release.tag_name
   } catch {
     return $null
   }
@@ -1197,8 +1230,8 @@ function Get-IpamDriftPlan {
   $engineVersionFile = Join-Path -Path $ROOT_DIR -ChildPath 'engine' -AdditionalChildPath 'app', 'version.json'
   $pythonVersion = $(Get-Content -Path $engineVersionFile | ConvertFrom-Json).python
 
-  # A supplied archive was built against its own Python version; honoring it lets drift
-  # retarget LinuxFxVersion so the runtime and the bundled wheels agree.
+  # The archive being deployed, supplied or downloaded, was built against its own Python version;
+  # honoring it lets drift retarget LinuxFxVersion so the runtime and the code agree.
   if ($ZipFilePath) {
     $zipPythonVersion = Get-IpamZipPythonVersion -ZipFilePath $ZipFilePath
 
@@ -1505,6 +1538,62 @@ try {
     Write-Host "Configuration updates will still be applied, but the running version cannot be" -ForegroundColor Yellow
     Write-Host "determined and the application will remain stopped once the update completes." -ForegroundColor Yellow
     Write-LogFile -Message "Application state is '$($existingApp.State)'; status API probes will be skipped." -Level "WARNING"
+  }
+
+  # A native deployment's archive is in hand before anything changes. The configuration check then
+  # takes the Python runtime from the code being deployed rather than from this checkout, and a
+  # release whose assets aren't uploaded yet, or a failed download, stops the update unchanged.
+  $archiveSupplied = [bool]$ZipFilePath
+  $latestRelease = $null
+
+  if (-not $isContainer -and -not $archiveSupplied) {
+    Write-Section -Title "Fetching the Latest Release"
+
+    $latestRelease = Get-LatestRelease -GitHubUserName $GitHubUserName -GitHubRepoName $GitHubRepoName -ZipFileName $ZipFileName
+
+    # Compared before anything changes: the configuration check takes the runtime from this release,
+    # so an older one would otherwise retarget the runtime ahead of the downgrade being refused.
+    if (-not $Force) {
+      $runningVersion = Get-RunningVersion -ExistingApp $existingApp
+      $releaseVersionState = Get-IpamVersionState -Current $runningVersion -Target $latestRelease.Tag
+
+      if ($releaseVersionState -eq [IpamVersionState]::Older) {
+        Write-Section -Title "Azure IPAM Update Stopped"
+        Write-Host "⚠️  The latest release ($($latestRelease.Tag)) is older than the running version (v$($runningVersion -replace '^v', ''))" -ForegroundColor Yellow
+        Write-Host "ℹ️  Nothing was changed; re-run with -Force to deploy the older release anyway" -ForegroundColor Cyan
+        Write-Host
+
+        # A blocked downgrade didn't apply the update, so automation must not read it as a success
+        exit 1
+      }
+    }
+
+    if ($AssetFolder) {
+      $releaseFolder = $AssetFolder
+    }
+    else {
+      # Kept between runs, so running the update again doesn't download the same release again.
+      # Copies kept for other releases are removed, while a folder given with -AssetFolder is left alone.
+      $cacheRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath 'azure-ipam-update'
+      $tagFolder = $latestRelease.Tag.Split([System.IO.Path]::GetInvalidFileNameChars()) -join '_'
+      $releaseFolder = New-Item -ItemType Directory -Path (Join-Path -Path $cacheRoot -ChildPath $tagFolder) -Force
+
+      Get-ChildItem -LiteralPath $cacheRoot -Directory |
+        Where-Object { $_.FullName -ne $releaseFolder.FullName } |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    $cachedZip = Join-Path -Path $releaseFolder.FullName -ChildPath $latestRelease.Asset.name
+
+    if ((Test-Path -LiteralPath $cachedZip) -and (Test-ZipFile -Path $cachedZip -Asset $latestRelease.Asset)) {
+      Write-Host "🔍 Using the $($latestRelease.Tag) ZIP archive downloaded earlier: " -ForegroundColor Cyan -NoNewline
+      Write-Host $cachedZip -ForegroundColor White
+
+      $script:ZipFilePath = Get-Item -LiteralPath $cachedZip
+    }
+    else {
+      $script:ZipFilePath = Get-ZipFile -Release $latestRelease -AssetFolder $releaseFolder
+    }
   }
 
   # Configuration drift: compare the deployment against what a fresh deployment would produce
@@ -1818,7 +1907,6 @@ try {
   }
 
   $skipZipDeploy = $false
-  $zipDowngradeBlocked = $false
 
   if (-not $isContainer) {
     Write-Section -Title "Updating Native (ZIP Deploy) Application"
@@ -1826,28 +1914,19 @@ try {
     # Switching run-from-package mode requires a fresh deployment: the site would otherwise be
     # left pointing at a package that does not exist, so never short-circuit on version here.
     # Nor after a Python runtime change, as the deployed packages were built for the old runtime.
-    if (-not $ZipFilePath -and -not $Force -and -not $runFromPackageChanged -and -not $pythonRuntimeChanged) {
+    # An older release has already stopped the update, before anything changed.
+    if (-not $archiveSupplied -and -not $Force -and -not $runFromPackageChanged -and -not $pythonRuntimeChanged) {
+      $runningClean = $runningVersion -replace '^v', ''
+      $latestClean = $latestRelease.Tag -replace '^v', ''
+
       Write-Host "🔍 Comparing deployed version with the latest release..." -ForegroundColor Cyan -NoNewline
 
-      $runningVersion = Get-RunningVersion -ExistingApp $existingApp
-      $latestVersion = Get-LatestReleaseVersion -GitHubUserName $GitHubUserName -GitHubRepoName $GitHubRepoName
-
-      $runningClean = $runningVersion -replace '^v', ''
-      $latestClean = $latestVersion -replace '^v', ''
-
-      $versionState = Get-IpamVersionState -Current $runningVersion -Target $latestVersion
-
-      if ($versionState -eq [IpamVersionState]::Equal) {
+      if ($releaseVersionState -eq [IpamVersionState]::Equal) {
         Write-Host " ✅ Up to date (v$runningClean)" -ForegroundColor Green
         $skipZipDeploy = $true
       }
-      elseif ($versionState -eq [IpamVersionState]::Newer) {
+      elseif ($releaseVersionState -eq [IpamVersionState]::Newer) {
         Write-Host " ⚠️  Update available (v$runningClean -> v$latestClean)" -ForegroundColor Yellow
-      }
-      elseif ($versionState -eq [IpamVersionState]::Older) {
-        Write-Host " ⚠️  Release is older (v$runningClean -> v$latestClean)" -ForegroundColor Yellow
-        $skipZipDeploy = $true
-        $zipDowngradeBlocked = $true
       }
       else {
         Write-Host " ℹ️  Unable to determine; proceeding with deploy" -ForegroundColor Cyan
@@ -2018,73 +2097,24 @@ try {
     }
   } elseif ($skipZipDeploy) {
     Write-Section -Title "Azure IPAM Update Complete"
-
-    if ($zipDowngradeBlocked) {
-      Write-Host "⚠️  The latest release (v$latestClean) is older than the running version (v$runningClean)" -ForegroundColor Yellow
-      Write-Host "ℹ️  No deployment was performed; re-run with -Force to deploy the older release anyway" -ForegroundColor Cyan
-    }
-    else {
-      Write-Host "✅ Azure IPAM is already running the latest version (v$runningClean)" -ForegroundColor Green
-    }
-
+    Write-Host "✅ Azure IPAM is already running the latest version (v$runningClean)" -ForegroundColor Green
     Write-Host
-
-    if ($zipDowngradeBlocked) {
-      exit 1
-    }
   } else {
-    # A supplied archive set the runtime the drift plan targeted; a downloaded one may not match this checkout
-    $archiveSupplied = [bool]$ZipFilePath
-
-    if (-not $ZipFilePath) {
-      if (-not $AssetFolder) {
-        try {
-          # Create a temporary folder path
-          $TempFolder = Join-Path -Path TEMP:\ -ChildPath $(New-Guid)
-
-          # Create directory if not exists
-          $script:TempFolderObj = New-Item -ItemType Directory -Path $TempFolder -Force
-
-          $script:AssetFolder = $TempFolderObj
-        } catch {
-          Write-Host "  ❌ Unable to create temp directory to store ZIP archive!" -ForegroundColor Red
-          throw $_
-        }
-      } else {
-        $script:AssetFolder = Get-Item -Path $AssetFolder
-      }
-
-      Get-ZipFile -GitHubUserName $GitHubUserName -GitHubRepoName $GitHubRepoName -ZipFileName $ZipFileName -AssetFolder $AssetFolder
-
-      $script:ZipFilePath = Join-Path -Path $AssetFolder.FullName -ChildPath $ZipFileName
-    } else {
-      $script:ZipFilePath = Get-Item -Path $ZipFilePath
-    }
+    $script:ZipFilePath = Get-Item -Path $ZipFilePath
 
     # The runtime must match the Python version the archive declares: run-from-package archives carry
-    # wheels built for that version, and the code itself targets it. Checked against the archive being
-    # deployed, as a downloaded release can target a different version than this checkout.
-    $archivePythonVersion = Get-IpamZipPythonVersion -ZipFilePath (Get-Item -Path $ZipFilePath)
+    # wheels built for that version, and the code itself targets it. The configuration check already
+    # targeted the archive's version, so this only stops a deployment whose changes were declined.
+    $archivePythonVersion = Get-IpamZipPythonVersion -ZipFilePath $ZipFilePath
     $runtimePythonVersion = if ($existingApp.SiteConfig.LinuxFxVersion -match '^PYTHON\|(\d+\.\d+)$') { $Matches[1] } else { $null }
 
     if ($archivePythonVersion -match '^\d+\.\d+$' -and $archivePythonVersion -ne $runtimePythonVersion) {
-      $engineVersionFile = Join-Path -Path $ROOT_DIR -ChildPath 'engine' -AdditionalChildPath 'app', 'version.json'
-      $checkoutPythonVersion = (Get-Content -Path $engineVersionFile | ConvertFrom-Json).python
-
       Write-Section -Title "Python Runtime Mismatch"
       Write-Host "This release requires Python $archivePythonVersion, but the $($isFunction ? 'Function App' : 'App Service') runs" -ForegroundColor Yellow
       Write-Host "'$($existingApp.SiteConfig.LinuxFxVersion)'. No changes were made to the application code." -ForegroundColor Yellow
       Write-Host
-
-      if ($archiveSupplied -or ($archivePythonVersion -eq $checkoutPythonVersion)) {
-        Write-Host "Re-run the update and approve the configuration changes, which include the Python" -ForegroundColor Yellow
-        Write-Host "runtime. Add -SkipInfraUpdate to leave out the staging slot." -ForegroundColor Yellow
-      }
-      else {
-        Write-Host "The latest release targets Python $archivePythonVersion, but this copy of the update script" -ForegroundColor Yellow
-        Write-Host "targets Python $checkoutPythonVersion. Run the update script from the release you're deploying." -ForegroundColor Yellow
-      }
-
+      Write-Host "Re-run the update and approve the configuration changes, which include the Python" -ForegroundColor Yellow
+      Write-Host "runtime. Add -SkipInfraUpdate to leave out the staging slot." -ForegroundColor Yellow
       Write-Host
       Write-LogFile -Message "Archive targets Python $archivePythonVersion, runtime is '$($existingApp.SiteConfig.LinuxFxVersion)'. Deployment stopped." -Level "ERROR"
       exit 1
@@ -2100,13 +2130,6 @@ try {
     } catch {
       Write-Host "  ⚠️  Standard ZIP Deploy failed, retrying with Kudu API..." -ForegroundColor Yellow
       Publish-ZipFile -AppName $AppName -ResourceGroupName $ResourceGroupName -ZipFilePath $ZipFilePath -UseAPI
-    }
-
-    if ($TempFolderObj) {
-      Write-Host "🔍 Cleaning up temporary directory..." -ForegroundColor Cyan -NoNewline
-      Remove-Item -LiteralPath $TempFolderObj.FullName -Force -Recurse -ErrorAction SilentlyContinue
-      $script:TempFolderObj = $null
-      Write-Host " ✅ Done" -ForegroundColor Green
     }
 
     Write-Section -Title "Azure IPAM Update Complete"
@@ -2133,10 +2156,6 @@ catch {
   exit 1
 }
 finally {
-  if ($TempFolderObj) {
-    Remove-Item -LiteralPath $TempFolderObj.FullName -Force -Recurse -ErrorAction SilentlyContinue
-  }
-
   Write-Host
   Stop-Transcript | Out-Null
 }

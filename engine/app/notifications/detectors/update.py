@@ -25,6 +25,11 @@ from app.notifications.models import (
 # GitHub "latest release" endpoint; ``tag_name`` corresponds to the version.
 GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/Azure/ipam/releases/latest"
 
+# The ZIP Deploy package, which a separate workflow uploads a few minutes after a release is published.
+# A release is only announced once it's attached, as updating a native deployment needs it.
+RELEASE_ASSET = "ipam.zip"
+RELEASE_ASSET_WAIT = 5 * 60
+
 # Update guidance (options + step-by-step instructions).
 UPDATE_DOCS_URL = "https://azure.github.io/ipam/#/update/README"
 
@@ -96,7 +101,8 @@ async def _get_latest_release_tag():
 
     Raises when the lookup fails, so the notification framework keeps the last
     known result. Raises ``RetryAfter`` when GitHub is rate limiting, so it isn't
-    asked again until GitHub says it may be.
+    asked again until GitHub says it may be, and while the release's assets are
+    still being uploaded.
     """
 
     timeout = aiohttp.ClientTimeout(total=5)
@@ -118,6 +124,10 @@ async def _get_latest_release_tag():
                 raise RuntimeError(f"GitHub latest-release lookup returned HTTP {resp.status}.")
 
             data = await resp.json()
+
+    # Temporary, so the last result is kept rather than replaced by an empty one
+    if not any(asset.get("name") == RELEASE_ASSET for asset in data.get("assets") or []):
+        raise RetryAfter(RELEASE_ASSET_WAIT, f"The latest release, {data.get('tag_name')}, doesn't include {RELEASE_ASSET} yet.")
 
     return data.get("tag_name")
 

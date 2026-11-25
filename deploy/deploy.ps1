@@ -1122,42 +1122,96 @@ process {
     return $deployment
   }
 
-  function Get-ZipFile {
+  function Get-LatestRelease {
+    # The latest release and its ZIP Deploy asset, or an error saying what to do when GitHub can't be
+    # reached or the asset hasn't been uploaded yet
     param(
       [Parameter(Mandatory = $true)]
       [string]$GitHubUserName,
       [Parameter(Mandatory = $true)]
       [string]$GitHubRepoName,
       [Parameter(Mandatory = $true)]
-      [string]$ZipFileName,
+      [string]$ZipFileName
+    )
+
+    Write-Host "INFO: Target GitHub Repo is " -ForegroundColor Green -NoNewline
+    Write-Host "$GitHubUserName/$GitHubRepoName" -ForegroundColor Cyan
+    Write-Host "INFO: Fetching the latest release..." -ForegroundColor Green
+
+    try {
+      $release = Invoke-RestMethod -Method GET -Uri "https://api.github.com/repos/$GitHubUserName/$GitHubRepoName/releases/latest" -ErrorAction Stop
+    }
+    catch {
+      Write-Host "ERROR: Unable to reach GitHub to find the latest release!" -ForegroundColor Red
+      Write-Host "ERROR: Check access to api.github.com, or download the release yourself and pass it with -ZipFilePath" -ForegroundColor Red
+      throw
+    }
+
+    $asset = $release.assets | Where-Object { $_.name -eq $ZipFileName } | Select-Object -First 1
+
+    # Assets are built and uploaded by a separate workflow once a release is published
+    if (-not $asset) {
+      Write-Host "ERROR: Azure IPAM $($release.tag_name) doesn't include $ZipFileName yet!" -ForegroundColor Red
+      Write-Host "ERROR: Release assets are uploaded a few minutes after a release is published, please try again shortly" -ForegroundColor Red
+      throw "The latest release, $($release.tag_name), has no $ZipFileName asset."
+    }
+
+    return [pscustomobject]@{
+      Tag   = $release.tag_name
+      Asset = $asset
+    }
+  }
+
+  function Test-ZipFile {
+    # Whether a file is the release's ZIP Deploy asset: its SHA-256 digest when GitHub records one, otherwise its size
+    param(
+      [Parameter(Mandatory = $true)]
+      [string]$Path,
+      [Parameter(Mandatory = $true)]
+      [object]$Asset
+    )
+
+    if ((Get-Item -LiteralPath $Path).Length -ne $Asset.size) {
+      return $false
+    }
+
+    if ($Asset.digest -match '^sha256:([0-9a-fA-F]{64})$') {
+      return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Matches[1]
+    }
+
+    return $true
+  }
+
+  function Get-ZipFile {
+    # Download the release's ZIP Deploy asset into AssetFolder and verify it, leaving no partial file behind on failure
+    param(
+      [Parameter(Mandatory = $true)]
+      [object]$Release,
       [Parameter(Mandatory = $true)]
       [System.IO.DirectoryInfo]$AssetFolder
     )
 
-    $ZipFilePath = Join-Path -Path $AssetFolder.FullName -ChildPath $ZipFileName
+    $ZipFilePath = Join-Path -Path $AssetFolder.FullName -ChildPath $Release.Asset.name
+
+    Write-Host "INFO: Downloading $($Release.Tag) ZIP Archive to " -ForegroundColor Green -NoNewline
+    Write-Host $ZipFilePath -ForegroundColor Cyan
 
     try {
-      $GitHubURL = "https://api.github.com/repos/$GitHubUserName/$GitHubRepoName/releases/latest"
-
-      Write-Host "INFO: Target GitHub Repo is " -ForegroundColor Green -NoNewline
-      Write-Host "$GitHubUserName/$GitHubRepoName" -ForegroundColor Cyan
-      Write-Host "INFO: Fetching download URL..." -ForegroundColor Green
-
-      $GHResponse = Invoke-WebRequest -Method GET -Uri $GitHubURL
-      $JSONResponse = $GHResponse.Content | ConvertFrom-Json
-      $AssetList = $JSONResponse.assets
-      $Asset = $AssetList | Where-Object { $_.name -eq $ZipFileName }
-      $DownloadURL = $Asset.browser_download_url
-
-      Write-Host "INFO: Downloading ZIP Archive to " -ForegroundColor Green -NoNewline
-      Write-Host $ZipFilePath -ForegroundColor Cyan
-
-      Invoke-WebRequest -Uri $DownloadURL -OutFile $ZipFilePath
+      Invoke-WebRequest -Uri $Release.Asset.browser_download_url -OutFile $ZipFilePath
     }
     catch {
+      Remove-Item -LiteralPath $ZipFilePath -Force -ErrorAction SilentlyContinue
       Write-Host "ERROR: Unable to download ZIP Deploy archive!" -ForegroundColor Red
-      throw $_
+      throw
     }
+
+    if (-not (Test-ZipFile -Path $ZipFilePath -Asset $Release.Asset)) {
+      Remove-Item -LiteralPath $ZipFilePath -Force -ErrorAction SilentlyContinue
+      Write-Host "ERROR: The downloaded ZIP Deploy archive doesn't match the release, please try again" -ForegroundColor Red
+      throw "The downloaded $($Release.Asset.name) doesn't match the size or SHA-256 digest GitHub reports for $($Release.Tag)."
+    }
+
+    return Get-Item -LiteralPath $ZipFilePath
   }
 
   function Publish-ZipFile {
@@ -1335,6 +1389,28 @@ process {
       }
     }
 
+    # The release archive is fetched before anything is created, so a release that isn't ready yet, or a
+    # failed download, stops the deployment rather than leaving infrastructure behind without its code
+    if ($PSCmdlet.ParameterSetName -in ('App', 'Function') -and -not $ZipFilePath) {
+      try {
+        # Create a temporary folder path
+        $TempFolder = Join-Path -Path TEMP:\ -ChildPath $(New-Guid)
+
+        # Create directory if not exists
+        $script:TempFolderObj = New-Item -ItemType Directory -Path $TempFolder -Force
+      }
+      catch {
+        Write-Host "ERROR: Unable to create temp directory to store ZIP archive!" -ForegroundColor Red
+        throw $_
+      }
+
+      Write-Host "INFO: Fetching latest ZIP Deploy archive..." -ForegroundColor Green
+
+      $latestRelease = Get-LatestRelease -GitHubUserName $GitHubUserName -GitHubRepoName $GitHubRepoName -ZipFileName $ZipFileName
+
+      $script:ZipFilePath = Get-ZipFile -Release $latestRelease -AssetFolder $TempFolderObj
+    }
+
     if (-not $ParameterFile) {
       $appDetails = Deploy-IPAMApplication `
         -UIAppName $UIAppName `
@@ -1397,28 +1473,7 @@ process {
     }
 
     if ($PSCmdlet.ParameterSetName -in ('App', 'Function')) {
-      if (-not $ZipFilePath) {
-        try {
-          # Create a temporary folder path
-          $TempFolder = Join-Path -Path TEMP:\ -ChildPath $(New-Guid)
-
-          # Create directory if not exists
-          $script:TempFolderObj = New-Item -ItemType Directory -Path $TempFolder -Force
-        }
-        catch {
-          Write-Host "ERROR: Unable to create temp directory to store ZIP archive!" -ForegroundColor Red
-          throw $_
-        }
-
-        Write-Host "INFO: Fetching latest ZIP Deploy archive..." -ForegroundColor Green
-
-        Get-ZipFile -GitHubUserName $GitHubUserName -GitHubRepoName $GitHubRepoName -ZipFileName $ZipFileName -AssetFolder $TempFolderObj
-
-        $script:ZipFilePath = Join-Path -Path $TempFolderObj.FullName -ChildPath $ZipFileName
-      }
-      else {
-        $script:ZipFilePath = Get-Item -Path $ZipFilePath
-      }
+      $script:ZipFilePath = Get-Item -Path $ZipFilePath
 
       Write-Host "INFO: Uploading ZIP Deploy archive..." -ForegroundColor Green
 
