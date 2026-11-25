@@ -10,6 +10,7 @@ notification's server-owned ``resolve`` handler.
 
 import os
 import re
+from contextlib import asynccontextmanager
 
 import aiohttp
 from azure.identity.aio import ManagedIdentityCredential
@@ -39,8 +40,13 @@ def get_site_context():
     return subscription_id, resource_group, site_name
 
 
-def get_web_client(subscription_id):
-    """Create a WebSite management client authenticated as the deployment's managed identity (which holds Contributor on the resource group)."""
+@asynccontextmanager
+async def web_client(subscription_id):
+    """
+    A WebSite management client authenticated as the deployment's managed identity (which holds
+    Contributor on the resource group). The credential and the client are both closed on exit,
+    including when the caller is cancelled, as the credential opens an HTTP session of its own.
+    """
 
     azure_arm_url = f'https://{globals.AZURE_ARM_URL}'
     azure_arm_scope = f'{azure_arm_url}/.default'
@@ -49,13 +55,16 @@ def get_web_client(subscription_id):
         client_id=globals.MANAGED_IDENTITY_ID
     )
 
-    return WebSiteManagementClient(
+    client = WebSiteManagementClient(
         credential=credential,
         subscription_id=subscription_id,
         base_url=azure_arm_url,
         credential_scopes=[azure_arm_scope],
         transport=globals.SHARED_TRANSPORT
     )
+
+    async with credential, client:
+        yield client
 
 
 def is_container():
@@ -105,15 +114,13 @@ async def read_current_registry():
         return None
 
     subscription_id, resource_group, site_name = get_site_context()
-    client = get_web_client(subscription_id)
 
-    try:
+    async with web_client(subscription_id) as client:
         config = await client.web_apps.get_configuration(resource_group, site_name)
-        registry, _ = parse_image(config.linux_fx_version)
 
-        return registry
-    finally:
-        await client.close()
+    registry, _ = parse_image(config.linux_fx_version)
+
+    return registry
 
 
 async def is_image_pullable(registry, repository, tag):
@@ -160,13 +167,10 @@ async def is_image_pullable(registry, repository, tag):
 async def apply_linux_fx_version(subscription_id, resource_group, site_name, linux_fx_version):
     """Background task: set the container image reference, which triggers a restart to pull from the new registry."""
 
-    client = get_web_client(subscription_id)
-
     try:
-        config = await client.web_apps.get_configuration(resource_group, site_name)
-        config.linux_fx_version = linux_fx_version
-        await client.web_apps.update_configuration(resource_group, site_name, config)
+        async with web_client(subscription_id) as client:
+            config = await client.web_apps.get_configuration(resource_group, site_name)
+            config.linux_fx_version = linux_fx_version
+            await client.web_apps.update_configuration(resource_group, site_name, config)
     except Exception as e:
         logger.error(f"Failed to update container image reference: {e}")
-    finally:
-        await client.close()

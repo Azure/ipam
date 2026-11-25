@@ -31,8 +31,10 @@ class Detector:
     name: str
     detect: Callable[[], Awaitable[list]]
     # Seconds a successful result is reused before the detector runs again. 0 runs it on every request.
+    # Also the longest a failing detector waits between retries.
     max_age: float
-    # Minimum seconds between runs, which also applies to forced refreshes and to retries after a failure.
+    # Minimum seconds between runs, which also applies to forced refreshes. After consecutive failures,
+    # retries wait twice as long each time, from this up to max_age.
     min_interval: float
     # Notification id -> resolve handler, for the notifications this detector can remediate.
     resolvers: dict = field(default_factory=dict)

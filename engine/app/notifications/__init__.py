@@ -9,10 +9,14 @@ list. This is the single seam a future remote provider slots into.
 Results are held in memory for each engine process, so a restart starts afresh.
 When a detector fails or times out, its last successful result is kept until a
 retry succeeds, so a transient error never hides a notification that is still
-true. A detector that has never succeeded contributes nothing.
+true. A detector that has never succeeded contributes nothing. Retries after
+consecutive failures back off from the detector's minimum interval up to its
+maximum age, and only the first failure and the recovery are logged, so a
+dependency that stays unreachable is neither hammered nor logged on every retry.
 """
 
 import asyncio
+import random
 import time
 from dataclasses import dataclass, field
 
@@ -40,6 +44,10 @@ __all__ = [
 # Upper bound on a single detector so a hung dependency can't stall the endpoint.
 DETECTOR_TIMEOUT = 10
 
+# Retry delays are stretched by up to this fraction at random, so engine instances that
+# fail together don't retry in step. Only ever lengthened, so the minimum interval holds.
+RETRY_JITTER = 0.1
+
 
 @dataclass
 class _DetectorState:
@@ -50,6 +58,8 @@ class _DetectorState:
     # Monotonic times of the last success and the earliest next run.
     succeeded_at: float | None = None
     next_run_at: float = 0.0
+    # Failed runs since the last success, which set the retry delay.
+    failures: int = 0
 
 
 _states = {detector.name: _DetectorState() for detector in DETECTORS}
@@ -75,6 +85,37 @@ def _is_fresh(detector, state, now):
     return state.succeeded_at is not None and (now - state.succeeded_at) < detector.max_age
 
 
+def _retry_delay(detector, failures):
+    """Seconds to wait after the given number of consecutive failures: doubling from the minimum interval, capped at the maximum age."""
+
+    # The exponent is bounded so a detector that fails for days can't overflow the float
+    doubled = detector.min_interval * 2 ** min(failures - 1, 32)
+    delay = min(doubled, max(detector.min_interval, detector.max_age))
+
+    return delay * random.uniform(1, 1 + RETRY_JITTER)
+
+
+def _record_failure(detector, state, now, error):
+    """Schedule the next attempt after a failed run, and log the failure if it starts a run of them."""
+
+    state.failures += 1
+
+    wait = _retry_delay(detector, state.failures)
+
+    # An upstream service's own request to wait wins when it's the longer of the two
+    if isinstance(error, RetryAfter):
+        wait = max(wait, error.seconds)
+
+    state.next_run_at = now + wait
+
+    if state.failures > 1:
+        logger.debug(f"Notification detector '{detector.name}' failed again ({state.failures} in a row), retrying in {int(wait)}s: {error!r}")
+    elif isinstance(error, RetryAfter):
+        logger.warning(f"Notification detector '{detector.name}' will retry in {int(wait)}s: {error}")
+    else:
+        logger.error(f"Notification detector '{detector.name}' failed, retrying in {int(wait)}s: {error!r}")
+
+
 async def _run(detector, state):
     """Run one detector, bounded by a timeout. Caller must hold the detector's lock. Returns True on success."""
 
@@ -82,17 +123,15 @@ async def _run(detector, state):
 
     try:
         result = await asyncio.wait_for(detector.detect(), timeout=DETECTOR_TIMEOUT)
-    except RetryAfter as e:
-        state.next_run_at = now + max(detector.min_interval, e.seconds)
-        logger.warning(f"Notification detector '{detector.name}' will retry in {int(state.next_run_at - now)}s: {e}")
-
-        return False
     except Exception as e:
-        state.next_run_at = now + detector.min_interval
-        logger.error(f"Notification detector '{detector.name}' failed: {e!r}")
+        _record_failure(detector, state, now, e)
 
         return False
 
+    if state.failures:
+        logger.info(f"Notification detector '{detector.name}' recovered after {state.failures} failed attempt{'s' if state.failures > 1 else ''}.")
+
+    state.failures = 0
     state.result = result or []
     state.checked_on = detector.observed_on() if detector.observed_on else time.time()
     state.succeeded_at = time.monotonic()

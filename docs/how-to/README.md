@@ -768,6 +768,8 @@ Some fixes restart Azure IPAM. When they do, a progress screen is shown while it
 
 Some notifications are meant only for administrators, and are shown only to them.
 
+> **NOTE:** Azure IPAM learns about new versions from GitHub, so the notification that one is available needs outbound access to `api.github.com`. Deployments without it, such as those in a cloud with no internet access, don't receive that notification, and everything else works as usual.
+
 ### Notifications via the API
 
 Notifications are also available through the Azure IPAM REST API, for automation and monitoring. For details and example calls, see the [Notifications](/api/README.md#notifications) section of the API documentation.

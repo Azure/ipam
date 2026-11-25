@@ -22,11 +22,11 @@ from app.logs.logs import ipam_logger as logger
 from app.notifications.appservice import (
     apply_linux_fx_version,
     get_site_context,
-    get_web_client,
     is_image_pullable,
     parse_image,
     read_current_registry,
     split_repository_tag,
+    web_client,
 )
 from app.notifications.models import (
     Notification,
@@ -121,10 +121,11 @@ async def resolve(background_tasks):
     """
 
     subscription_id, resource_group, site_name = get_site_context()
-    client = get_web_client(subscription_id)
 
     try:
-        config = await client.web_apps.get_configuration(resource_group, site_name)
+        async with web_client(subscription_id) as client:
+            config = await client.web_apps.get_configuration(resource_group, site_name)
+
         current_registry, current_image = parse_image(config.linux_fx_version)
 
         if not current_image:
@@ -139,8 +140,6 @@ async def resolve(background_tasks):
     except Exception as e:
         logger.error(f"Failed to read service configuration: {e}")
         raise HTTPException(status_code=500, detail="Failed to read the service configuration.")
-    finally:
-        await client.close()
 
     # Pre-validate the target image is pullable BEFORE changing anything.
     repository, tag = split_repository_tag(current_image)
