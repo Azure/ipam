@@ -10,7 +10,7 @@ The API documentation is at the `/api/docs` path of your Azure IPAM site. It's t
 
 You can call the API like any other REST API. The examples in this guide use [Postman](https://www.postman.com) and [Azure PowerShell](https://learn.microsoft.com/powershell/azure/what-is-azure-powershell).
 
-> **NOTE:** The Azure PowerShell examples use `Invoke-RestMethod -Authentication Bearer -Token`, which needs PowerShell 7 or later. Replace `<your-ipam-host>` with the host name of your Azure IPAM site, such as `ipam.contoso.com`, and `<engine-app-id>` with the application (client) ID of the Engine app registration.
+> **NOTE:** The Azure PowerShell examples use `Invoke-RestMethod -Authentication Bearer -Token`, which needs PowerShell 7 or later, and `Get-AzAccessToken -AsSecureString`, which needs Azure PowerShell 11.5 or later. Replace `<your-ipam-host>` with the host name of your Azure IPAM site, such as `ipam.contoso.com`, and `<engine-app-id>` with the application (client) ID of the Engine app registration.
 
 <!-- Earlier versions of Azure IPAM link to this anchor from the Swagger UI, so keep it -->
 <span id="obtaining-an-azure-ad-token"></span>
@@ -32,10 +32,10 @@ You can also get an access token with the Azure PowerShell [Get-AzAccessToken](h
 ![IPAM API Resource URL](./images/ipam_api_resource_url.png)
 
 ```powershell
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://<engine-app-id>").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://<engine-app-id>" -AsSecureString).Token
 ```
 
-> **NOTE:** As of [Azure PowerShell v14](https://learn.microsoft.com/powershell/azure/release-notes-azureps#1400---may-2025), `Get-AzAccessToken` returns the `.Token` property as a `SecureString`, which is the expected type for `Invoke-RestMethod -Token`. If you're using an earlier version, wrap the result with `ConvertTo-SecureString ... -AsPlainText -Force`.
+> **NOTE:** `-AsSecureString` returns the token as a `SecureString`, which is the type `Invoke-RestMethod -Token` expects. From Azure PowerShell 14 the token is always a `SecureString` and the parameter has no effect, but keeping it lets the same command work on earlier versions.
 
 ## Using the Swagger UI
 
@@ -93,7 +93,7 @@ All Space management endpoints (create, update, delete) are restricted to Azure 
 $engineAppId = "<engine-app-id>"
 $ipamHost = "<your-ipam-host>"
 
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId" -AsSecureString).Token
 
 $headers = @{
     'Accept'       = 'application/json'
@@ -227,7 +227,7 @@ $engineAppId = "<engine-app-id>"
 $ipamHost = "<your-ipam-host>"
 $space = 'TestSpace'
 
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId" -AsSecureString).Token
 
 $headers = @{
     'Accept'       = 'application/json'
@@ -399,7 +399,7 @@ $ipamHost = "<your-ipam-host>"
 $space = 'TestSpace'
 $block = 'TestBlock'
 
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId" -AsSecureString).Token
 
 $headers = @{
     'Accept'       = 'application/json'
@@ -594,7 +594,7 @@ $ipamHost = "<your-ipam-host>"
 $space = 'TestSpace'
 $block = 'TestBlock'
 
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId" -AsSecureString).Token
 
 $headers = @{
     'Accept'       = 'application/json'
@@ -820,7 +820,7 @@ $ipamHost = "<your-ipam-host>"
 $space = 'MySpace'
 $block = 'MyBlock'
 
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId" -AsSecureString).Token
 
 $headers = @{
     'Accept'       = 'application/json'
@@ -1064,7 +1064,7 @@ What differs is how much a caller who isn't an administrator is told about netwo
 $engineAppId = "<engine-app-id>"
 $ipamHost = "<your-ipam-host>"
 
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId" -AsSecureString).Token
 
 $headers = @{
     'Accept'       = 'application/json'
@@ -1266,7 +1266,7 @@ Notifications are a convenient way to monitor an Azure IPAM deployment, for exam
 $engineAppId = "<engine-app-id>"
 $ipamHost = "<your-ipam-host>"
 
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId" -AsSecureString).Token
 
 $headers = @{
     'Accept'       = 'application/json'
@@ -1397,7 +1397,7 @@ Until at least one administrator is designated, every signed-in user is an admin
 $engineAppId = "<engine-app-id>"
 $ipamHost = "<your-ipam-host>"
 
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineAppId" -AsSecureString).Token
 
 $headers = @{
     'Accept'       = 'application/json'

@@ -236,12 +236,12 @@ az ad app credential delete --id "$appId" --key-id "<old-key-id>"
 
 Confirm the rotation before removing the old secret.
 
-The health endpoint signs in to Azure as the Engine, so it confirms that Azure IPAM can reach Azure. Look for `ok` set to `true` on the `arm` check.
+The health endpoint signs in to Azure as the Engine, so it confirms that Azure IPAM can reach Azure. Look for `ok` set to `true` on the `arm` check. The Azure PowerShell example needs Azure PowerShell 11.5 or later, for the `-AsSecureString` parameter of `Get-AzAccessToken`.
 
 ```powershell
 $ipamHost = "<your-ipam-host>"
 
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://<engine-app-id>").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://<engine-app-id>" -AsSecureString).Token
 
 $health = Invoke-RestMethod `
   -Method Get `

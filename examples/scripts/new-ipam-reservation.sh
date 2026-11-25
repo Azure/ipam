@@ -18,6 +18,7 @@
 #
 # Prerequisites:
 #   - Azure CLI (az)
+#   - curl 7.76 or later
 #   - jq
 #   - An authenticated Azure CLI session (az login)
 # =====================================================================
@@ -38,12 +39,17 @@ token=$(az account get-access-token \
     --output tsv)
 
 # --- Create Reservation ---
-response=$(curl -sS -X POST \
+# --fail-with-body (curl 7.76 or later) fails on an HTTP error but keeps the API's error message
+if ! response=$(curl -sS --fail-with-body -X POST \
     "${IPAM_ENDPOINT}/api/spaces/${SPACE}/blocks/${BLOCK}/reservations" \
     -H "Authorization: Bearer ${token}" \
     -H "Accept: application/json" \
     -H "Content-Type: application/json" \
-    -d "{\"size\": ${SIZE}}")
+    -d "{\"size\": ${SIZE}}"); then
+    detail=$(jq -r '.detail // empty | if type == "string" then . else tojson end' <<< "${response}" 2>/dev/null || true)
+    echo "ERROR: Unable to create the reservation. ${detail:-${response}}" >&2
+    exit 1
+fi
 
 # --- Output ---
 echo "${response}" | jq '{id: .id, cidr: .cidr}'

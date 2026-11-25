@@ -14,16 +14,18 @@ Standalone scripts for interacting with the Azure IPAM API. These are not used b
 
 **PowerShell scripts** require:
 
-- [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell) (Az module)
+- [PowerShell](https://learn.microsoft.com/powershell/scripting/install/install-powershell) 7.2 or later
+- [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell) (Az module) 11.5 or later, for the `-AsSecureString` parameter of `Get-AzAccessToken`
 - An authenticated session (`Connect-AzAccount`)
-
-> **Note:** As of [Azure PowerShell v14](https://learn.microsoft.com/powershell/azure/release-notes-azureps#1400---may-2025), `Get-AzAccessToken` returns the `.Token` property as a `SecureString`. The PowerShell examples in this folder use the v14+ syntax. If you are using an earlier version, wrap the result with `ConvertTo-SecureString ... -AsPlainText -Force`.
 
 **Bash scripts** require:
 
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)
+- [curl](https://curl.se/) 7.76 or later, for the `--fail-with-body` option
 - [jq](https://jqlang.github.io/jq/) (for JSON parsing)
 - An authenticated session (`az login`)
+
+The reservation scripts stop with the API's error message and a non-zero exit code if the request fails, so you can call them from a pipeline.
 
 ## Usage
 

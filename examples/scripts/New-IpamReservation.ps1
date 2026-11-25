@@ -16,9 +16,13 @@
 #   - Automation Patterns: https://azure.github.io/ipam/#/automation/README
 #
 # Prerequisites:
-#   - Azure PowerShell (Az module)
+#   - PowerShell 7.2 or later
+#   - Azure PowerShell (Az module) 11.5 or later
 #   - An authenticated Azure session (Connect-AzAccount)
 # =====================================================================
+
+# Stop at the first error, so a failed request never prints an empty reservation
+$ErrorActionPreference = 'Stop'
 
 # --- Configuration ---
 $engineClientId  = '<Engine App Registration Client ID>'
@@ -28,7 +32,7 @@ $block           = 'ExampleBlock'
 $reservationSize = 24  # CIDR mask size (e.g. 24 = /24)
 
 # --- Authenticate ---
-$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineClientId").Token
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://$engineClientId" -AsSecureString).Token
 
 $headers = @{
     'Accept'       = 'application/json'
