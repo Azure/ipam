@@ -1,11 +1,12 @@
 import asyncio
+import os
 
 from azure.cosmos.exceptions import CosmosHttpResponseError
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
 from app.dependencies import UNAUTHORIZED, validate_token
-from app.engine_access import EngineAccessError
+from app.engine_access import KEY_VAULT_REFERENCE_PREFIX, EngineAccessError
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
 from app.routers.common.helper import arg_query_helper, get_client_credentials
@@ -19,9 +20,8 @@ router = APIRouter(
 # Bound each dependency probe so a hung dependency can't stall the whole report.
 HEALTH_CHECK_TIMEOUT = 10
 
-# Settings/secrets that must be present for the engine to function. A missing
-# value usually means an unresolved Key Vault reference or a misconfigured
-# deployment. Only NAMES are ever reported, never values.
+# Settings/secrets that must be present for the engine to function. Only NAMES
+# are ever reported, never values.
 REQUIRED_SETTINGS = (
     "COSMOS_URL",
     "DATABASE_NAME",
@@ -37,7 +37,7 @@ class CheckFailed(Exception):
 
 
 async def _check_config():
-    """Verify required settings resolved (no network)."""
+    """Verify required settings are present and every Key Vault reference resolved (no network)."""
 
     missing = [name for name in REQUIRED_SETTINGS if not getattr(globals, name, None)]
 
@@ -45,8 +45,20 @@ async def _check_config():
     if not globals.MANAGED_IDENTITY_ID and not globals.COSMOS_KEY:
         missing.append("MANAGED_IDENTITY_ID|COSMOS_KEY")
 
+    # App Service passes a Key Vault reference's own text in place of a value it can't resolve. Every
+    # app setting is checked, by the name it has in App Service, so none is overlooked.
+    unresolved = sorted(name for name, value in os.environ.items() if value.startswith(KEY_VAULT_REFERENCE_PREFIX))
+
+    problems = []
+
     if missing:
-        raise CheckFailed("Missing required settings: " + ", ".join(missing))
+        problems.append("Missing required settings: " + ", ".join(missing) + ".")
+
+    if unresolved:
+        problems.append("Unresolved Key Vault references: " + ", ".join(unresolved) + ".")
+
+    if problems:
+        raise CheckFailed(" ".join(problems))
 
 
 def _cosmos_detail(e):
