@@ -1,12 +1,11 @@
 import { useRef, useMemo, useCallback, useEffect, createContext, memo, use } from "react";
 import { AgGridReact } from "ag-grid-react";
-import { AllCommunityModule, ModuleRegistry, themeQuartz } from "ag-grid-community";
+import { themeQuartz } from "ag-grid-community";
 import { useTheme } from '@mui/material/styles';
 import { Box, Typography } from "@mui/material";
 import { SpinnerDotted } from 'spinners-react';
 
-// Register AG Grid modules once at module level
-ModuleRegistry.registerModules([AllCommunityModule]);
+import '../agGridSetup';
 
 // ============================================================================
 // Combined Overlay Component (AG Grid v35+)
@@ -29,7 +28,6 @@ const CombinedOverlay = memo(({ overlayType }) => {
   const overlayConfig = use(OverlayContext);
   const noRowsContent = overlayConfig?.noRowsOverlay;
   const theme = useTheme();
-  const isDarkMode = theme.palette.mode === 'dark';
 
   if (overlayType === 'loading') {
     return (
@@ -47,7 +45,7 @@ const CombinedOverlay = memo(({ overlayType }) => {
           size={40}
           thickness={100}
           speed={100}
-          color={isDarkMode ? '#90caf9' : '#1976d2'}
+          color={theme.palette.primary.main}
         />
         <Box
           component="span"
@@ -127,16 +125,7 @@ const ConfigureGrid = ({
   isLoading = false,
   gridOptions = {},
 }) => {
-  // Get MUI theme to determine light/dark mode
-  const theme = useTheme();
-  const isDarkMode = theme.palette.mode === 'dark';
-
   const gridRef = useRef(null);
-
-  // Set theme mode on body for AG Grid CSS variables
-  useEffect(() => {
-    document.body.dataset.agThemeMode = isDarkMode ? 'dark' : 'light';
-  }, [isDarkMode]);
 
   // Convert Inovua-style column defs to AG Grid format
   const agColumnDefs = useMemo(() => {
@@ -214,7 +203,7 @@ const ConfigureGrid = ({
 
   // Create theme with custom parameters.
   // Use withParams() with named color modes for light/dark switching.
-  // The data-ag-theme-mode attribute (set in useEffect above) controls which mode is active.
+  // The data-ag-theme-mode attribute App sets on <body> controls which mode is active.
   // See: https://www.ag-grid.com/react-data-grid/theming-colors/#theme-modes
   const gridTheme = useMemo(() => {
     const baseParams = {
@@ -230,7 +219,7 @@ const ConfigureGrid = ({
 
   return (
     <OverlayContext value={overlayContextValue}>
-    <div style={gridStyle} className="ag-theme-quartz">
+    <div style={gridStyle}>
       <AgGridReact
         ref={gridRef}
         theme={gridTheme}

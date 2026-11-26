@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { BrowserRouter as Router} from "react-router";
 import { useSelector } from 'react-redux';
 
@@ -26,6 +27,12 @@ import {
 
 function App() {
   const darkModeSetting = useSelector(getDarkMode);
+
+  // Every AG Grid theme uses light and dark theme modes, which AG Grid selects from this attribute
+  // on <body>. The CSS for AG Grid rows in index.css reads it too.
+  useEffect(() => {
+    document.body.dataset.agThemeMode = darkModeSetting ? 'dark' : 'light';
+  }, [darkModeSetting]);
 
   const ipamTheme = createTheme({
     palette: {

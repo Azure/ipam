@@ -1,8 +1,8 @@
 import { useState, useRef, useMemo, useCallback, useEffect, useId, createContext, memo, use } from "react";
 import { useSelector, useDispatch } from 'react-redux';
 import { AgGridReact } from "ag-grid-react";
-import { AllCommunityModule, ModuleRegistry, themeQuartz } from "ag-grid-community";
-import { isEmpty, sortBy, compact, map, filter, find } from 'lodash-es';
+import { themeQuartz } from "ag-grid-community";
+import { isEmpty, map, filter } from 'lodash-es';
 import {
   Box,
   Menu,
@@ -29,13 +29,11 @@ import { useSnackbar } from 'notistack';
 import { SpinnerDotted } from 'spinners-react';
 
 import { DataGridContext } from './DataGridContext';
+import '../agGridSetup';
 import {
   selectViewSetting,
   updateMeAsync,
 } from '../../../features/ipam/ipamSlice';
-
-// Register AG Grid modules once at module level
-ModuleRegistry.registerModules([AllCommunityModule]);
 
 // Constants
 const ACTIONS_COLUMN_FIELD = 'actions';
@@ -46,53 +44,26 @@ const SUCCESS_INDICATOR_TIMEOUT = 3000;
 // ============================================================================
 // Column Visibility Menu Component
 // ============================================================================
-const ColumnVisibilityMenu = memo(({ anchorEl, open, onClose }) => {
-  const { columnDefs, toggleColumnVisibility, getVisibleColumns, gridRef } = use(DataGridContext);
-  const [visibleColumns, setVisibleColumns] = useState([]);
 
-  // Update visible columns when menu opens
-  useEffect(() => {
-    if (open) {
-      setVisibleColumns(getVisibleColumns());
-    }
-  }, [open, getVisibleColumns]);
+// The data columns in the order the grid presents them, named as their headers show them
+const readMenuColumns = (gridApi, columnDefs) => {
+  const columns = gridApi?.getAllGridColumns();
 
-  // Get columns in their current grid order
-  const getColumnsInGridOrder = useCallback(() => {
-    if (!gridRef?.current?.api) {
-      return filter(columnDefs, col => col.field !== ACTIONS_COLUMN_FIELD);
-    }
+  if (!columns?.length) {
+    return map(columnDefs, col => ({ colId: col.field, name: col.headerName || col.field, visible: !col.hide }));
+  }
 
-    try {
-      const columnState = gridRef.current.api.getColumnState();
-      if (!columnState) return filter(columnDefs, col => col.field !== ACTIONS_COLUMN_FIELD);
+  return map(
+    filter(columns, column => column.getColId() !== ACTIONS_COLUMN_FIELD),
+    column => ({
+      colId: column.getColId(),
+      name: gridApi.getDisplayNameForColumn(column, 'header'),
+      visible: column.isVisible(),
+    })
+  );
+};
 
-      const dataColumnsInOrder = compact(
-        map(
-          sortBy(filter(columnState, state => state.colId !== ACTIONS_COLUMN_FIELD), 'sort'),
-          state => find(columnDefs, def => def.field === state.colId)
-        )
-      );
-
-      return dataColumnsInOrder.length > 0
-        ? dataColumnsInOrder
-        : filter(columnDefs, col => col.field !== ACTIONS_COLUMN_FIELD);
-    } catch (error) {
-      console.warn('Error getting column order:', error);
-      return filter(columnDefs, col => col.field !== ACTIONS_COLUMN_FIELD);
-    }
-  // gridRef is stable; reading current is a deliberate fallback pattern
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [columnDefs]);
-
-  // eslint-disable-next-line react-hooks/refs
-  const dataColumns = useMemo(() => getColumnsInGridOrder(), [getColumnsInGridOrder]);
-
-  const handleColumnToggle = useCallback((field) => {
-    toggleColumnVisibility(field);
-    setTimeout(() => setVisibleColumns(getVisibleColumns()), MENU_CLOSE_DELAY);
-  }, [toggleColumnVisibility, getVisibleColumns]);
-
+const ColumnVisibilityMenu = memo(({ anchorEl, open, onClose, columns, onToggle }) => {
   if (!open) return null;
 
   return (
@@ -114,10 +85,10 @@ const ColumnVisibilityMenu = memo(({ anchorEl, open, onClose }) => {
         },
       }}
     >
-      {dataColumns.map((col) => (
+      {columns.map((col) => (
         <MenuItem
-          key={col.field}
-          onClick={() => handleColumnToggle(col.field)}
+          key={col.colId}
+          onClick={() => onToggle(col.colId)}
           sx={{
             padding: '8px 16px',
             display: 'flex',
@@ -128,7 +99,7 @@ const ColumnVisibilityMenu = memo(({ anchorEl, open, onClose }) => {
             sx={{
               minWidth: 'auto',
               marginRight: 1,
-              visibility: visibleColumns.includes(col.field) ? 'visible' : 'hidden'
+              visibility: col.visible ? 'visible' : 'hidden'
             }}
           >
             <CheckOutlined fontSize="small" color="primary" />
@@ -136,11 +107,10 @@ const ColumnVisibilityMenu = memo(({ anchorEl, open, onClose }) => {
           <Box
             component="span"
             sx={{
-              fontSize: '0.875rem',
-              textTransform: 'capitalize'
+              fontSize: '0.875rem'
             }}
           >
-            {col.headerName || col.field}
+            {col.name}
           </Box>
         </MenuItem>
       ))}
@@ -155,13 +125,6 @@ ColumnVisibilityMenu.displayName = 'ColumnVisibilityMenu';
 // ============================================================================
 const HeaderMenuPlaceholder = memo(() => {
   const { saving, sendResults, menuOpen, setMenuOpen, setMenuAnchor, menuId } = use(DataGridContext);
-  const containerRef = useRef(null);
-
-  useEffect(() => {
-    if (containerRef.current) {
-      setMenuAnchor(containerRef.current);
-    }
-  }, [setMenuAnchor]);
 
   const handleClick = useCallback((event) => {
     if (!saving && sendResults === null) {
@@ -181,7 +144,8 @@ const HeaderMenuPlaceholder = memo(() => {
 
   return (
     <Box
-      ref={containerRef}
+      // The menu is anchored to this element, and is no longer shown if the grid removes it
+      ref={setMenuAnchor}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       sx={{
@@ -218,6 +182,8 @@ const StandaloneHeaderMenu = memo(({ viewSettingKey = DEFAULT_VIEW_SETTING_KEY, 
     saveConfig,
     loadConfig,
     resetConfig,
+    columnDefs,
+    toggleColumnVisibility,
     gridRef,
     menuOpen,
     setMenuOpen,
@@ -228,9 +194,10 @@ const StandaloneHeaderMenu = memo(({ viewSettingKey = DEFAULT_VIEW_SETTING_KEY, 
 
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
   const [columnMenuAnchor, setColumnMenuAnchor] = useState(null);
+  const [menuColumns, setMenuColumns] = useState([]);
 
-  const handleMenuToggle = useCallback(() => {
-    setMenuOpen(prev => !prev);
+  const handleMenuClose = useCallback(() => {
+    setMenuOpen(false);
   }, [setMenuOpen]);
 
   const handleMenuAction = useCallback((action) => {
@@ -254,11 +221,18 @@ const StandaloneHeaderMenu = memo(({ viewSettingKey = DEFAULT_VIEW_SETTING_KEY, 
     setMenuOpen(false);
   }, [gridRef, setMenuOpen]);
 
+  // Columns are read when the menu opens and after each change, as the grid can reorder them at any time
   const handleColumnMenuOpen = useCallback((event) => {
     event.stopPropagation();
+    setMenuColumns(readMenuColumns(gridRef.current?.api, columnDefs));
     setColumnMenuAnchor(event.currentTarget);
     setColumnMenuOpen(true);
-  }, []);
+  }, [gridRef, columnDefs]);
+
+  const handleColumnToggle = useCallback((colId) => {
+    toggleColumnVisibility(colId);
+    setMenuColumns(readMenuColumns(gridRef.current?.api, columnDefs));
+  }, [toggleColumnVisibility, gridRef, columnDefs]);
 
   const handleColumnMenuClose = useCallback(() => {
     setColumnMenuOpen(false);
@@ -277,8 +251,7 @@ const StandaloneHeaderMenu = memo(({ viewSettingKey = DEFAULT_VIEW_SETTING_KEY, 
         id={menuId}
         anchorEl={menuAnchor}
         open={menuOpen}
-        onClose={handleMenuToggle}
-        disableAutoFocusItem
+        onClose={handleMenuClose}
         slotProps={{
           paper: {
             elevation: 0,
@@ -303,14 +276,7 @@ const StandaloneHeaderMenu = memo(({ viewSettingKey = DEFAULT_VIEW_SETTING_KEY, 
 
           list: {
             'aria-label': 'Table settings menu',
-            disableListWrap: true,
-            autoFocusItem: true,
-            onKeyDown: (e) => {
-              if (e.key === 'Tab') {
-                e.preventDefault();
-                handleMenuToggle();
-              }
-            }
+            disableListWrap: true
           }
         }}
         transformOrigin={{ horizontal: 'center', vertical: 'top' }}
@@ -381,6 +347,8 @@ const StandaloneHeaderMenu = memo(({ viewSettingKey = DEFAULT_VIEW_SETTING_KEY, 
         anchorEl={columnMenuAnchor}
         open={columnMenuOpen}
         onClose={handleColumnMenuClose}
+        columns={menuColumns}
+        onToggle={handleColumnToggle}
       />
     </>
   );
@@ -412,7 +380,6 @@ const CombinedOverlay = memo(({ overlayType }) => {
   const overlayConfig = use(OverlayContext);
   const noRowsContent = overlayConfig?.noRowsOverlay;
   const theme = useTheme();
-  const isDarkMode = theme.palette.mode === 'dark';
 
   if (overlayType === 'loading') {
     return (
@@ -430,7 +397,7 @@ const CombinedOverlay = memo(({ overlayType }) => {
           size={40}
           thickness={100}
           speed={100}
-          color={isDarkMode ? '#90caf9' : '#1976d2'}
+          color={theme.palette.primary.main}
         />
         <Box
           component="span"
@@ -532,19 +499,11 @@ const DataGrid = ({
   onRowClicked = null,
   onGridReady: onGridReadyProp = null,
 }) => {
-  // Get MUI theme to determine light/dark mode
-  const theme = useTheme();
-  const isDarkMode = theme.palette.mode === 'dark';
   const { enqueueSnackbar } = useSnackbar();
   const dispatch = useDispatch();
 
   // Get view settings from Redux store
   const viewSetting = useSelector(state => selectViewSetting(state, viewSettingKey));
-
-  // Set theme mode on body for AG Grid CSS variables
-  useEffect(() => {
-    document.body.dataset.agThemeMode = isDarkMode ? 'dark' : 'light';
-  }, [isDarkMode]);
 
   // Create theme with optional border removal and compactness
   const gridTheme = useMemo(() => {
@@ -590,7 +549,6 @@ const DataGrid = ({
       suppressSizeToFit: true,
       suppressAutoSize: true,
       resizable: false,
-      suppressColumnsToolPanel: true,
       headerComponent: HeaderMenuPlaceholder,
       cellRenderer: actionsCellRenderer || (() => ''),
       cellStyle: { display: 'flex', alignItems: 'center', justifyContent: 'center' },
@@ -625,18 +583,6 @@ const DataGrid = ({
     }
 
     gridApi.setColumnsVisible([field], !isVisible);
-  }, [getDataColumnFields]);
-
-  // Get list of currently visible columns
-  const getVisibleColumns = useCallback(() => {
-    const gridApi = gridRef.current?.api;
-    if (!gridApi) return getDataColumnFields();
-
-    const dataColumnFields = getDataColumnFields();
-    return filter(dataColumnFields, field => {
-      const column = gridApi.getColumn(field);
-      return column?.isVisible();
-    });
   }, [getDataColumnFields]);
 
   // ============================================================================
@@ -768,7 +714,6 @@ const DataGrid = ({
     sendResults,
     columnDefs: filter(colDefs, col => col.field !== ACTIONS_COLUMN_FIELD),
     toggleColumnVisibility,
-    getVisibleColumns,
     saveConfig,
     loadConfig,
     resetConfig,
@@ -784,7 +729,6 @@ const DataGrid = ({
     sendResults,
     colDefs,
     toggleColumnVisibility,
-    getVisibleColumns,
     saveConfig,
     loadConfig,
     resetConfig,
@@ -1034,7 +978,7 @@ const DataGrid = ({
   return (
     <DataGridContext value={gridContextValue}>
       <OverlayContext value={overlayContextValue}>
-      <div style={{ width: "100%", height: "100%" }} className="ag-theme-quartz">
+      <div style={{ width: "100%", height: "100%" }}>
         <AgGridReact
           ref={gridRef}
           theme={gridTheme}
@@ -1046,7 +990,6 @@ const DataGrid = ({
           suppressMovableColumns={false}
           animateRows={true}
           rowSelection={rowSelection}
-          cellSelection={false}
           suppressCellFocus={true}
           suppressColumnVirtualisation={true}
           // AG Grid waits two seconds by default, which reads as no tooltip at all.

@@ -200,3 +200,17 @@ The tags also carry the Python version, so they need to move whenever the `pytho
 There's no need to check the images on a schedule. Revisit them when the Python version is about a year from the end of its App Service support (`az webapp list-runtimes --os-type linux` lists the dates), when the Debian or RHEL release is nearing the end of its own support, or when Microsoft moves the Function App image to a new release.
 
 Before you change a tag, confirm the new one exists for every image, because they don't all follow the same naming. Microsoft publishes the Python 3.11 Function App image with a `-bookworm` suffix, for example, but there's no such tag for 3.12. `docker buildx imagetools inspect <image>` checks a tag without pulling it.
+
+## AG Grid Tables
+
+Set up every grid through `ui/src/global/grids/agGridSetup.js`, and use only what AG Grid Community provides. Import the module from any component that renders `AgGridReact`, as `DataGrid.jsx`, `ConfigureGrid.jsx` and `manageEndpoints.jsx` do. Never register AG Grid modules anywhere else.
+
+`agGridSetup.js` registers `AllCommunityModule` once for every grid, before the first one is created. A grid that renders before any module is registered still shows its rows, but the features that need a module don't work, such as row selection and column filters. The only sign is error #200 in the browser console. Registering in one shared module means no grid depends on another having rendered first.
+
+Don't set properties or use features that belong to an AG Grid Enterprise module. The Community package ignores Enterprise properties, such as `suppressColumnsToolPanel` and `cellSelection`, without a warning, so they look like configuration that does something when it doesn't. The [Column Options Reference](https://www.ag-grid.com/react-data-grid/column-properties/) and the [Grid Options Reference](https://www.ag-grid.com/react-data-grid/grid-options/) name the module each property needs, and nothing from `ag-grid-enterprise` is available. AG Grid's Columns Tool Panel is one of those features, which is why `DataGrid.jsx` builds its own **Manage Columns** menu with `getAllGridColumns()` and `getDisplayNameForColumn()`.
+
+Style grids with the Theming API, through the `theme` grid option. Never add an `ag-theme-*` class or a `data-ag-theme-mode` attribute to a grid's container. The class belongs to AG Grid's legacy CSS themes, and the Theming API doesn't style anything through it. CSS written against it only works while some container still has the class, so target AG Grid's own class names instead, such as `.ag-row-hover`.
+
+The attribute only works on `<html>`, `<body>` or an element with the `ag-theme-mode` class. On a grid's container it has no effect, and the grid follows the attribute on `<body>`, or stays in light mode if there isn't one. `App.jsx` sets it on `<body>` from the dark mode setting, which switches every grid between the light and dark modes of its theme, as described in [Theme Modes](https://www.ag-grid.com/react-data-grid/theming-colors/#theme-modes). The row hover rules in `ui/src/index.css` read the same attribute.
+
+`agGridSetup.js` also turns on AG Grid's [Development Validation](https://www.ag-grid.com/react-data-grid/dev-validation/) while you run the interface with `npm start`. AG Grid then reports a misconfigured grid in full, in the browser console and in an overlay on the grid itself. Vite leaves the validations out of production builds, so they never reach a deployment.

@@ -10,6 +10,7 @@ import { AgGridReact } from "ag-grid-react";
 import { themeQuartz } from "ag-grid-community";
 import { SpinnerDotted } from 'spinners-react';
 
+import "../../../../../global/grids/agGridSetup";
 import DraggablePaper from "../../../../../global/DraggablePaper";
 
 import { useTheme } from "@mui/material/styles";
@@ -96,7 +97,6 @@ const CombinedOverlay = memo(({ overlayType }) => {
   const loadingMessage = overlayConfig?.loadingMessage;
   const noRowsContent = overlayConfig?.noRowsOverlay;
   const theme = useTheme();
-  const isDarkMode = theme.palette.mode === 'dark';
 
   if (overlayType === 'loading') {
     return (
@@ -114,7 +114,7 @@ const CombinedOverlay = memo(({ overlayType }) => {
           size={40}
           thickness={100}
           speed={100}
-          color={isDarkMode ? '#90caf9' : '#1976d2'}
+          color={theme.palette.primary.main}
         />
         <Box
           component="span"
@@ -374,7 +374,6 @@ export default function ManageExtEndpoints(props) {
   const saveTimerRef = useRef(null);
 
   const theme = useTheme();
-  const isDarkMode = theme.palette.mode === 'dark';
 
   const unchanged = (subnet && endpoints) ? isEqual(subnet['endpoints'], endpoints.map(({id, ...rest}) => rest)) : false;
 
@@ -390,7 +389,6 @@ export default function ManageExtEndpoints(props) {
       width: 50,
       resizable: false,
       sortable: false,
-      suppressColumnsToolPanel: true,
       cellRenderer: DeleteCellRenderer
     }
   ], []);
@@ -1088,9 +1086,7 @@ export default function ManageExtEndpoints(props) {
             }}
           >
             <Box
-              className="ag-theme-quartz"
               sx={{ height: '100%', width: '100%' }}
-              data-ag-theme-mode={isDarkMode ? 'dark' : 'light'}
             >
               <OverlayContext value={overlayContextValue}>
               <AgGridReact
@@ -1102,7 +1098,6 @@ export default function ManageExtEndpoints(props) {
                 getRowId={(params) => params.data.id}
                 accentedSort={true}
                 rowSelection={{ mode: 'singleRow', checkboxes: false, enableClickSelection: false }}
-                cellSelection={false}
                 suppressCellFocus={true}
                 onRowClicked={onRowClicked}
                 onCellDoubleClicked={onCellDoubleClicked}

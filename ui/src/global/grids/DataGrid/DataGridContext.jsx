@@ -18,7 +18,6 @@ export const DataGridContext = createContext({
   // Column management
   columnDefs: [],
   toggleColumnVisibility: () => {},
-  getVisibleColumns: () => [],
 
   // Grid reference
   gridRef: null,
