@@ -4,7 +4,6 @@ from uuid import UUID
 from netaddr import IPAddress, IPNetwork
 from pydantic import (
     BaseModel,
-    ConfigDict,
     EmailStr,
     Field,
     GetCoreSchemaHandler,
@@ -514,12 +513,6 @@ class VWanHub(BaseModel):
     peerings: list[VNetPeering]
     size: int
 
-    model_config = ConfigDict(
-        json_encoders = {
-            UUID: lambda v: str(v)
-        }
-    )
-
 class AzureNetwork(BaseModel):
     """An Azure network resource (VNet or vWAN hub) with its prefixes, peerings, and utilization."""
 
@@ -533,12 +526,6 @@ class AzureNetwork(BaseModel):
     peerings: list[VNetPeering]
     size: int
     used: int | None = None
-
-    model_config = ConfigDict(
-        json_encoders = {
-            UUID: lambda v: str(v)
-        }
-    )
 
 ####################
 #   ADMIN MODELS   #
@@ -565,12 +552,6 @@ class Admin(BaseModel):
 
         return data
 
-    model_config = ConfigDict(
-        json_encoders = {
-            UUID: lambda v: str(v)
-        }
-    )
-
 Subscription = Annotated[UUID, None]
 
 Exclusions = Annotated[list[UUID], None]
@@ -596,12 +577,6 @@ class User(BaseModel):
     isAdmin: bool
     roles: list[UUID] = Field(description="IDs of the roles the user holds, as listed by `GET /roles`.")
 
-    model_config = ConfigDict(
-        json_encoders = {
-            UUID: lambda v: str(v)
-        }
-    )
-
 class UserExpand(BaseModel):
     """IPAM user settings expanded to include saved grid view configurations."""
 
@@ -611,12 +586,6 @@ class UserExpand(BaseModel):
     isAdmin: bool
     roles: list[UUID] = Field(description="IDs of the roles the user holds, as listed by `GET /roles`.")
     views: dict[str, ViewSettings]
-
-    model_config = ConfigDict(
-        json_encoders = {
-            UUID: lambda v: str(v)
-        }
-    )
 
 UserUpdate = Annotated[list[JSONPatch], None]
 
