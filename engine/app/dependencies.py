@@ -12,7 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
 from app.models import Error
-from app.routers.common.helper import cosmos_query
+from app.routers.common.cosmos import cosmos_query
 
 # The OpenAPI spec requires that an `Authorization` header declared as a normal
 # parameter be ignored, so the token has to be advertised as a security scheme for

@@ -17,12 +17,12 @@ from app.dependencies import (
 from app.models import User, UserExpand, UserUpdate, ViewSettings
 from app.permissions import Permission, requires, role_for
 from app.routers.admin import new_admin_db
-from app.routers.common.helper import (
+from app.routers.common.claims import get_user_id_from_jwt
+from app.routers.common.cosmos import (
     cosmos_query,
     cosmos_replace,
     cosmos_retry,
     cosmos_upsert,
-    get_user_id_from_jwt,
 )
 from app.routers.common.patch import PatchRule, scrub_patch
 

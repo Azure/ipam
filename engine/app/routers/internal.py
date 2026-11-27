@@ -22,7 +22,7 @@ from app.routers.azure import (
     vmss,
     vnetgw,
 )
-from app.routers.common.helper import AzureScope
+from app.routers.common.credentials import AzureScope
 from app.routers.space import get_spaces
 
 router = APIRouter(

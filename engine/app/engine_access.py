@@ -3,7 +3,7 @@ How well the engine's own identity can reach Azure.
 
 Every Azure credential for the Engine app registration is created by
 ``get_client_credentials()`` or ``get_obo_credentials()`` in
-``app.routers.common.helper``, which return the wrapped credentials below. Each
+``app.routers.common.credentials``, which return the wrapped credentials below. Each
 sign-in through them, and each Resource Graph query made as the engine, is
 classified and recorded here, so a failure can be explained to the caller and
 reported as a notification without making any extra calls to Azure. The

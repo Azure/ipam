@@ -34,8 +34,12 @@ from fastapi.encoders import jsonable_encoder
 
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
-from app.routers.common.helper import cosmos_query, cosmos_replace, cosmos_upsert
-from app.schema.control import _container
+from app.routers.common.cosmos import (
+    cosmos_query,
+    cosmos_replace,
+    cosmos_upsert,
+    get_cosmos_container,
+)
 
 
 @dataclass(frozen=True)
@@ -54,7 +58,7 @@ async def _baseline_v4():
     against a brand-new (empty) database.
     """
 
-    container = _container()
+    container = get_cosmos_container()
     tenant_id = globals.TENANT_ID
 
     # Legacy "spaces" singleton -> individual space documents.

@@ -133,7 +133,7 @@ The ban lives in `engine/pyproject.toml` under `flake8-tidy-imports.banned-api`,
 
 ## Querying Cosmos DB
 
-Pass every value a query compares against as a parameter, and never build it into the query text. `cosmos_query()` takes the Cosmos DB SDK's own parameter list:
+Pass every value a query compares against as a parameter, and never build it into the query text. `cosmos_query()` in `engine/app/routers/common/cosmos.py` takes the Cosmos DB SDK's own parameter list:
 
 ```python
 await cosmos_query(
@@ -169,11 +169,11 @@ Write every notification `message` as a triple-quoted string, however short, wra
 
 ## Engine Credentials
 
-Create every Azure credential for the Engine app registration with `get_client_credentials()` or `get_obo_credentials()` in `engine/app/routers/common/helper.py`. Never construct a `ClientSecretCredential` or `OnBehalfOfCredential` yourself.
+Create every Azure credential for the Engine app registration with `get_client_credentials()` or `get_obo_credentials()` in `engine/app/routers/common/credentials.py`. Never construct a `ClientSecretCredential` or `OnBehalfOfCredential` yourself.
 
 Those two functions return credentials that classify each sign-in and record its outcome in `engine/app/engine_access.py`. That record is how Azure IPAM tells everyone its client secret has expired, or that Conditional Access is blocking it, without making a single call of its own to find out. It's also how an error response knows whose fault a failure is. A sign-in that bypasses them is invisible to both, and a request made on a user's behalf goes back to telling them *your credentials may be expired or invalid* when the problem is Azure IPAM's own secret, sending them off to fix something that isn't broken.
 
-Resource Graph queries follow the same rule. Run them through `arg_query()` or `arg_query_helper()`. `arg_query()` takes a `scope`, and any scope other than `AzureScope.CALLER` runs the query as Azure IPAM itself. `arg_query_helper()` takes the credentials directly, so pass `app_only=True` whenever they're Azure IPAM's own. A successful query as the engine is what proves its Reader role is intact, and a denied one is what reports it missing. Without `app_only`, a missing role is mistaken for a user who simply can't see the resource.
+Resource Graph queries follow the same rule. Run them through `arg_query()` or `arg_query_helper()` in `engine/app/routers/common/resource_graph.py`. `arg_query()` takes a `scope`, and any scope other than `AzureScope.CALLER` runs the query as Azure IPAM itself. `arg_query_helper()` takes the credentials directly, so pass `app_only=True` whenever they're Azure IPAM's own. A successful query as the engine is what proves its Reader role is intact, and a denied one is what reports it missing. Without `app_only`, a missing role is mistaken for a user who simply can't see the resource.
 
 Ruff enforces the first half of this through `banned-api` in `engine/pyproject.toml`, which rejects importing either credential class anywhere except `engine/app/engine_access.py`. Managed identity credentials, used for Cosmos DB, Key Vault and the App Service configuration, belong to a separate identity and aren't affected.
 

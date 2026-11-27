@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from azure.cosmos.exceptions import CosmosResourceNotFoundError
 
 from app.globals import globals
-from app.routers.common.helper import get_cosmos_client
+from app.routers.common.cosmos import get_cosmos_container
 
 SCHEMA_DOC_ID = "schema"
 
@@ -35,13 +35,6 @@ def _iso(value):
     return value.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _container():
-    client = get_cosmos_client()
-    database = client.get_database_client(globals.DATABASE_NAME)
-
-    return database.get_container_client(globals.CONTAINER_NAME)
-
-
 async def read_schema_doc():
     """
     Return ``{"current": int, "minReadable": int}`` or ``None`` when the database
@@ -49,7 +42,7 @@ async def read_schema_doc():
     """
 
     try:
-        doc = await _container().read_item(SCHEMA_DOC_ID, partition_key=globals.TENANT_ID)
+        doc = await get_cosmos_container().read_item(SCHEMA_DOC_ID, partition_key=globals.TENANT_ID)
 
         return {
             "current": int(doc.get("current", 0)),
@@ -72,4 +65,4 @@ async def write_schema_doc(current, min_readable):
         "updatedOn": _iso(_now()),
     }
 
-    await _container().upsert_item(doc)
+    await get_cosmos_container().upsert_item(doc)

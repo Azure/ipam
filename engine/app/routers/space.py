@@ -4,7 +4,6 @@ import time
 import uuid
 
 import jsonpatch
-import jwt
 import shortuuid
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from fastapi.encoders import jsonable_encoder
@@ -61,15 +60,15 @@ from app.permissions import (
     requires,
 )
 from app.routers.azure import fetch_network_prefixes, fetch_networks
-from app.routers.common.helper import (
-    AzureScope,
+from app.routers.common.claims import get_username_from_jwt
+from app.routers.common.cosmos import (
     cosmos_delete,
     cosmos_query,
     cosmos_replace,
     cosmos_retry,
     cosmos_upsert,
-    get_username_from_jwt,
 )
+from app.routers.common.credentials import AzureScope
 from app.routers.common.patch import PatchRule, scrub_patch
 
 SPACE_NAME_REGEX = r"^(?![\._-])([a-zA-Z0-9\._-]){1,64}(?<![\._-])$"
@@ -832,8 +831,6 @@ async def create_multi_block_reservation(
         - **false (default)**: New networks will be created using the first available block, regardless of size
     """
 
-    decoded = jwt.decode(token, options={"verify_signature": False})
-
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
 
     try:
@@ -893,10 +890,7 @@ async def create_multi_block_reservation(
 
     next_cidr = list(available_block.subnet(req.size))[next_selector]
 
-    if "preferred_username" in decoded:
-        creator_id = decoded["preferred_username"]
-    else:
-        creator_id = f"spn:{decoded['oid']}"
+    creator_id = get_username_from_jwt(token)
 
     new_cidr = {
         "id": shortuuid.uuid(),
@@ -2833,8 +2827,6 @@ async def create_block_reservation(
     ```
     """
 
-    decoded = jwt.decode(token, options={"verify_signature": False})
-
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
 
     try:
@@ -2897,10 +2889,7 @@ async def create_block_reservation(
 
         next_cidr = list(available_block.subnet(req.size))[next_selector]
 
-    if "preferred_username" in decoded:
-        creator_id = decoded["preferred_username"]
-    else:
-        creator_id = f"spn:{decoded['oid']}"
+    creator_id = get_username_from_jwt(token)
 
     new_cidr = {
         "id": shortuuid.uuid(),

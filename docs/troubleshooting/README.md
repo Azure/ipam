@@ -640,7 +640,7 @@ In the Application Log, the first line below is written once when the problem st
 
 ```text
 2026-11-16 18:12:04.512 | ERROR    | app.engine_access:_report_change:218 - Azure IPAM can't reach Azure as itself: Azure IPAM's client secret has expired (AADSTS7000222). An administrator needs to rotate it.
-2026-11-16 18:12:04.519 | ERROR    | app.routers.common.helper:arg_query_helper:558 - Azure authentication failed (app_only=True): Microsoft Entra ID error '(invalid_client) AADSTS7000222: The provided client secret keys for app '<engine-app-id>' are expired. Visit the Azure portal to create new keys for your app: https://aka.ms/NewClientSecret, or consider using certificate credentials for added security: https://aka.ms/certCreds. Trace ID: <trace-id> Correlation ID: <correlation-id> Timestamp: 2026-11-17 02:12:04Z'
+2026-11-16 18:12:04.519 | ERROR    | app.routers.common.resource_graph:arg_query_helper:249 - Azure authentication failed (app_only=True): Microsoft Entra ID error '(invalid_client) AADSTS7000222: The provided client secret keys for app '<engine-app-id>' are expired. Visit the Azure portal to create new keys for your app: https://aka.ms/NewClientSecret, or consider using certificate credentials for added security: https://aka.ms/certCreds. Trace ID: <trace-id> Correlation ID: <correlation-id> Timestamp: 2026-11-17 02:12:04Z'
 ```
 
 ### Verify

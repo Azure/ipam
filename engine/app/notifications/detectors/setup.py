@@ -14,7 +14,7 @@ changes, so the notification clears as soon as setup is complete.
 from app.dependencies import in_setup_mode
 from app.globals import globals
 from app.notifications.models import Notification, NotificationAction
-from app.routers.common.helper import cosmos_query
+from app.routers.common.cosmos import cosmos_query
 
 NOTIFICATION_ID = "setup-mode"
 

@@ -22,16 +22,10 @@ from app.globals import globals
 from app.logs.logs import ipam_logger as logger
 from app.models import VWanHub
 from app.permissions import get_azure_scope
-from app.routers.common.helper import (
-    AzureScope,
-    arg_query,
-    cosmos_query,
-    cosmos_replace,
-    cosmos_retry,
-    get_scope_credentials,
-    subnet_fixup,
-    vnet_fixup,
-)
+from app.routers.common.cosmos import cosmos_query, cosmos_replace, cosmos_retry
+from app.routers.common.credentials import AzureScope, get_scope_credentials
+from app.routers.common.networks import subnet_fixup, vnet_fixup
+from app.routers.common.resource_graph import arg_query
 
 from . import argquery
 

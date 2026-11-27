@@ -20,15 +20,11 @@ from app.models import (
 )
 from app.permissions import Grants, Permission, get_azure_scope, get_grants
 from app.routers.azure import fetch_network_prefixes
-from app.routers.common.helper import (
-    AzureScope,
-    arg_query,
-    associated_network_ids,
-    cosmos_query,
-    cosmos_retry,
-    is_app_only_token,
-    vnet_fixup,
-)
+from app.routers.common.claims import is_app_only_token
+from app.routers.common.cosmos import cosmos_query, cosmos_retry
+from app.routers.common.credentials import AzureScope
+from app.routers.common.networks import associated_network_ids, vnet_fixup
+from app.routers.common.resource_graph import arg_query
 
 from . import argquery
 

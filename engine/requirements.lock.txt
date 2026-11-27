@@ -16,7 +16,6 @@ azure-keyvault-secrets==4.10.0
 azure-mgmt-compute==36.0.0
 azure-mgmt-core==1.6.0
 azure-mgmt-datafactory==9.2.0
-azure-mgmt-managementgroups==1.0.0
 azure-mgmt-network==29.0.0
 azure-mgmt-resource==25.0.0
 azure-mgmt-resource-subscriptions==1.0.0

@@ -13,7 +13,7 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, Query
 
 from app.dependencies import check_admin
-from app.routers.common.helper import AzureScope
+from app.routers.common.credentials import AzureScope
 
 
 class Permission(StrEnum):

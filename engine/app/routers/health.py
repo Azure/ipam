@@ -9,7 +9,7 @@ from app.dependencies import UNAUTHORIZED, validate_token
 from app.engine_access import KEY_VAULT_REFERENCE_PREFIX, EngineAccessError
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
-from app.routers.common.helper import arg_query_helper, get_client_credentials
+from app.routers.common.resource_graph import arg_query_client
 from app.schema.control import read_schema_doc
 
 router = APIRouter(
@@ -84,12 +84,7 @@ async def _check_cosmos():
 async def _check_arm():
     """Minimal Resource Graph query: proves engine SP token + ARM reachability + RBAC."""
 
-    creds = await get_client_credentials()
-
-    try:
-        await arg_query_helper(creds, "Resources | project id | limit 1", app_only=True)
-    finally:
-        await creds.close()
+    await arg_query_client("Resources | project id | limit 1")
 
 
 async def _run_check(check):

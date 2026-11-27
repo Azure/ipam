@@ -14,14 +14,14 @@ from app.dependencies import (
 from app.models import Admin, Subscription
 from app.notifications import recheck
 from app.permissions import Permission, requires
-from app.routers.common.helper import (
-    AzureScope,
-    arg_query,
+from app.routers.common.cosmos import (
     cosmos_query,
     cosmos_replace,
     cosmos_retry,
     cosmos_upsert,
 )
+from app.routers.common.credentials import AzureScope
+from app.routers.common.resource_graph import arg_query
 
 from . import argquery
 
