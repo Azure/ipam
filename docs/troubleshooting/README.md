@@ -1,8 +1,87 @@
 # Troubleshooting
 
-This page covers common problems with deploying and running Azure IPAM. Each entry describes the symptoms, how to confirm the cause and how to fix it. If your problem isn't listed, [report an issue](https://github.com/Azure/ipam/issues/new?template=bug_report.yml).
+This page covers common problems with deploying and running Azure IPAM. Each entry describes the symptoms, how to confirm the cause and how to fix it. If your problem isn't listed, [report an issue](https://github.com/Azure/ipam/issues/new?template=bug_report.yml). When an error in the logs doesn't tell you enough on its own, [Diagnostic Logging](#diagnostic-logging) adds detail to what Azure IPAM logs.
 
 The Azure PowerShell and Azure CLI commands on this page assume you're signed in to the cloud and subscription where Azure IPAM is deployed. See [Authenticate to Azure PowerShell](/deployment/README.md#authenticate-to-azure-powershell) and [Authenticate to Azure CLI](/deployment/README.md#authenticate-to-azure-cli).
+
+## Diagnostic Logging
+
+When Azure IPAM logs an error with a traceback, the traceback shows where the error happened. Diagnostic logging adds the value of each variable at every step of the traceback, which usually shows what Azure IPAM was working on when it failed. It changes how much detail each error includes, not which messages are logged.
+
+Diagnostic logging is off by default, because those values can include sensitive data, such as the access token of the user whose request failed. Turn it on only while you're troubleshooting, and turn it off when you've finished. While it's on, Azure IPAM logs a warning each time it starts as a reminder.
+
+> **WARNING:** With diagnostic logging on, variable values are written to the Application Log, to the engine's log file and to the Log Analytics workspace your deployment sends its logs to, where they're kept for the workspace's retention period. Only share logs collected with diagnostic logging on with people you'd trust with that data.
+
+Diagnostic logging is controlled by the `IPAM_DIAGNOSTIC_LOGGING` app setting. Set it to `true` to turn diagnostic logging on, and remove it to turn diagnostic logging off. Changing an app setting restarts Azure IPAM, so the change takes effect straight away.
+
+### Turn Diagnostic Logging On or Off
+
+#### Azure Portal
+
+1. Navigate to your Azure IPAM **App Service** or **Function App** → **Settings** → **Environment variables** → **App settings**
+2. To turn diagnostic logging on, select **Add**, enter `IPAM_DIAGNOSTIC_LOGGING` as the **Name** and `true` as the **Value**, then select **Apply**
+
+   ![Diagnostic Logging App Setting](./images/diagnostic_logging_app_setting_add.png)
+   ![Diagnostic Logging App Setting](./images/diagnostic_logging_app_setting.png)
+
+3. To turn diagnostic logging off, select the delete icon next to `IPAM_DIAGNOSTIC_LOGGING`
+4. Select **Apply**, then confirm the restart
+
+#### Azure PowerShell
+
+Turn diagnostic logging on:
+
+```powershell
+# Use your Function App's name for a Function App deployment
+$resourceGroupName = "<your-ipam-rg>"
+$appName = "<your-ipam-app>"
+
+# Set-AzWebApp replaces every app setting, so start from the current ones
+$settings = @{}
+(Get-AzWebApp -ResourceGroupName $resourceGroupName -Name $appName).SiteConfig.AppSettings | ForEach-Object { $settings[$_.Name] = $_.Value }
+
+$settings["IPAM_DIAGNOSTIC_LOGGING"] = "true"
+
+Set-AzWebApp -ResourceGroupName $resourceGroupName -Name $appName -AppSettings $settings | Out-Null
+```
+
+Turn diagnostic logging off:
+
+```powershell
+# Use your Function App's name for a Function App deployment
+$resourceGroupName = "<your-ipam-rg>"
+$appName = "<your-ipam-app>"
+
+# Set-AzWebApp replaces every app setting, so start from the current ones
+$settings = @{}
+(Get-AzWebApp -ResourceGroupName $resourceGroupName -Name $appName).SiteConfig.AppSettings | ForEach-Object { $settings[$_.Name] = $_.Value }
+
+$settings.Remove("IPAM_DIAGNOSTIC_LOGGING")
+
+Set-AzWebApp -ResourceGroupName $resourceGroupName -Name $appName -AppSettings $settings | Out-Null
+```
+
+#### Azure CLI
+
+Turn diagnostic logging on:
+
+```bash
+# App Service
+az webapp config appsettings set --resource-group "<your-ipam-rg>" --name "<your-ipam-app>" --settings IPAM_DIAGNOSTIC_LOGGING=true --output none
+
+# Function App
+az functionapp config appsettings set --resource-group "<your-ipam-rg>" --name "<your-ipam-function>" --settings IPAM_DIAGNOSTIC_LOGGING=true --output none
+```
+
+Turn diagnostic logging off:
+
+```bash
+# App Service
+az webapp config appsettings delete --resource-group "<your-ipam-rg>" --name "<your-ipam-app>" --setting-names IPAM_DIAGNOSTIC_LOGGING --output none
+
+# Function App
+az functionapp config appsettings delete --resource-group "<your-ipam-rg>" --name "<your-ipam-function>" --setting-names IPAM_DIAGNOSTIC_LOGGING --output none
+```
 
 ## New-AzRoleAssignment (Failed)
 
