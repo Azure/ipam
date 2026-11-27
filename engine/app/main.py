@@ -1,8 +1,8 @@
+import asyncio
 import json
 import os
 import shutil
 import tempfile
-import traceback
 import uuid
 from contextlib import asynccontextmanager
 from functools import partial
@@ -175,14 +175,23 @@ async def ipam_init():
             pass
 
 async def find_reservations():
-    if not os.environ.get("FUNCTIONS_WORKER_RUNTIME"):
-        try:
-            await azure.match_resv_to_vnets()
-        except Exception as e:
-            logger.error('Error running network check loop!')
-            tb = traceback.format_exc()
-            logger.debug(tb)
-            raise e
+    """Reconcile Reservations with Azure, as the App Service scheduler's job. Function Apps use their own timer."""
+
+    if os.environ.get("FUNCTIONS_WORKER_RUNTIME"):
+        return
+
+    try:
+        await azure.match_resv_to_vnets()
+    except asyncio.CancelledError:
+        # The scheduler can't wait for a run in progress when the engine shuts down, so it cancels it and
+        # discards the task. Each Space is saved in a single conditional write, so the next run finishes the rest.
+        logger.info("Reservation check interrupted by shutdown, it will run again after startup")
+    # Each failure is logged here rather than raised, which would have the scheduler report it again
+    except HTTPException as e:
+        # Classified where it was raised, such as an expired secret or throttling, with any Azure error logged there
+        logger.error("Reservation check failed: {}", e)
+    except Exception as e:
+        logger.exception("Reservation check failed: {!r}", e)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
