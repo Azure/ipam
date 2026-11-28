@@ -8,6 +8,7 @@ import os
 from dataclasses import dataclass
 
 from app.globals import KEY_VAULT_REFERENCE_PREFIX, globals
+from app.logs.logs import ipam_logger as logger
 
 # Settings the engine can't work without, by App Service name, each mapped to the
 # property that reads it, which also accepts the engine's own alias for it.
@@ -56,3 +57,27 @@ def check_config():
     unresolved = sorted(name for name, value in os.environ.items() if value.startswith(KEY_VAULT_REFERENCE_PREFIX))
 
     return ConfigCheck(missing=tuple(missing), unresolved=tuple(unresolved))
+
+
+_logged = None
+
+
+def log_config_check():
+    """Run the config check and log its result, unless it's the result last logged."""
+
+    global _logged
+
+    result = check_config()
+
+    # Function Apps retry startup on every request until it succeeds, so an unchanged result isn't repeated.
+    if result == _logged:
+        return result
+
+    if result.ok:
+        logger.info("Azure IPAM's configuration check passed: every required setting is present.")
+    else:
+        logger.error("Azure IPAM's configuration check failed: {}", result.message)
+
+    _logged = result
+
+    return result

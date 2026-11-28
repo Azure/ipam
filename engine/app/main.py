@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import engine_access
+from app.config_check import log_config_check
 from app.dependencies import close_jwks_session, prefetch_signing_keys
 from app.engine_access import EngineAccessError
 from app.globals import globals
@@ -195,6 +196,9 @@ async def find_reservations():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Before anything that depends on these settings, so a startup failure they cause is explained.
+    log_config_check()
+
     # IPAM Startup Tasks (also acts as a Cosmos / managed-identity connectivity probe).
     await ipam_init()
 

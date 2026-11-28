@@ -397,6 +397,12 @@ One or more of the following, depending on which app setting can't be resolved:
 - **`UI_APP_ID`:** the Azure IPAM interface doesn't load, and its address returns `404 Not Found`, while the API at `/api/docs` still responds
 - **`MANAGED_IDENTITY_ID`:** Azure IPAM fails to start, because it can't authenticate to Cosmos DB, and errors appear in the Application Log during startup
 
+Each time Azure IPAM starts, before it connects to Cosmos DB, it logs an error to the Application Log naming each app setting whose Key Vault reference couldn't be resolved. It does this even when the problem stops it from starting:
+
+```text
+2026-11-27 22:34:34.941 | ERROR    | app.config_check:log_config_check:79 - Azure IPAM's configuration check failed: Unresolved Key Vault references: MANAGED_IDENTITY_ID.
+```
+
 If Azure IPAM is running and you can sign in, the `config` check returned by `/api/health` is not `ok`, and names each app setting whose Key Vault reference couldn't be resolved.
 
 On the App Service or Function App's **Environment variables** page, an app setting whose **Source** is **Key vault** shows an error.
