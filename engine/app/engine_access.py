@@ -27,15 +27,13 @@ from azure.core.exceptions import (
 )
 from azure.identity.aio import ClientSecretCredential, OnBehalfOfCredential
 
-from app.globals import globals
+from app.globals import KEY_VAULT_REFERENCE_PREFIX, globals
 from app.logs.logs import ipam_logger as logger
 
 # A network failure is only reported once nothing has succeeded for this long,
 # with at least this many failures, so a brief blip never raises an alarm.
 NETWORK_DELAY = 180
 NETWORK_MIN_FAILURES = 2
-
-KEY_VAULT_REFERENCE_PREFIX = "@Microsoft.KeyVault("
 
 # Entra error codes that always mean the engine's own app or secret is at fault,
 # whichever flow it is signing in with.

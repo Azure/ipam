@@ -12,6 +12,9 @@ ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 # restart: the value changes when a new process comes up.
 _START_TIME = datetime.now(UTC)
 
+# App Service passes a Key Vault reference's own text in place of a value it can't resolve.
+KEY_VAULT_REFERENCE_PREFIX = "@Microsoft.KeyVault("
+
 AZURE_ENV_MAP = {
     'AZURE_PUBLIC': {
         'AZURE_ARM': 'management.azure.com',
