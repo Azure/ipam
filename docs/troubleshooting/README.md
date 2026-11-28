@@ -393,7 +393,7 @@ The commands above are maintained by each platform. Refer to the linked document
 One or more of the following, depending on which app setting can't be resolved:
 
 - **`ENGINE_APP_SECRET`:** a notification titled *Azure IPAM's client secret isn't configured* appears in the notification center, and actions that read from Azure fail with an error stating *Azure IPAM's client secret isn't configured. Its Key Vault reference couldn't be resolved.*
-- **`ENGINE_APP_ID` or `TENANT_ID`:** signing in to Azure IPAM fails, or every request is rejected as unauthorized
+- **`ENGINE_APP_ID` or `TENANT_ID`:** signing in to Azure IPAM fails, and each API request made with a token logs an error naming the setting and returns `500` with an error stating *Azure IPAM is unable to validate access tokens due to a configuration issue. Please contact your administrator.*
 - **`UI_APP_ID`:** the Azure IPAM interface doesn't load, and its address returns `404 Not Found`, while the API at `/api/docs` still responds
 - **`MANAGED_IDENTITY_ID`:** Azure IPAM fails to start, because it can't authenticate to Cosmos DB, and errors appear in the Application Log during startup
 

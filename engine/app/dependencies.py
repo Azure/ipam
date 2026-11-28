@@ -6,9 +6,10 @@ import time
 import aiohttp
 import jwt
 from cryptography.hazmat.primitives import serialization
-from fastapi import Depends, HTTPException, Request, Security
+from fastapi import Depends, HTTPException, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.config_check import check_token_settings
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
 from app.models import Error
@@ -16,8 +17,9 @@ from app.routers.common.cosmos import cosmos_query
 
 # The OpenAPI spec requires that an `Authorization` header declared as a normal
 # parameter be ignored, so the token has to be advertised as a security scheme for
-# the Swagger UI "Authorize" button to attach it. `auto_error=False` keeps this
-# declarative only: it never raises, so `validate_token` stays the sole gate.
+# the Swagger UI "Authorize" button to attach it. `auto_error=False` stops it
+# raising its own error, so `get_token_auth_header` decides how a missing token
+# is reported.
 ipam_security = HTTPBearer(
     scheme_name = "IPAM Token",
     # Rendered as Markdown by the Swagger UI, so blank lines produce real
@@ -40,6 +42,10 @@ UNAUTHORIZED = {
     401: {
         "model": Error,
         "description": "Access token is missing, malformed, expired, or otherwise invalid."
+    },
+    500: {
+        "model": Error,
+        "description": "Access tokens can't be validated because a setting Azure IPAM needs to validate them is missing or couldn't be read. Azure IPAM's log names the setting."
     },
     503: {
         "model": Error,
@@ -233,34 +239,42 @@ async def get_signing_key(kid):
 
         return _jwks_keys.get(kid)
 
-async def get_token_auth_header(request: Request):
-    auth = request.headers.get("Authorization", None)
+def _invalid_token(detail):
+    # RFC 9110 requires a challenge on every 401, and RFC 6750 marks a rejected token as `invalid_token`.
+    return HTTPException(status_code=401, detail=detail, headers={"WWW-Authenticate": 'Bearer error="invalid_token"'})
 
-    if not auth:
-        raise HTTPException(status_code=401, detail="Authorization header is missing.")
+async def get_token_auth_header(
+    credentials: HTTPAuthorizationCredentials | None = Security(ipam_security)
+) -> str:
+    """The caller's bearer token, as parsed by the security scheme that documents it."""
 
-    parts = auth.split()
+    # The scheme returns None for a missing header, another scheme or an empty token. A request
+    # without a token gets no error details in its challenge (RFC 6750), and isn't logged.
+    # Surrounding whitespace is trimmed from the token, as the ASP.NET Core JWT handler does.
+    token = credentials.credentials.strip() if credentials else ""
 
-    if parts[0].lower() != "bearer":
-        raise HTTPException(status_code=401, detail="Authorization header must start with 'Bearer'.")
-    elif len(parts) == 1:
-        raise HTTPException(status_code=401, detail="Token not found.")
-    elif len(parts) > 2:
-        raise HTTPException(status_code=401, detail="Authorization header must be of type Bearer token.")
-
-    token = parts[1]
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Authorization header is missing or isn't a bearer token.",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
 
     return token
 
-async def validate_token(
-    request: Request,
-    credentials: HTTPAuthorizationCredentials = Security(ipam_security)
-):
-    # `credentials` is unused: the header is parsed by `get_token_auth_header` below.
-    # Declaring it attaches the security scheme to every operation that depends on
-    # this function, so the documented auth and the enforced auth cannot drift apart.
+async def validate_token(token: str = Depends(get_token_auth_header)):
+    # Checked once a token has been sent, and before signing keys are fetched for the tenant
+    # these settings name, the order the ASP.NET Core JWT handler follows.
+    settings = check_token_settings()
+
+    if not settings.ok:
+        logger.error("Azure IPAM is unable to validate access tokens: {}", settings.message)
+        raise HTTPException(
+            status_code=500,
+            detail="Azure IPAM is unable to validate access tokens due to a configuration issue. Please contact your administrator."
+        )
+
     try:
-        token = await get_token_auth_header(request)
         unverified_header = jwt.get_unverified_header(token)
         rsa_pem_key_bytes = await get_signing_key(unverified_header.get("kid"))
     except SigningKeysUnavailable:
@@ -270,20 +284,22 @@ async def validate_token(
             detail="Azure IPAM can't validate access tokens right now. Try again shortly.",
             headers={"Retry-After": str(_JWKS_EMPTY_FETCH_INTERVAL)}
         )
+    except jwt.InvalidTokenError as e:
+        # The caller's token, not a fault of Azure IPAM's, so logged at info as ASP.NET Core does.
+        logger.info("Unable to parse authorization token: {}", e)
+        raise _invalid_token("Unable to parse authorization token.")
     except Exception as e:
-        logger.error("Unable to parse authorization token.")
-        logger.error(e)
-        raise HTTPException(status_code=401, detail="Unable to parse authorization token.")
+        logger.error("Unable to parse authorization token: {!r}", e)
+        raise _invalid_token("Unable to parse authorization token.")
 
     try:
         token_version = int(jwt.decode(token, options={"verify_signature": False})["ver"].split(".")[0])
     except Exception:
-        raise HTTPException(status_code=401, detail="Unable to decode token version.")
+        raise _invalid_token("Unable to decode token version.")
 
     if token_version == 1:
-        logger.error("Microsoft Identity v1.0 access tokens are not supported!")
-        logger.error("https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#token-formats")
-        raise HTTPException(status_code=401, detail="Microsoft Identity v1.0 access tokens are not supported.")
+        logger.info("Microsoft Identity v1.0 access tokens are not supported, see https://learn.microsoft.com/entra/identity-platform/access-tokens#token-formats")
+        raise _invalid_token("Microsoft Identity v1.0 access tokens are not supported.")
 
     if rsa_pem_key_bytes:
         try:
@@ -296,15 +312,15 @@ async def validate_token(
                 issuer="https://" + globals.AUTHORITY_HOST + "/" + globals.TENANT_ID + "/v2.0"
             )
         except jwt.ExpiredSignatureError:
-            raise HTTPException(status_code=401, detail="Token has expired.")
-        except jwt.MissingRequiredClaimError:
-            raise HTTPException(status_code=401, detail="Incorrect token claims, please check the audience and issuer.")
+            raise _invalid_token("Token has expired.")
+        except (jwt.MissingRequiredClaimError, jwt.InvalidAudienceError, jwt.InvalidIssuerError):
+            raise _invalid_token("Incorrect token claims, please check the audience and issuer.")
         except jwt.InvalidSignatureError:
-            raise HTTPException(status_code=401, detail="Invalid token signature.")
+            raise _invalid_token("Invalid token signature.")
         except Exception:
-            raise HTTPException(status_code=401, detail="Unable to decode authorization token.")
+            raise _invalid_token("Unable to decode authorization token.")
     else:
-        raise HTTPException(status_code=401, detail="Unable to find appropriate signing key.")
+        raise _invalid_token("Unable to find appropriate signing key.")
 
     return payload
 

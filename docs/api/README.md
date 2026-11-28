@@ -69,6 +69,8 @@ Your token is held only in the current browser session. Reloading the page clear
 
 > **NOTE:** A `503` with a `Retry-After` header means Azure IPAM couldn't retrieve the token signing keys from Microsoft Entra ID, so it can't validate any access token yet. This can happen briefly after Azure IPAM starts. Wait the number of seconds in `Retry-After`, then repeat the request with the same token.
 
+> **NOTE:** A `500` stating *Azure IPAM is unable to validate access tokens due to a configuration issue* means a setting Azure IPAM needs to validate tokens is missing or couldn't be read. A new token won't help. Azure IPAM names the setting in its log, each time it starts and with each request it rejects. For App Service and Function App deployments, see [Key Vault Reference Not Resolved (App Service)](/troubleshooting/README.md#key-vault-reference-not-resolved-app-service).
+
 ## Spaces
 
 Spaces are the top-level organizational unit in Azure IPAM. Each Space represents a logical grouping of non-overlapping IP address Blocks. For more on what Spaces are and how to manage them via the UI, see the [Spaces](/how-to/README.md#spaces) section of the How-To documentation.

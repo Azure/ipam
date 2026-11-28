@@ -19,6 +19,12 @@ REQUIRED_SETTINGS = {
     "ENGINE_APP_SECRET": "CLIENT_SECRET",
 }
 
+# The required settings token validation reads, so a subset of what check_config() covers.
+TOKEN_SETTINGS = ("TENANT_ID", "ENGINE_APP_ID")
+
+# The result log_config_check() last logged.
+_logged = None
+
 
 @dataclass(frozen=True)
 class ConfigCheck:
@@ -59,7 +65,21 @@ def check_config():
     return ConfigCheck(missing=tuple(missing), unresolved=tuple(unresolved))
 
 
-_logged = None
+def check_token_settings():
+    """Check that the settings token validation reads are present and resolved."""
+
+    missing = []
+    unresolved = []
+
+    for name in TOKEN_SETTINGS:
+        value = getattr(globals, REQUIRED_SETTINGS[name])
+
+        if not value:
+            missing.append(name)
+        elif value.startswith(KEY_VAULT_REFERENCE_PREFIX):
+            unresolved.append(name)
+
+    return ConfigCheck(missing=tuple(missing), unresolved=tuple(sorted(unresolved)))
 
 
 def log_config_check():
