@@ -50,6 +50,8 @@ const initialState = {
   subnets: null,
   endpoints: null,
   darkMode: false,
+  // An unsaved 'light' or 'dark' selection from Profile, kept apart from darkMode so /me polling can't overwrite it.
+  themePreview: null,
   meLoaded: false,
   refreshing: false,
 };
@@ -435,6 +437,12 @@ export const ipamSlice = createSlice({
     },
     setDarkMode: (state, action) => {
       state.darkMode = action.payload
+    },
+    setThemePreview: (state, action) => {
+      state.themePreview = action.payload
+    },
+    clearThemePreview: (state) => {
+      state.themePreview = null
     }
   },
   // The `extraReducers` field lets the slice handle actions defined elsewhere,
@@ -1123,7 +1131,7 @@ export const ipamSlice = createSlice({
   },
 });
 
-export const { setUserId, setDarkMode } = ipamSlice.actions;
+export const { setUserId, setDarkMode, setThemePreview, clearThemePreview } = ipamSlice.actions;
 
 // The functions below are called selectors and allow us to select a value from
 // the state. Selectors can also be defined inline where they're used instead of
@@ -1134,6 +1142,8 @@ export const getAdminStatus = (state) => state.ipam.isAdmin;
 export const getRoles = (state) => state.ipam.roles;
 export const getRefreshing = (state) => state.ipam.refreshing;
 export const getDarkMode = (state) => state.ipam.darkMode;
+export const getThemePreview = (state) => state.ipam.themePreview;
+export const getThemeMode = (state) => state.ipam.themePreview ?? (state.ipam.darkMode ? 'dark' : 'light');
 export const getMeLoaded = (state) => state.ipam.meLoaded;
 
 export const selectSpaces = (state) => state.ipam.spaces;

@@ -22,21 +22,21 @@ import NavDrawer from './features/drawer/drawer';
 import AuthHandler from './msal/authHandler';
 
 import {
-  getDarkMode
+  getThemeMode
 } from "./features/ipam/ipamSlice";
 
 function App() {
-  const darkModeSetting = useSelector(getDarkMode);
+  const themeMode = useSelector(getThemeMode);
 
   // Every AG Grid theme uses light and dark theme modes, which AG Grid selects from this attribute
   // on <body>. The CSS for AG Grid rows in index.css reads it too.
   useEffect(() => {
-    document.body.dataset.agThemeMode = darkModeSetting ? 'dark' : 'light';
-  }, [darkModeSetting]);
+    document.body.dataset.agThemeMode = themeMode;
+  }, [themeMode]);
 
   const ipamTheme = createTheme({
     palette: {
-      mode: darkModeSetting ? 'dark' : 'light',
+      mode: themeMode,
     },
     components: {
       MuiButtonBase: {

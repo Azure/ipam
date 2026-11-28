@@ -41,12 +41,15 @@ import {
 } from "@mui/icons-material";
 
 import {
+  clearThemePreview,
   getMeAsync,
   getAdminStatus,
   getDarkMode,
   getRoles,
+  getThemeMode,
   getViewSettings,
   setDarkMode,
+  setThemePreview,
   updateMeAsync,
 } from "../../ipam/ipamSlice";
 
@@ -139,8 +142,6 @@ export default function Profile(props) {
 
   const { enqueueSnackbar } = useSnackbar();
 
-  const [committedDarkMode, setCommittedDarkMode] = useState(false);
-  const [darkModeValue, setDarkModeValue] = useState(false);
   const [sending, setSending] = useState(false);
 
   const [roleDefinitions, setRoleDefinitions] = useState(null);
@@ -155,7 +156,8 @@ export default function Profile(props) {
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [clearing, setClearing] = useState(false);
 
-  const darkModeSetting = useSelector(getDarkMode);
+  const savedThemeMode = useSelector(getDarkMode) ? 'dark' : 'light';
+  const themeMode = useSelector(getThemeMode);
   const roles = useSelector(getRoles);
   const isAdmin = useSelector(getAdminStatus);
   const setupNotification = useSelector(getSetupModeNotification);
@@ -165,15 +167,12 @@ export default function Profile(props) {
   const { inProgress } = useMsal();
   const pendingRefreshRef = useRef(false);
 
-  // Snapshot the committed setting on open, so Cancel can undo the live preview.
   const [prevOpen, setPrevOpen] = useState(false);
 
   if (open !== prevOpen) {
     setPrevOpen(open);
 
     if (open) {
-      setCommittedDarkMode(darkModeSetting);
-      setDarkModeValue(darkModeSetting);
       setConfirmingClear(false);
     }
   }
@@ -259,7 +258,7 @@ export default function Profile(props) {
     }
   }, [inProgress, dispatch]);
 
-  const changed = darkModeValue !== committedDarkMode;
+  const changed = themeMode !== savedThemeMode;
 
   const savedViews = Object.keys(SAVED_VIEW_LABELS).filter((key) => viewSettings && key in viewSettings);
   const customizedViews = savedViews.filter((key) => !isEmpty(viewSettings[key]));
@@ -286,28 +285,30 @@ export default function Profile(props) {
   };
 
   const handleCancel = () => {
-    dispatch(setDarkMode(committedDarkMode));
+    dispatch(clearThemePreview());
     handleClose();
   };
 
-  const handleDarkModeChange = (event, value) => {
+  const handleThemeChange = (event, value) => {
     // An exclusive group reports null when the selected option is clicked again.
     if (value === null) {
       return;
     }
 
-    dispatch(setDarkMode(value));
-    setDarkModeValue(value);
+    dispatch(setThemePreview(value));
   };
 
   const handleApply = async () => {
+    const darkMode = themeMode === 'dark';
+
     try {
       setSending(true);
       await updateMe([
-        { "op": "replace", "path": "/darkMode", "value": darkModeValue }
+        { "op": "replace", "path": "/darkMode", "value": darkMode }
       ]);
       enqueueSnackbar("Preferences updated", { variant: "success" });
-      setCommittedDarkMode(darkModeValue);
+      dispatch(setDarkMode(darkMode));
+      dispatch(clearThemePreview());
 
       if (inProgress === InteractionStatus.None) {
         dispatch(getMeAsync());
@@ -531,15 +532,15 @@ export default function Profile(props) {
               <ToggleButtonGroup
                 size="small"
                 color="primary"
-                value={darkModeValue}
+                value={themeMode}
                 exclusive
-                onChange={handleDarkModeChange}
+                onChange={handleThemeChange}
                 aria-label="Appearance"
               >
-                <ToggleButton value={false} sx={TOGGLE_BUTTON_SX}>
+                <ToggleButton value="light" sx={TOGGLE_BUTTON_SX}>
                   <WbSunnyOutlined fontSize="small" />Light
                 </ToggleButton>
-                <ToggleButton value={true} sx={TOGGLE_BUTTON_SX}>
+                <ToggleButton value="dark" sx={TOGGLE_BUTTON_SX}>
                   <DarkModeOutlined fontSize="small" />Dark
                 </ToggleButton>
               </ToggleButtonGroup>
