@@ -17,6 +17,7 @@ export default function ProgressCellRenderer(props) {
   return (
     <Box sx={{ width: "100%", height: "100%", display: "flex", alignItems: "center" }}>
       <LinearProgress
+        aria-label={props.colDef?.headerName ?? "Utilization"}
         sx={{ width: "100%" }}
         variant="determinate"
         value={value}
