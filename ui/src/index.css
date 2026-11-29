@@ -40,9 +40,11 @@ code {
   transition: opacity 0.3s;
 }
 
-/* Show scrollbars on hover */
+/* Show scrollbars on hover, or while the grid has keyboard focus */
 .ag-root-wrapper:hover .ag-body-vertical-scroll,
-.ag-root-wrapper:hover .ag-body-horizontal-scroll {
+.ag-root-wrapper:hover .ag-body-horizontal-scroll,
+.ag-root-wrapper:focus-within .ag-body-vertical-scroll,
+.ag-root-wrapper:focus-within .ag-body-horizontal-scroll {
   opacity: 1;
 }
 
