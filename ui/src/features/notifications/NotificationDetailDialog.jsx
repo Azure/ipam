@@ -24,6 +24,7 @@ import { getSeverityColor, SeverityIcon } from './utils/severityMeta';
 import { executeNotificationActionAsync, removeNotification } from './notificationsSlice';
 import { RESTART_REASON, DEFAULT_RESTART_REASON } from './utils/notificationConstants';
 import { getAdminStatus } from '../ipam/ipamSlice';
+import { fetchStatus } from '../ipam/ipamAPI';
 import { beginServiceRestart } from '../restart/restartSlice';
 
 // Draggable detail view for a single notification. Mirrors the app's existing
@@ -62,6 +63,14 @@ function NotificationDetailDialog({ notification, open, onClose, onDismiss }) {
   const submit = async (action) => {
     setSubmitting(true);
 
+    // Read before the action, so the restart gate compares against the service as it was
+    // even if it restarts before the gate's first poll. Without it, the gate reads its own.
+    const baseline = action.causesRestart
+      ? await fetchStatus()
+          .then((status) => ({ startTime: status.start_time ?? null, version: status.version ?? null }))
+          .catch(() => null)
+      : null;
+
     try {
       const result = await dispatch(executeNotificationActionAsync({ notification, action })).unwrap();
       enqueueSnackbar(result?.message ?? action.successText ?? 'Action completed.', { variant: 'success' });
@@ -72,7 +81,7 @@ function NotificationDetailDialog({ notification, open, onClose, onDismiss }) {
       // user gets clear feedback while the app cycles back up.
       if (action.causesRestart) {
         const reason = RESTART_REASON[notification.id] ?? DEFAULT_RESTART_REASON;
-        dispatch(beginServiceRestart({ reason, verify: null }));
+        dispatch(beginServiceRestart({ reason, verify: null, baseline }));
       }
     } catch (err) {
       enqueueSnackbar(action.errorText ?? err?.message ?? 'Action failed.', { variant: 'error' });

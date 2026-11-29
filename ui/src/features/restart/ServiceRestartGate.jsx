@@ -27,10 +27,12 @@ const TIMEOUT_SEC = 300; // declare the service unreachable after this
 // and drives the wait, then reloads to pick up the new build.
 //
 // Recovery detection polls /api/status and keys off a changed start time
-// (restart confirmation) and, for updates, a changed version.
+// (restart confirmation) and, for updates, a changed version. The start time to
+// compare against is read before the action that restarts the service, where the
+// caller provides it.
 function ServiceRestartGate() {
   const dispatch = useDispatch();
-  const { active, reason, verify } = useSelector(getRestart);
+  const { active, reason, verify, baseline } = useSelector(getRestart);
   const { inProgress } = useMsal();
 
   const [phase, setPhase] = useState('restarting');
@@ -54,12 +56,12 @@ function ServiceRestartGate() {
     setPhase('restarting');
     setElapsed(0);
     setFailureReason(null);
-    baselineRef.current = null;
+    baselineRef.current = baseline;
 
     const ticker = setInterval(() => setElapsed((value) => value + 1), 1000);
 
     return () => clearInterval(ticker);
-  }, [active]);
+  }, [active, baseline]);
 
   // Recovery detection: poll /api/status and key off a changed start time
   // (restart confirmation) and, when requested, a changed version (update verify).
@@ -79,8 +81,9 @@ function ServiceRestartGate() {
           return;
         }
 
-        // Capture the pre-restart baseline on the first successful read.
-        if (!baselineRef.current) {
+        // Without a baseline from before the action, take it from the first successful read,
+        // unless the service has already been unreachable and may have restarted since.
+        if (!baselineRef.current && !sawDown) {
           baselineRef.current = {
             startTime: status.start_time ?? null,
             version: status.version ?? null,
@@ -88,15 +91,20 @@ function ServiceRestartGate() {
           return;
         }
 
-        const baseline = baselineRef.current;
-        const restarted = sawDown || (status.start_time ?? null) !== baseline.startTime;
+        const before = baselineRef.current;
+
+        // A new start time proves a restart. A failed poll stands in only where there's no start
+        // time to compare, as a brief network error before the restart would otherwise end the wait.
+        const restarted = before?.startTime
+          ? (status.start_time ?? null) !== before.startTime
+          : sawDown;
 
         if (!restarted) {
           return;
         }
 
         // Recovered. For an update, require the version to have advanced too.
-        if (verify === 'version' && (status.version ?? null) === baseline.version) {
+        if (verify === 'version' && before && (status.version ?? null) === before.version) {
           setFailureReason('stale-version');
           setPhase('failed');
           return;
