@@ -1,7 +1,8 @@
 """
 Schema compatibility gate and production-slot convergence.
 
-Two entry points, both called from the engine's startup ``lifespan``:
+Two entry points, both called from the engine's startup (``start_engine`` in
+``app.main``, run by the FastAPI lifespan and by the Functions timer):
 
 * ``check_compatibility()`` runs on EVERY boot, in any slot. It compares this
   build's schema version (``globals.SCHEMA_VERSION``) against the database's

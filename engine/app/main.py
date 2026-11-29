@@ -194,37 +194,60 @@ async def find_reservations():
     except Exception as e:
         logger.exception("Reservation check failed: {!r}", e)
 
+_engine_start_lock = asyncio.Lock()
+_engine_started = False
+
+async def start_engine(app: FastAPI):
+    """
+    Run the startup checks once per process and set the service mode.
+
+    Function Apps start the FastAPI lifespan on the first HTTP request, but the timer that reconciles
+    Reservations can fire before it, so both call this and whichever runs first does the work. A failed
+    start isn't recorded, so the next caller tries again.
+    """
+
+    global _engine_started
+
+    async with _engine_start_lock:
+        if _engine_started:
+            return
+
+        # Before anything that depends on these settings, so a startup failure they cause is explained.
+        log_config_check()
+
+        # IPAM Startup Tasks (also acts as a Cosmos / managed-identity connectivity probe).
+        await ipam_init()
+
+        # Compatibility gate (runs in every slot): refuse to serve if this build is
+        # older than the database's minimum readable schema.
+        compat = await check_compatibility()
+        app.state.compat = compat
+
+        if not compat.compatible:
+            app.state.service_mode = SERVICE_MODE_INCOMPATIBLE
+            logger.error("Engine starting in INCOMPATIBLE mode; API disabled. {}", compat.detail)
+        elif not globals.IS_PRODUCTION_SLOT:
+            app.state.service_mode = SERVICE_MODE_STAGING
+            logger.warning(
+                "Engine starting in the '{}' slot; API disabled until swap to production.",
+                globals.SLOT_NAME,
+            )
+        else:
+            app.state.service_mode = SERVICE_MODE_PRODUCTION
+
+            # Production slot only: bring the data up to this build's schema before any
+            # background work. Staging never mutates the shared database.
+            await run_convergence()
+
+        _engine_started = True
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Before anything that depends on these settings, so a startup failure they cause is explained.
-    log_config_check()
-
-    # IPAM Startup Tasks (also acts as a Cosmos / managed-identity connectivity probe).
-    await ipam_init()
-
-    # Compatibility gate (runs in every slot): refuse to serve if this build is
-    # older than the database's minimum readable schema.
-    compat = await check_compatibility()
-    app.state.compat = compat
+    await start_engine(app)
 
     scheduler = None
 
-    if not compat.compatible:
-        app.state.service_mode = SERVICE_MODE_INCOMPATIBLE
-        logger.error("Engine starting in INCOMPATIBLE mode; API disabled. {}", compat.detail)
-    elif not globals.IS_PRODUCTION_SLOT:
-        app.state.service_mode = SERVICE_MODE_STAGING
-        logger.warning(
-            "Engine starting in the '{}' slot; API disabled until swap to production.",
-            globals.SLOT_NAME,
-        )
-    else:
-        app.state.service_mode = SERVICE_MODE_PRODUCTION
-
-        # Production slot only: bring the data up to this build's schema, then
-        # start background work. Staging never mutates the shared database.
-        await run_convergence()
-
+    if app.state.service_mode == SERVICE_MODE_PRODUCTION:
         # Fetched now, as Microsoft's signing key guidance recommends, so the first
         # request after a start doesn't wait for it. A failure is logged and retried
         # when requests arrive, so it doesn't stop the engine from starting.
