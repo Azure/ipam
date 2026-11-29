@@ -26,7 +26,8 @@ terraform {
 data "external" "ipam_token" {
   program = ["az", "account", "get-access-token",
     "--resource", "api://${var.ipam_api_scope}",
-    "--query", "{accessToken:accessToken}"
+    "--query", "{accessToken:accessToken}",
+    "--output", "json"
   ]
 }
 
