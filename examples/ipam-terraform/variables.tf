@@ -41,5 +41,5 @@ variable "ipam_endpoint" {
 
 variable "ipam_api_scope" {
   type        = string
-  description = "App ID URI of the IPAM Engine App Registration (e.g. d47d5cd9-b599-4a6a-9d54-254565ff08de)."
+  description = "Application (client) ID of the Azure IPAM Engine app registration, without the api:// prefix (e.g. d47d5cd9-b599-4a6a-9d54-254565ff08de)."
 }

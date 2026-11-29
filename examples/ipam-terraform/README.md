@@ -33,7 +33,7 @@ This example demonstrates how to integrate Azure IPAM into a Terraform deploymen
 | `ipam_space` | `string` | Yes | IPAM Space containing the target Block |
 | `ipam_block` | `string` | Yes | IPAM Block to reserve address space from |
 | `ipam_endpoint` | `string` | Yes | Base URL of your IPAM instance (e.g., `https://myipam.azurewebsites.net`) |
-| `ipam_api_scope` | `string` | Yes | App ID URI of the IPAM Engine App Registration |
+| `ipam_api_scope` | `string` | Yes | Application (client) ID of the Azure IPAM Engine app registration, without the `api://` prefix |
 
 ## Usage
 
@@ -61,7 +61,7 @@ The provider obtains an access token via `az account get-access-token`. This req
 For CI/CD pipelines or environments where you prefer to keep credentials out of state, set the `AZUREIPAM_TOKEN` environment variable and remove the `data "external"` block and `token` argument from the provider configuration in `providers.tf`:
 
 ```bash
-export AZUREIPAM_TOKEN=$(az account get-access-token --resource "api://<your-api-scope>" --query accessToken -o tsv)
+export AZUREIPAM_TOKEN=$(az account get-access-token --resource "api://<engine-app-id>" --query accessToken -o tsv)
 terraform apply
 ```
 
