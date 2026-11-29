@@ -45,7 +45,8 @@ You need the following to migrate Azure IPAM:
 - [Git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git), to clone the Azure IPAM repository
 - [PowerShell](https://learn.microsoft.com/powershell/scripting/install/install-powershell) 7.2.0 or later
 - [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell) 11.4.0 or later
-- [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.21.1 or later
+- [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.40.2 or later
+  - Azure PowerShell runs the Bicep CLI on your `PATH`, but Azure CLI keeps its own copy. If you deploy the templates with Azure CLI, check its version with `az bicep version` and update it with `az bicep upgrade`.
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later (optional)
   - Needed only if your deployment uses a private Azure Container Registry
 

@@ -4,7 +4,7 @@ param keyVaultName string
 @description('Deployment Location')
 param location string = resourceGroup().location
 
-resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
+resource keyVault 'Microsoft.KeyVault/vaults@2025-05-01' = {
   name: keyVaultName
   location: location
   properties: {

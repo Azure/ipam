@@ -172,11 +172,11 @@ var functionAppSlotSiteConfig = union(functionAppSiteConfig, {
   appSettings: filter(functionAppSiteConfig.appSettings, setting => setting.name != 'WEBSITE_CONTENTSHARE')
 })
 
-resource storageAccount 'Microsoft.Storage/storageAccounts@2021-06-01' existing = {
+resource storageAccount 'Microsoft.Storage/storageAccounts@2025-06-01' existing = {
   name: storageAccountName
 }
 
-resource functionPlan 'Microsoft.Web/serverfarms@2021-02-01' = {
+resource functionPlan 'Microsoft.Web/serverfarms@2025-03-01' = {
   name: functionPlanName
   location: location
   sku: {
@@ -189,7 +189,7 @@ resource functionPlan 'Microsoft.Web/serverfarms@2021-02-01' = {
   }
 }
 
-resource functionApp 'Microsoft.Web/sites@2021-03-01' = {
+resource functionApp 'Microsoft.Web/sites@2025-03-01' = {
   name: functionAppName
   location: location
   kind: 'functionapp,linux'
@@ -208,7 +208,7 @@ resource functionApp 'Microsoft.Web/sites@2021-03-01' = {
 }
 
 // Staging slot (created dormant; started on demand for slot-based upgrades/swaps)
-resource functionAppStagingSlot 'Microsoft.Web/sites/slots@2021-03-01' = {
+resource functionAppStagingSlot 'Microsoft.Web/sites/slots@2025-03-01' = {
   name: 'staging'
   parent: functionApp
   location: location
@@ -229,7 +229,7 @@ resource functionAppStagingSlot 'Microsoft.Web/sites/slots@2021-03-01' = {
   }
 }
 
-resource functionAppLogs 'Microsoft.Web/sites/config@2021-02-01' = {
+resource functionAppLogs 'Microsoft.Web/sites/config@2025-03-01' = {
   name: 'logs'
   parent: functionApp
   properties: {
@@ -249,7 +249,7 @@ resource functionAppLogs 'Microsoft.Web/sites/config@2021-02-01' = {
   }
 }
 
-resource functionAppStagingSlotLogs 'Microsoft.Web/sites/slots/config@2021-02-01' = {
+resource functionAppStagingSlotLogs 'Microsoft.Web/sites/slots/config@2025-03-01' = {
   name: 'logs'
   parent: functionAppStagingSlot
   properties: {

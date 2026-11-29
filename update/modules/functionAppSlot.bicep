@@ -44,13 +44,13 @@ param linuxFxVersion string
 param replicateVnet bool = true
 
 // Existing production site (never modified by this template)
-resource functionApp 'Microsoft.Web/sites@2022-03-01' existing = {
+resource functionApp 'Microsoft.Web/sites@2025-03-01' existing = {
   name: functionAppName
 }
 
 // Live production app settings, read at deploy time to preserve user-added extras
 // AND deployment-owned secrets (storage connection string, App Insights key)
-var liveAppSettings = list('${functionApp.id}/config/appsettings', '2022-03-01').properties
+var liveAppSettings = list('${functionApp.id}/config/appsettings', '2025-03-01').properties
 
 // Canonical baseline keys that Azure IPAM owns and enforces.
 // IMPORTANT: keep in sync with deploy/modules/functionApp.bicep (functionAppSiteConfig).
@@ -109,7 +109,7 @@ var slotAppSettings = map(
 var prodSubnetId = functionApp.properties.?virtualNetworkSubnetId ?? ''
 
 // Staging slot (created dormant; started on demand for slot-based upgrades/swaps)
-resource functionAppStagingSlot 'Microsoft.Web/sites/slots@2022-03-01' = {
+resource functionAppStagingSlot 'Microsoft.Web/sites/slots@2025-03-01' = {
   name: 'staging'
   parent: functionApp
   location: location
@@ -136,7 +136,7 @@ resource functionAppStagingSlot 'Microsoft.Web/sites/slots@2022-03-01' = {
   }
 }
 
-resource functionAppStagingSlotLogs 'Microsoft.Web/sites/slots/config@2022-03-01' = {
+resource functionAppStagingSlotLogs 'Microsoft.Web/sites/slots/config@2025-03-01' = {
   name: 'logs'
   parent: functionAppStagingSlot
   properties: {

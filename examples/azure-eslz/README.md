@@ -20,7 +20,8 @@ The managed identity is used by the deployment script to authenticate against th
 ## Prerequisites
 
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) or [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell)
-- [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) v0.21.1 or later
+- [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) v0.40.2 or later
+  - Azure PowerShell runs the Bicep CLI on your `PATH`, but Azure CLI keeps its own copy. If you deploy with Azure CLI, check its version with `az bicep version` and update it with `az bicep upgrade`.
 - A running Azure IPAM instance with at least one Space and Block configured
 - The managed identity must be granted access to the Azure IPAM Engine API (see [Authentication](../../docs/api/README.md))
 

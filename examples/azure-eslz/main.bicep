@@ -31,12 +31,12 @@ var sharedSvcsResourceGroupName = '${landingZonePrefix}-SharedSvcs-rg'
 var vnetName = '${landingZonePrefix}-vnet-${uniqueSuffix}'
 
 // Resource Groups
-resource sharedSvcsResourceGroup 'Microsoft.Resources/resourceGroups@2024-03-01' = {
+resource sharedSvcsResourceGroup 'Microsoft.Resources/resourceGroups@2025-04-01' = {
   location: location
   name: sharedSvcsResourceGroupName
 }
 
-resource networkSvcsResourceGroup 'Microsoft.Resources/resourceGroups@2024-03-01' = {
+resource networkSvcsResourceGroup 'Microsoft.Resources/resourceGroups@2025-04-01' = {
   location: location
   name: networkSvcsResourceGroupName
 }

@@ -44,12 +44,12 @@ param linuxFxVersion string
 param replicateVnet bool = true
 
 // Existing production site (never modified by this template)
-resource appService 'Microsoft.Web/sites@2022-03-01' existing = {
+resource appService 'Microsoft.Web/sites@2025-03-01' existing = {
   name: appServiceName
 }
 
 // Live production app settings, read at deploy time to preserve any user-added extras
-var liveAppSettings = list('${appService.id}/config/appsettings', '2022-03-01').properties
+var liveAppSettings = list('${appService.id}/config/appsettings', '2025-03-01').properties
 
 // Canonical baseline keys that Azure IPAM owns and enforces.
 // IMPORTANT: keep in sync with deploy/modules/appService.bicep (appServiceSiteConfig).
@@ -96,7 +96,7 @@ var mergedSettings = union(canonicalBaseline, liveAppSettings)
 var prodSubnetId = appService.properties.?virtualNetworkSubnetId ?? ''
 
 // Staging slot (created dormant; started on demand for slot-based upgrades/swaps)
-resource appServiceStagingSlot 'Microsoft.Web/sites/slots@2022-03-01' = {
+resource appServiceStagingSlot 'Microsoft.Web/sites/slots@2025-03-01' = {
   name: 'staging'
   parent: appService
   location: location
@@ -125,13 +125,13 @@ resource appServiceStagingSlot 'Microsoft.Web/sites/slots@2022-03-01' = {
 }
 
 // Merged app settings (object map) applied via the dedicated appsettings config
-resource appServiceStagingSlotAppSettings 'Microsoft.Web/sites/slots/config@2022-03-01' = {
+resource appServiceStagingSlotAppSettings 'Microsoft.Web/sites/slots/config@2025-03-01' = {
   name: 'appsettings'
   parent: appServiceStagingSlot
   properties: mergedSettings
 }
 
-resource appServiceStagingSlotLogs 'Microsoft.Web/sites/slots/config@2022-03-01' = {
+resource appServiceStagingSlotLogs 'Microsoft.Web/sites/slots/config@2025-03-01' = {
   name: 'logs'
   parent: appServiceStagingSlot
   properties: {

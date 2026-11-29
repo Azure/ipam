@@ -10,7 +10,7 @@ param vnetAddressPrefix string
 @description('VNet Name')
 param vnetName string
 
-resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+resource vnet 'Microsoft.Network/virtualNetworks@2025-05-01' = {
   name: vnetName
   location: location
   properties: {

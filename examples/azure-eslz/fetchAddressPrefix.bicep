@@ -55,7 +55,7 @@ resource fetchNetworkPrefix 'Microsoft.Resources/deploymentScripts@2023-08-01' =
     contributorAssignment
   ]
   properties: {
-    azPowerShellVersion: '14.0'
+    azPowerShellVersion: '15.0'
     timeout: 'PT1H'
     environmentVariables: [
       {

@@ -19,6 +19,8 @@ You need the following to update Azure IPAM:
 - [Git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git), to clone the Azure IPAM repository
 - [PowerShell](https://learn.microsoft.com/powershell/scripting/install/install-powershell) 7.2.0 or later
 - [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell) 11.4.0 or later
+- [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.40.2 or later
+  - Needed only when the update creates the [staging slot](#staging-slots), which `-SkipInfraUpdate` skips
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later (only for private Azure Container Registry deployments)
 
 > **NOTE:** The update script reads your current configuration, and restarts or redeploys the App Service or Function App, so you need permission to do both.

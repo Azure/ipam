@@ -23,7 +23,8 @@ You need the following to deploy Azure IPAM:
 - [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell) 11.4.0 or later
 - [Microsoft Graph PowerShell SDK](https://learn.microsoft.com/powershell/microsoftgraph/installation) 2.0.0 or later, with at least the `Microsoft.Graph.Authentication` and `Microsoft.Graph.Identity.SignIns` modules
   - Used to [grant admin consent](https://learn.microsoft.com/entra/identity/enterprise-apps/grant-admin-consent) to the app registrations, and checked on every run, including infrastructure-only deployments
-- [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.21.1 or later
+- [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.40.2 or later
+  - Azure PowerShell runs the Bicep CLI on your `PATH`, but Azure CLI keeps its own copy. If you deploy the templates with Azure CLI, check its version with `az bicep version` and update it with `az bicep upgrade`.
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later (optional)
   - Needed only with `-PrivateACR`, to build the container image in your private Azure Container Registry
 - [Docker Engine (Linux)](https://docs.docker.com/engine/install/) or [Docker Desktop (Windows)](https://docs.docker.com/desktop/setup/install/windows-install/) (optional)

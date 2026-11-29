@@ -111,7 +111,7 @@ var appServiceSiteConfig = {
   )
 }
 
-resource appServicePlan 'Microsoft.Web/serverfarms@2021-02-01' = {
+resource appServicePlan 'Microsoft.Web/serverfarms@2025-03-01' = {
   name: appServicePlanName
   location: location
   sku: {
@@ -126,7 +126,7 @@ resource appServicePlan 'Microsoft.Web/serverfarms@2021-02-01' = {
   }
 }
 
-resource appService 'Microsoft.Web/sites@2021-02-01' = {
+resource appService 'Microsoft.Web/sites@2025-03-01' = {
   name: appServiceName
   location: location
   kind: 'app,linux,container'
@@ -145,7 +145,7 @@ resource appService 'Microsoft.Web/sites@2021-02-01' = {
 }
 
 // Staging slot (created dormant; started on demand for slot-based upgrades/swaps)
-resource appServiceStagingSlot 'Microsoft.Web/sites/slots@2021-02-01' = {
+resource appServiceStagingSlot 'Microsoft.Web/sites/slots@2025-03-01' = {
   name: 'staging'
   parent: appService
   location: location
@@ -165,7 +165,7 @@ resource appServiceStagingSlot 'Microsoft.Web/sites/slots@2021-02-01' = {
   }
 }
 
-resource appServiceLogs 'Microsoft.Web/sites/config@2021-02-01' = {
+resource appServiceLogs 'Microsoft.Web/sites/config@2025-03-01' = {
   name: 'logs'
   parent: appService
   properties: {
@@ -185,7 +185,7 @@ resource appServiceLogs 'Microsoft.Web/sites/config@2021-02-01' = {
   }
 }
 
-resource appServiceStagingSlotLogs 'Microsoft.Web/sites/slots/config@2021-02-01' = {
+resource appServiceStagingSlotLogs 'Microsoft.Web/sites/slots/config@2025-03-01' = {
   name: 'logs'
   parent: appServiceStagingSlot
   properties: {
