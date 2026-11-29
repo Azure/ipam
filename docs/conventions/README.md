@@ -108,18 +108,21 @@ Never declare `authorization` as a `Header(...)` parameter. Use `Depends(get_tok
 
 The OpenAPI specification requires that a header parameter named `Authorization` be ignored. Swagger UI honors that literally, rendering the input box and then silently dropping whatever you type into it when the request is built. The interactive documentation was unusable for this reason, and every **Try it out** call returned a `401` even with a valid token pasted in.
 
-The token is advertised as an `HTTPBearer` security scheme instead, which is what makes the **Authorize** button work. That scheme is declared as a sub-dependency of `validate_token` rather than as a separate router dependency:
+The token is advertised as an `HTTPBearer` security scheme instead, which is what makes the **Authorize** button work. `get_token_auth_header` reads the token from that scheme's credentials, and `validate_token` depends on `get_token_auth_header`, so the scheme is a sub-dependency of the check rather than a separate router dependency:
 
 ```python
-async def validate_token(
-    request: Request,
-    credentials: HTTPAuthorizationCredentials = Security(ipam_security)
-):
+async def get_token_auth_header(
+    credentials: HTTPAuthorizationCredentials | None = Security(ipam_security)
+) -> str:
+    ...
+
+async def validate_token(token: str = Depends(get_token_auth_header)):
+    ...
 ```
 
 Chaining them this way means an endpoint cannot advertise authentication without also enforcing it. Were the scheme a separate router dependency, a router could declare the padlock and omit the check, producing an endpoint that looks protected in the documentation while accepting every request.
 
-The `credentials` parameter is deliberately unused, as the header is parsed by `get_token_auth_header`. It exists so the security requirement propagates into the generated schema.
+Read the token with `Depends(get_token_auth_header)` rather than parsing the `Authorization` header yourself. FastAPI resolves a dependency once per request, so the token a route receives is exactly the one `validate_token` checked. A separate parser can take a different value from the same header, such as one that isn't trimmed, and pass on a token that was never validated. The scheme is declared with `auto_error=False`, so `get_token_auth_header` decides how a missing token is reported.
 
 For guidance on obtaining a token and calling the API, see the [API](/api/README.md) documentation.
 
