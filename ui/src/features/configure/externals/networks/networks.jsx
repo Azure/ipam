@@ -47,6 +47,15 @@ const Networks = (props) => {
   const columns = useMemo(() => [
     { field: "name", headerName: "Name", flex: 0.5 },
     { field: "desc", headerName: "Description", flex: 1 },
+    {
+      field: "subnets",
+      headerName: "Subnets",
+      flex: null,
+      width: 120,
+      cellDataType: 'number',
+      valueGetter: (params) => params.data?.subnets?.length ?? 0,
+      filter: 'agNumberColumnFilter'
+    },
     { field: "cidr", headerName: "CIDR", flex: 0.30 },
   ], []);
 

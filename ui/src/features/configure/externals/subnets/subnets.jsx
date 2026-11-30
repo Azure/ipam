@@ -51,6 +51,15 @@ const Subnets = (props) => {
   const columns = useMemo(() => [
     { field: "name", headerName: "Name", flex: 0.5 },
     { field: "desc", headerName: "Description", flex: 1 },
+    {
+      field: "endpoints",
+      headerName: "Endpoints",
+      flex: null,
+      width: 120,
+      cellDataType: 'number',
+      valueGetter: (params) => params.data?.endpoints?.length ?? 0,
+      filter: 'agNumberColumnFilter'
+    },
     { field: "cidr", headerName: "Address Range", flex: 0.30 },
   ], []);
 
