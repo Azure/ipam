@@ -3,7 +3,7 @@ import { useSelector } from "react-redux";
 
 import { cloneDeep } from "lodash-es";
 
-import { DataGrid } from "../../../../global/grids";
+import { DataGrid, countFilterParams } from "../../../../global/grids";
 
 import {
   Box,
@@ -58,7 +58,8 @@ const Subnets = (props) => {
       width: 120,
       cellDataType: 'number',
       valueGetter: (params) => params.data?.endpoints?.length ?? 0,
-      filter: 'agNumberColumnFilter'
+      filter: 'agNumberColumnFilter',
+      filterParams: countFilterParams
     },
     { field: "cidr", headerName: "Address Range", flex: 0.30 },
   ], []);

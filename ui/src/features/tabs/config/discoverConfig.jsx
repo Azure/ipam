@@ -11,7 +11,7 @@ import InfoCellRenderer from '../../DiscoverTable/Utils/InfoCellRenderer';
 import ProgressCellRenderer from '../../DiscoverTable/Utils/ProgressCellRenderer';
 import DrillDownCellRenderer from '../../DiscoverTable/Utils/DrillDownCellRenderer';
 
-import { arrayTextMatcher } from '../../../global/grids';
+import { arrayTextMatcher, countFilterParams } from '../../../global/grids';
 
 /**
  * Value formatter for N/A fallback on empty values
@@ -46,12 +46,6 @@ const utilizationFilterParams = {
   filterOptions: ['inRange', 'equals', 'lessThan', 'greaterThan', 'lessThanOrEqual', 'greaterThanOrEqual'],
   defaultOption: 'inRange',
   inRangeInclusive: true,
-};
-
-// Number filter params for count columns (gte 0 default)
-const countFilterParams = {
-  filterOptions: ['greaterThanOrEqual', 'equals', 'lessThan', 'greaterThan', 'lessThanOrEqual', 'inRange'],
-  defaultOption: 'greaterThanOrEqual',
 };
 
 // Text filter params for parent container columns, which match per array element

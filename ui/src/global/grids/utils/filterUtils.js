@@ -132,6 +132,15 @@ export const numberFilterParams = {
 };
 
 /**
+ * Filter params for count columns, which open on "greater than or equal"
+ * since a count is usually searched for a minimum.
+ */
+export const countFilterParams = {
+  filterOptions: ['greaterThanOrEqual', 'equals', 'lessThan', 'greaterThan', 'lessThanOrEqual', 'inRange'],
+  defaultOption: 'greaterThanOrEqual',
+};
+
+/**
  * Custom filter params for date columns.
  */
 export const dateFilterParams = {
@@ -175,6 +184,7 @@ export default {
   createArrayColumnDef,
   caseInsensitiveFilterParams,
   numberFilterParams,
+  countFilterParams,
   dateFilterParams,
   defaultColumnSettings,
 };

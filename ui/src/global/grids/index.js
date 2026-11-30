@@ -27,6 +27,7 @@ export {
   createArrayColumnDef,
   caseInsensitiveFilterParams,
   numberFilterParams,
+  countFilterParams,
   dateFilterParams,
   defaultColumnSettings,
 } from './utils';
