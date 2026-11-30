@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from 'react-redux';
 
 import { concat, cloneDeep, isEmpty } from 'lodash-es';
@@ -61,15 +61,6 @@ const opt = {
         }))
       }
     ]
-  },
-  legend: {
-    show: false,
-    top: '2%',
-    left: '3%',
-    orient: 'vertical',
-    selectedMode: 'multiple',
-    data: [],
-    borderColor: '#c23531'
   },
   title: {
     show: false,
@@ -540,29 +531,13 @@ const Reset = (props) => {
   );
 };
 
-const Search = ({ ref, options, setDataFocus }) => {
+const Search = ({ options, setDataFocus }) => {
 
   const [value, setValue] = useState(null);
   const [inputValue, setInputValue] = useState('');
   const [searchOptions, setSearchOptions] = useState([]);
 
   const theme = useTheme();
-
-  useImperativeHandle(ref, () => ({
-    getValue() {
-      return value;
-    },
-    setValue(target) {
-      setValue(target);
-    },
-    clearValue() {
-      setInputValue('');
-      setValue(null);
-    },
-    hasValue() {
-      return value ? true : false;
-    }
-  }));
 
   useEffect(() => {
     isEmpty(options) ? setSearchOptions([]) : setSearchOptions(options);
@@ -623,11 +598,9 @@ const Search = ({ ref, options, setDataFocus }) => {
 };
 
 const Visualize = () => {
-  const [options, setOptions] = useState(opt);
-  const [searchOptions, setSearchOptions] = useState([]);
-  const [eChartsRef, setEChartsRef] = useState(null);
+  const [focus, setFocus] = useState(null);
 
-  const searchRef = useRef(null);
+  const chartRef = useRef(null);
 
   const spaces = useSelector(selectSpaces);
   const vnets = useSelector(selectUpdatedVNets);
@@ -636,93 +609,44 @@ const Visualize = () => {
 
   const theme = useTheme();
 
-  const ref = useCallback(node => {
-    if (node !== null) {
-      setEChartsRef(node);
+  const trees = useMemo(() => {
+    return (spaces && vnets && vhubs && endpoints) ? parseTree(spaces, vnets, vhubs, endpoints) : null;
+  }, [spaces, vnets, vhubs, endpoints]);
+
+  const searchOptions = useMemo(() => {
+    return trees ? trees.map((tree) => tree.name) : [];
+  }, [trees]);
+
+  const options = useMemo(() => {
+    if(!trees) {
+      return opt;
     }
-  }, []);
 
-  useEffect(() => {
-    if(spaces && vnets && vhubs && endpoints) {
-      var newOptions = cloneDeep(opt);
+    const newOptions = cloneDeep(opt);
 
-      delete newOptions.graphic;
-      newOptions.darkMode = theme.palette.mode === 'dark' ? true : false;
-      newOptions.series = parseTree(spaces, vnets, vhubs, endpoints);
-      newOptions.legend.data = newOptions.series.map((option) => {
-        return {
-          name: option.name,
-          icon: 'rectangle'
-        }
-      });
+    delete newOptions.graphic;
+    newOptions.darkMode = theme.palette.mode === 'dark';
 
-      const selected = searchRef.current?.getValue?.() ?? null;
+    // Only hand ECharts the focused tree. Hiding the other trees with a legend filter instead
+    // leaves their roam controllers listening, and panning then crashes ECharts mid-action,
+    // which wedges the chart until the page is reloaded.
+    newOptions.series = trees.filter((tree) => tree.name === focus);
+    newOptions.title.show = isEmpty(newOptions.series);
 
-      if (selected) {
-        newOptions.title.show = false;
-        newOptions.legend.selectedMode = 'single';
-        newOptions.legend.selected = Object.fromEntries(
-          newOptions.series.map(s => [s.name, s.name === selected])
-        );
-      } else {
-        newOptions.title.show = true;
-        newOptions.legend.selected = Object.fromEntries(
-          newOptions.series.map(s => [s.name, false])
-        );
-      }
-
-      setOptions(newOptions);
-      setSearchOptions(
-        newOptions.series.map((opt) => {
-          return opt.name;
-        })
-      );
-    }
-  }, [spaces, vnets, vhubs, endpoints, theme]);
-
-  const setDataFocus = useCallback((target) => {
-    if(eChartsRef && !isEmpty(options.series)) {
-      let newOptions = cloneDeep(options);
-
-      newOptions.title.show = target ? false : true;
-      newOptions.legend.selectedMode = target ? 'single' : 'multiple';
-
-      eChartsRef.getEchartsInstance().setOption(newOptions);
-
-      if(!target) {
-        eChartsRef.getEchartsInstance().dispatchAction({
-          type: 'legendAllSelect'
-        });
-
-        eChartsRef.getEchartsInstance().dispatchAction({
-          type: 'legendInverseSelect'
-        });
-      } else {
-        eChartsRef.getEchartsInstance().dispatchAction({
-          type: 'legendSelect',
-          name: target
-        });
-      }
-    }
-  }, [eChartsRef, options]);
+    return newOptions;
+  }, [trees, focus, theme]);
 
   function resetView() {
-    if(!searchRef.current.hasValue()) {
-      setDataFocus(null);
-    } else {
-      eChartsRef.getEchartsInstance().dispatchAction({
-        type: 'restore'
-      });
-      setDataFocus(searchRef.current.getValue());
-    }
+    chartRef.current?.getEchartsInstance().dispatchAction({
+      type: 'restore'
+    });
   }
 
   return (
     <Fragment>
       <Search
         options={searchOptions}
-        setDataFocus={setDataFocus}
-        ref={searchRef}
+        setDataFocus={setFocus}
       />
       <Reset
         resetView={resetView}
@@ -739,7 +663,7 @@ const Visualize = () => {
         <ReactECharts
           option={options}
           notMerge={true}
-          ref={ref}
+          ref={chartRef}
           style={{ height: "100%", width: "100%" }}
         />
       </div>
