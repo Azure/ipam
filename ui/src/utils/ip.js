@@ -52,6 +52,9 @@ export const cidrMasks = [
   { name: '/32', value: 32}
 ];
 
+// Every value an octet can take, which findFreeAddresses filters against the typed text
+const ALL_OCTETS = Array.from({ length: 256 }, (_, i) => i);
+
 /**
  * Converts an unsigned 32-bit integer to a dotted-quad address.
  *
@@ -144,6 +147,25 @@ export function getSubnetSize(cidr) {
 }
 
 /**
+ * Returns how many addresses in a CIDR can be assigned to a host. The first address (the network
+ * address) and the last (the broadcast address) are reserved, except in a /31, where both addresses
+ * are usable point-to-point, and a /32, which is a single host. This matches netaddr's iter_hosts(),
+ * which the Engine uses.
+ *
+ * @example
+ * getHostCount("10.0.0.0/24") // 254
+ * getHostCount("10.0.0.0/31") // 2
+ *
+ * @param {string} cidr - CIDR such as "10.0.0.0/24"
+ * @returns {number} - Number of usable host addresses
+ */
+export function getHostCount(cidr) {
+  const size = getSubnetSize(cidr);
+
+  return getCidrMask(cidr) >= 31 ? size : size - 2;
+}
+
+/**
  * Checks whether a CIDR shares any addresses with at least one CIDR in a list, such as when a new
  * network must not clash with existing ones.
  *
@@ -183,6 +205,93 @@ export function expandCIDR(cidr) {
   }
 
   return ipList;
+}
+
+/**
+ * Finds the first free host addresses in a CIDR that start with some typed text, for an address
+ * picker that narrows its options as the user types.
+ *
+ * Only the addresses it returns are ever built, so the cost doesn't depend on the size of the CIDR.
+ * It fills in the address one octet at a time, in numeric order, and skips any octet value that
+ * doesn't match the text or would fall outside the CIDR's host addresses (see getHostCount).
+ *
+ * Text that no address can start with, such as "abc", "300" or "10.0.0.01", finds nothing.
+ *
+ * Pass `from` to start partway through the CIDR, such as at the address already picked, so the picker
+ * can show that address and the free ones after it.
+ *
+ * @example
+ * findFreeAddresses("10.0.0.0/16", { search: "10.0.3", used: ["10.0.3.1"], limit: 3 })
+ * // { addresses: ["10.0.3.0", "10.0.3.2", "10.0.3.3"], more: true }
+ *
+ * findFreeAddresses("10.0.0.0/16", { from: "10.0.200.7", limit: 2 })
+ * // { addresses: ["10.0.200.7", "10.0.200.8"], more: true }
+ *
+ * @param {string} cidr - CIDR to search, such as "10.0.0.0/16"
+ * @param {Object} [options]
+ * @param {string} [options.search=""] - Text each address must start with. Empty matches every address
+ * @param {string} [options.from] - Lowest address to return. Omit it to start at the CIDR's first host address
+ * @param {Iterable<string>} [options.used=[]] - Addresses that are already taken
+ * @param {number} [options.limit=128] - Most addresses to return
+ * @returns {{addresses: string[], more: boolean}} - Matching free addresses in numeric order, and whether more matched than the limit allowed
+ */
+export function findFreeAddresses(cidr, { search = '', from, used = [], limit = 128 } = {}) {
+  const { prefix, network, broadcast } = parseCidr(cidr);
+  const firstHost = prefix >= 31 ? network : network + 1;
+  const first = from === undefined ? firstHost : Math.max(firstHost, ip2int(from));
+  const last = prefix >= 31 ? broadcast : broadcast - 1;
+  const usedSet = used instanceof Set ? used : new Set(used);
+
+  // Every typed octet but the last must be complete, and the last may be partly typed
+  const parts = search.split('.');
+
+  if (parts.length > 4) {
+    return { addresses: [], more: false };
+  }
+
+  const octetOptions = [0, 1, 2, 3].map(i => {
+    if (i < parts.length - 1) return ALL_OCTETS.filter(v => String(v) === parts[i]);
+    if (i === parts.length - 1) return ALL_OCTETS.filter(v => String(v).startsWith(parts[i]));
+    return ALL_OCTETS;
+  });
+
+  const addresses = [];
+  let more = false;
+
+  // Returns true once the search is over, either because the limit was passed or because every
+  // remaining address is past the end of the CIDR
+  function walk(depth, value) {
+    const span = 2 ** (8 * (3 - depth));
+
+    for (const octet of octetOptions[depth]) {
+      const low = (value * 256 + octet) * span;
+      const high = low + span - 1;
+
+      if (high < first) continue;
+      if (low > last) return true;
+
+      if (depth < 3) {
+        if (walk(depth + 1, value * 256 + octet)) return true;
+      } else {
+        const address = int2ip(low);
+
+        if (usedSet.has(address)) continue;
+
+        if (addresses.length === limit) {
+          more = true;
+          return true;
+        }
+
+        addresses.push(address);
+      }
+    }
+
+    return false;
+  }
+
+  walk(0, 0);
+
+  return { addresses, more };
 }
 
 /**

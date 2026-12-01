@@ -61,8 +61,8 @@ import {
 import { useSavedView } from "@/global/grids";
 
 import {
-  expandCIDR,
-  getSubnetSize
+  findFreeAddresses,
+  getHostCount
 } from "@/utils/ip";
 
 import {
@@ -73,6 +73,12 @@ import {
 import { ExternalContext } from "../../externalContext";
 
 const EndpointContext = createContext({});
+
+// The address picker searches the subnet as the user types and shows at most this many matches
+const ADDRESS_OPTION_LIMIT = 128;
+const AUTO_ADDRESS = "<auto>";
+const MORE_ADDRESSES = "__more__";
+const NO_ADDRESSES = "__none__";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',
@@ -348,7 +354,7 @@ export default function ManageExtEndpoints(props) {
   const { enqueueSnackbar } = useSnackbar();
 
   const [endpoints, setEndpoints] = useState(null);
-  const [addressOptions, setAddressOptions] = useState([]);
+  const [usedAddresses, setUsedAddresses] = useState(null);
   const [changes, setChanges] = useState([]);
 
   const [sending, setSending] = useState(false);
@@ -427,8 +433,7 @@ export default function ManageExtEndpoints(props) {
       setEndAddr(null);
 
       const endpointAddresses = endpoints.map(e => e.ip);
-      const newAddressOptions = expandCIDR(subnet.cidr).slice(1,-1).filter(addr => !endpointAddresses.includes(addr));
-      setAddressOptions(["<auto>", ...newAddressOptions]);
+      setUsedAddresses(new Set(endpointAddresses));
     } else {
       // Select
       node.setSelected(true);
@@ -443,10 +448,9 @@ export default function ManageExtEndpoints(props) {
           return e.ip;
         }
       });
-      const newAddressOptions = expandCIDR(subnet.cidr).slice(1,-1).filter(addr => !endpointAddresses.includes(addr));
-      setAddressOptions(newAddressOptions);
+      setUsedAddresses(new Set(endpointAddresses));
     }
-  }, [isAdmin, selectedRow, endpoints, subnet]);
+  }, [isAdmin, selectedRow, endpoints]);
 
   // Handle cell double click for copy
   const onCellDoubleClicked = useCallback((event) => {
@@ -494,7 +498,7 @@ export default function ManageExtEndpoints(props) {
         const numEndpoints = endpoints.length;
         const numAdditions = changes.filter(change => change.op === "add").length;
         const numDeletions = changes.filter(change => change.op === "delete").length;
-        const subnetSize = getSubnetSize(subnet.cidr) - 2;
+        const subnetSize = getHostCount(subnet.cidr);
 
         if (((numEndpoints + numAdditions) - numDeletions) >= subnetSize) {
           enqueueSnackbar(`Number of endpoints cannot exceed subnet size of ${subnetSize}`, { variant: "error" });
@@ -525,7 +529,7 @@ export default function ManageExtEndpoints(props) {
           const newEndpoint = {
             name: curr.name,
             desc: curr.desc,
-            ip: curr.ip === "<auto>" ? null : curr.ip
+            ip: curr.ip === AUTO_ADDRESS ? null : curr.ip
           };
 
           acc.push(newEndpoint);
@@ -613,6 +617,28 @@ export default function ManageExtEndpoints(props) {
     return (errorCheck || emptyCheck);
   }, [endName, endDesc, endAddr]);
 
+  // Options for the address picker: <auto>, then the free addresses that start with the typed text,
+  // then a row explaining when there are none or more. Until the user types, an address already in the
+  // field starts the list instead, followed by the free addresses after it.
+  const addressChoices = useMemo(() => {
+    if (!subnet || !usedAddresses) return [];
+
+    const showingPicked = endAddr !== null && endAddr !== AUTO_ADDRESS && endAddrInput === endAddr;
+    const search = (showingPicked || endAddrInput === AUTO_ADDRESS) ? "" : endAddrInput;
+    const from = showingPicked ? endAddr : undefined;
+    const { addresses, more } = findFreeAddresses(subnet.cidr, { search, from, used: usedAddresses, limit: ADDRESS_OPTION_LIMIT });
+
+    return [
+      AUTO_ADDRESS,
+      ...addresses,
+      ...(addresses.length === 0 ? [NO_ADDRESSES] : []),
+      ...(more ? [MORE_ADDRESSES] : [])
+    ];
+  }, [subnet, usedAddresses, endAddrInput, endAddr]);
+
+  // MUI warns when the selected value isn't one of the options, so keep it there even when the search hides it
+  const addressOptions = (endAddr !== null && !addressChoices.includes(endAddr)) ? [...addressChoices, endAddr] : addressChoices;
+
   useEffect(() => {
     if(subnet) {
       var newEndpoints = cloneDeep(subnet['endpoints']);
@@ -653,10 +679,9 @@ export default function ManageExtEndpoints(props) {
       });
 
       const endpointAddresses = newData.map(e => e.ip);
-      const newAddressOptions = expandCIDR(subnet.cidr).slice(1,-1).filter(addr => !endpointAddresses.includes(addr));
 
       setEndpoints(newData);
-      setAddressOptions(["<auto>", ...newAddressOptions]);
+      setUsedAddresses(new Set(endpointAddresses));
     } else {
       onCancel();
     }
@@ -889,6 +914,30 @@ export default function ManageExtEndpoints(props) {
                 id="grouped-demo"
                 size="small"
                 options={addressOptions}
+                filterOptions={() => addressChoices}
+                getOptionDisabled={(option) => option === MORE_ADDRESSES || option === NO_ADDRESSES}
+                renderOption={(optionProps, option) => {
+                  const { key, ...otherProps } = optionProps;
+
+                  switch (option) {
+                    case AUTO_ADDRESS:
+                      return <Box component="li" key={key} {...otherProps} sx={{ borderBottom: 1, borderColor: 'divider' }}>{option}</Box>;
+                    case MORE_ADDRESSES:
+                      return (
+                        <Box component="li" key={key} {...otherProps} sx={{ fontStyle: 'italic', fontSize: '0.8rem', whiteSpace: 'normal' }}>
+                          More than {ADDRESS_OPTION_LIMIT} matches. Keep typing to narrow.
+                        </Box>
+                      );
+                    case NO_ADDRESSES:
+                      return (
+                        <Box component="li" key={key} {...otherProps} sx={{ fontStyle: 'italic', fontSize: '0.8rem' }}>
+                          {(endAddrInput && endAddrInput !== AUTO_ADDRESS) ? "No free addresses match" : "No free addresses left"}
+                        </Box>
+                      );
+                    default:
+                      return <li key={key} {...otherProps}>{option}</li>;
+                  }
+                }}
                 // getOptionLabel={(option) => option.name}
                 inputValue={endAddrInput}
                 onInputChange={(event, newInputValue) => setEndAddrInput(newInputValue)}

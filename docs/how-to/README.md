@@ -683,7 +683,7 @@ Fill in the endpoint's details in the form at the top of the dialog:
 
 - **Name:** a unique name for the endpoint, up to 64 characters
 - **Description:** a description of the endpoint, up to 128 characters
-- **IP Address:** an available IP address from the list, or **\<auto\>** for Azure IPAM to assign the next available address in the subnet
+- **IP Address:** a free IP address in the subnet, or **\<auto\>** for Azure IPAM to assign the next available address
 
 Select **Add Endpoint** at the end of the form to stage the endpoint. You can add multiple endpoints before applying your changes.
 
@@ -693,11 +693,11 @@ You can review all staged additions before selecting **Apply** to commit them.
 
 ![Add Endpoint Dialog Save](./images/ext_add_endpoint_dialog_save.png)
 
-> **TIP:** The **IP Address** list only shows the addresses in the subnet that aren't assigned yet.
+> **TIP:** The **IP Address** list only shows addresses in the subnet that aren't assigned yet, in order, up to 128 at a time. To find a particular address, type the start of it, such as `10.1.4.`, and the list narrows to the free addresses that begin with it.
 
 #### Editing an Endpoint
 
-Select an endpoint in the table to load it into the form. Change the fields you need, then select **Update Endpoint** to stage the change. A new IP address must be within the subnet and can't be used by another endpoint in it.
+Select an endpoint in the table to load it into the form. Change the fields you need, then select **Update Endpoint** to stage the change. A new IP address must be within the subnet and can't be used by another endpoint in it. The **IP Address** list starts at the endpoint's current address, and you can choose **\<auto\>** to have Azure IPAM assign a new one when you apply your changes.
 
 ![Update External Endpoint Dialog](./images/ext_update_endpoint_dialog.png)
 
