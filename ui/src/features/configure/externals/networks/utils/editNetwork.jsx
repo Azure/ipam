@@ -21,7 +21,7 @@ import {
 import {
   selectNetworks,
   updateBlockExternalAsync
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import {
   isSubnetOf,

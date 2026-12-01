@@ -112,7 +112,7 @@ import {
   selectUpdatedVHubs,
   selectSubnets,
   selectEndpoints
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 
 

@@ -34,9 +34,9 @@ import Shrug from "@/img/pam/Shrug";
 import {
   getAdmins,
   replaceAdmins
-} from "@/features/ipam/ipamAPI";
+} from "@/api/ipamAPI";
 
-import { getMeAsync } from "@/features/ipam/ipamSlice";
+import { getMeAsync } from "@/app/slices/ipamSlice";
 import { fetchNotificationsAsync } from "@/features/notifications/notificationsSlice";
 
 import {

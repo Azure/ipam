@@ -27,7 +27,7 @@ import {
 
 import {
   createBlockResvAsync
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import { SPACE_DESC_REGEX } from "@/global/globals";
 

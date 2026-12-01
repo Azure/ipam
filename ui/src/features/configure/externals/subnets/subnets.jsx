@@ -19,7 +19,7 @@ import {
 
 import {
   getAdminStatus
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import AddExtSubnet from "./utils/addSubnet";
 import EditExtSubnet from "./utils/editSubnet";

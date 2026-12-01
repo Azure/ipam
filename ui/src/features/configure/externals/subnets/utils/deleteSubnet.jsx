@@ -21,7 +21,7 @@ import {
 
 
 
-import { deleteBlockExtSubnetAsync } from "@/features/ipam/ipamSlice";
+import { deleteBlockExtSubnetAsync } from "@/app/slices/ipamSlice";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',

@@ -44,7 +44,7 @@ import {
   selectBlocks,
   fetchSpacesAsync,
   deleteBlockResvsAsync
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import NewReservation from "./utils/newReservation";
 

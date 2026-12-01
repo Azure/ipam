@@ -55,7 +55,7 @@ import {
 import {
   replaceBlockExtSubnetEndpointsAsync,
   getAdminStatus
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import { gridTheme, useSavedView } from "@/global/grids";
 

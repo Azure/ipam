@@ -5,7 +5,7 @@ import {
   selectUpdatedVHubs,
   selectUpdatedSubnets,
   selectUpdatedEndpoints
-} from '@/features/ipam/ipamSlice';
+} from '@/app/slices/ipamSlice';
 
 import InfoCellRenderer from '@/features/DiscoverTable/Utils/InfoCellRenderer';
 import ProgressCellRenderer from '@/features/DiscoverTable/Utils/ProgressCellRenderer';

@@ -28,12 +28,12 @@ import Shrug from "@/img/pam/Shrug";
 import {
   getExclusions,
   replaceExclusions
-} from "@/features/ipam/ipamAPI";
+} from "@/api/ipamAPI";
 
 import {
   selectSubscriptions,
   refreshAllAsync
-} from '@/features/ipam/ipamSlice';
+} from '@/app/slices/ipamSlice';
 
 const ExclusionContext = createContext({});
 

@@ -28,7 +28,7 @@ import {
   refreshAll,
   getMe,
   updateMe
-} from './ipamAPI';
+} from '@/api/ipamAPI';
 
 const subnetMap = {
   AFW: "Azure Firewall",

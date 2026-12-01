@@ -50,12 +50,12 @@ import {
   setDarkMode,
   setThemePreview,
   updateMeAsync,
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import { getSetupModeNotification } from "@/features/notifications/notificationsSlice";
 import { SEVERITY_COLOR } from "@/features/notifications/utils/notificationConstants";
 
-import { fetchRoles, updateMe } from "@/features/ipam/ipamAPI";
+import { fetchRoles, updateMe } from "@/api/ipamAPI";
 import { copyApiToken, getApiTokenDetails } from "@/msal/tokenService";
 import { getInitials } from "@/utils/initials";
 

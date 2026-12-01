@@ -23,8 +23,8 @@ import DraggablePaper from '@/global/DraggablePaper';
 import { getSeverityColor, SeverityIcon } from './utils/severityMeta';
 import { executeNotificationActionAsync, removeNotification } from './notificationsSlice';
 import { RESTART_REASON, DEFAULT_RESTART_REASON } from './utils/notificationConstants';
-import { getAdminStatus } from '@/features/ipam/ipamSlice';
-import { fetchStatus } from '@/features/ipam/ipamAPI';
+import { getAdminStatus } from '@/app/slices/ipamSlice';
+import { fetchStatus } from '@/api/ipamAPI';
 import { beginServiceRestart } from '@/features/restart/restartSlice';
 
 // Draggable detail view for a single notification. Mirrors the app's existing

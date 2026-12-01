@@ -22,9 +22,9 @@ import {
   SaveAlt
 } from "@mui/icons-material";
 
-import {} from "@/features/ipam/ipamAPI";
+import {} from "@/api/ipamAPI";
 
-import {} from '@/features/ipam/ipamSlice';
+import {} from '@/app/slices/ipamSlice';
 
 const ExclusionContext = createContext({});
 

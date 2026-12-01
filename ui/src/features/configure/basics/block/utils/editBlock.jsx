@@ -16,7 +16,7 @@ import {
   DialogContent,
 } from "@mui/material";
 
-import { updateBlockAsync } from "@/features/ipam/ipamSlice";
+import { updateBlockAsync } from "@/app/slices/ipamSlice";
 
 import { BLOCK_NAME_REGEX } from "@/global/globals";
 

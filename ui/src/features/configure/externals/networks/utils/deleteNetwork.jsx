@@ -21,7 +21,7 @@ import {
 
 
 
-import { deleteBlockExternalAsync } from "@/features/ipam/ipamSlice";
+import { deleteBlockExternalAsync } from "@/app/slices/ipamSlice";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',

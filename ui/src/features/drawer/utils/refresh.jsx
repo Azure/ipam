@@ -10,7 +10,7 @@ import {
   getRefreshInterval,
   refreshAllAsync,
   getMeAsync
-} from '@/features/ipam/ipamSlice';
+} from '@/app/slices/ipamSlice';
 import { fetchNotificationsAsync } from '@/features/notifications/notificationsSlice';
 import { getRestart } from '@/features/restart/restartSlice';
 

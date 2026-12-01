@@ -23,7 +23,7 @@ import AuthHandler from './msal/authHandler';
 
 import {
   getThemeMode
-} from "./features/ipam/ipamSlice";
+} from "./app/slices/ipamSlice";
 
 import { GRID_BORDER_COLORS } from "./global/grids/gridTheme";
 

@@ -29,7 +29,7 @@ import { useSnackbar } from "notistack";
 
 import ipamLogo from '@/img/logo/logo.png';
 
-import { fetchStatus } from "@/features/ipam/ipamAPI";
+import { fetchStatus } from "@/api/ipamAPI";
 import { getUpdateNotification } from "@/features/notifications/notificationsSlice";
 
 import {

@@ -25,7 +25,7 @@ import {
 
 import {
   createBlockExtSubnetAsync
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import {
   isSubnetOf,

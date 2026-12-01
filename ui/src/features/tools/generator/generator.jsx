@@ -39,12 +39,12 @@ import {
   selectSubscriptions,
   selectSpaces,
   selectUpdatedVNets
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import {
   fetchNextAvailableVNet,
   fetchNextAvailableSubnet
-} from "@/features/ipam/ipamAPI";
+} from "@/api/ipamAPI";
 
 import VNet from "@/img/VNet";
 import Subnet from "@/img/Subnet";

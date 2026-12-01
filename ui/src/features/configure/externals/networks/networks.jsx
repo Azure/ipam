@@ -18,7 +18,7 @@ import {
 
 import {
   getAdminStatus
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import AddExtNetwork from "./utils/addNetwork";
 import EditExtNetwork from "./utils/editNetwork";

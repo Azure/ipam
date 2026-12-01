@@ -28,7 +28,7 @@ import {
 
 import {
   fetchBlockAvailable,
-} from "@/features/ipam/ipamAPI";
+} from "@/api/ipamAPI";
 
 import {
   selectSpaces,
@@ -36,7 +36,7 @@ import {
   selectSubscriptions,
   replaceBlockNetworksAsync,
   getAdminStatus
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 const vNetPattern = "/Microsoft.Network/virtualNetworks/";
 const vHubPattern = "/Microsoft.Network/virtualHubs/";

@@ -19,7 +19,7 @@ import {
   DialogContentText,
 } from "@mui/material";
 
-import { deleteSpaceAsync } from "@/features/ipam/ipamSlice";
+import { deleteSpaceAsync } from "@/app/slices/ipamSlice";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',

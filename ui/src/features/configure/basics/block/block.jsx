@@ -35,7 +35,7 @@ import ConfirmDelete from "./utils/confirmDelete";
 
 import { BasicContext } from "../basicContext";
 
-import { getAdminStatus } from "@/features/ipam/ipamSlice";
+import { getAdminStatus } from "@/app/slices/ipamSlice";
 
 const GridHeader = styled("div")(({ theme }) => ({
   height: "35px",

@@ -28,7 +28,7 @@ import {
 import {
   selectBlocks,
   selectUpdatedVNets
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import {
   availableSubnets,

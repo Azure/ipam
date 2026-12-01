@@ -16,7 +16,7 @@ import {
   DialogContent,
 } from "@mui/material";
 
-import { updateSpaceAsync } from "@/features/ipam/ipamSlice";
+import { updateSpaceAsync } from "@/app/slices/ipamSlice";
 
 import {
   SPACE_NAME_REGEX,

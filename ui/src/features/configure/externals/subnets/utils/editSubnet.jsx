@@ -20,7 +20,7 @@ import {
 
 import {
   updateBlockExtSubnetAsync
-} from "@/features/ipam/ipamSlice";
+} from "@/app/slices/ipamSlice";
 
 import {
   isSubnetOf,
