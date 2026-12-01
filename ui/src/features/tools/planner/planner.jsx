@@ -33,7 +33,8 @@ import {
 import {
   availableSubnets,
   isSubnetOverlap,
-  cidrMasks
+  cidrMasks,
+  getCidrMask
 } from "@/utils/ip";
 
 // Wide enough to fit the longest possible CIDR (255.255.255.255/32) plus padding.
@@ -181,8 +182,7 @@ const Planner = () => {
   useEffect(() => {
     if (selectedVNet) {
       let exclusions = selectedVNet.subnets.map((sub) => sub.prefix);
-      let prefixParts = selectedVNet.prefixes[0].split("/");
-      let currentMask = parseInt(prefixParts[1], 10);
+      let currentMask = getCidrMask(selectedVNet.prefixes[0]);
       let availableMasks = cidrMasks.filter((opt) => opt.value > currentMask && opt.value <= currentMask + 10);
 
       setExclusions(exclusions);
@@ -202,8 +202,7 @@ const Planner = () => {
 
   useEffect(() => {
     if (selectedPrefix) {
-      let prefixParts = selectedPrefix.split("/");
-      let currentMask = parseInt(prefixParts[1], 10);
+      let currentMask = getCidrMask(selectedPrefix);
       let availableMasks = cidrMasks.filter((opt) => opt.value > currentMask && opt.value <= currentMask + 10);
 
       setMaskOptions(availableMasks);

@@ -33,7 +33,8 @@ import { SPACE_DESC_REGEX } from "@/global/globals";
 
 import {
   CIDR_REGEX,
-  cidrMasks
+  cidrMasks,
+  getCidrMask
 } from "@/utils/ip";
 
 export default function NewReservation(props) {
@@ -146,8 +147,7 @@ export default function NewReservation(props) {
 
   useEffect(() => {
     if (selectedBlock) {
-      let prefixParts = selectedBlock.cidr.split("/");
-      let currentMask = parseInt(prefixParts[1], 10);
+      let currentMask = getCidrMask(selectedBlock.cidr);
       let availableMasks = cidrMasks.filter((opt) => opt.value >= currentMask && opt.value <= 29);
 
       setMaskOptions(availableMasks);

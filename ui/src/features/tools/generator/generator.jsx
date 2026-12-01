@@ -49,7 +49,10 @@ import {
 import VNet from "@/img/VNet";
 import Subnet from "@/img/Subnet";
 
-import { cidrMasks } from "@/utils/ip";
+import {
+  cidrMasks,
+  getCidrMask
+} from "@/utils/ip";
 
 const popperStyle = {
   popper: {
@@ -172,8 +175,7 @@ const Generator = () => {
 
   useEffect(() => {
     if (selectedBlock) {
-      let prefixParts = selectedBlock.cidr.split("/");
-      let currentMask = parseInt(prefixParts[1], 10);
+      let currentMask = getCidrMask(selectedBlock.cidr);
       let availableMasks = cidrMasks.filter((opt) => opt.value >= currentMask && opt.value <= 29);
 
       setMaskOptions(availableMasks);
@@ -230,12 +232,7 @@ const Generator = () => {
 
   useEffect(() => {
     if (selectedNetwork) {
-      const maskList = selectedNetwork.prefixes.map((prefix) => {
-        let prefixParts = prefix.split("/");
-        let prefixMask = parseInt(prefixParts[1], 10);
-
-        return prefixMask;
-      });
+      const maskList = selectedNetwork.prefixes.map((prefix) => getCidrMask(prefix));
 
       let availableMasks = cidrMasks.filter((opt) => opt.value >= Math.min(...maskList) && opt.value <= 29);
 

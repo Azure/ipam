@@ -32,7 +32,8 @@ import {
   isSubnetOf,
   isSubnetOverlap,
   CIDR_REGEX,
-  cidrMasks
+  cidrMasks,
+  getCidrMask
 } from "@/utils/ip";
 
 import {
@@ -212,8 +213,7 @@ export default function AddExtNetwork(props) {
 
   useEffect(() => {
     if (block) {
-      let prefixParts = block.cidr.split("/");
-      let currentMask = parseInt(prefixParts[1], 10);
+      let currentMask = getCidrMask(block.cidr);
       let availableMasks = cidrMasks.filter((opt) => opt.value >= currentMask && opt.value <= 29);
 
       setMaskOptions(availableMasks);
