@@ -2857,6 +2857,48 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     }
 
     # PATCH /api/users/me
+    It 'Saves only the layout sections of a view and returns it as saved' {
+
+      $view = @{
+        version = '36.3.0'
+        columnOrder = @{ orderedColIds = @('name', 'desc') }
+        sort = @{ sortModel = @(@{ colId = 'name'; sort = 'asc' }) }
+        pagination = @{ page = 0 }
+      }
+
+      # Serialized here rather than through Update-ApiResource, whose default depth would truncate the layout.
+      $body = ConvertTo-Json -InputObject @(@{ op = 'add'; path = "/views/$($script:testViewKey)"; value = $view }) -Depth 20
+
+      $null, $status = Invoke-ApiRequest -method Patch -resource '/users/me' -body $body
+
+      $status | Should -Be 200
+
+      $me, $null = Get-ApiResource '/users/me?expand=true'
+      $saved = $me.views.PSObject.Properties[$script:testViewKey].Value
+
+      ($saved.columnOrder.orderedColIds -join ',') | Should -Be 'name,desc'
+      $saved.sort.sortModel[0].colId | Should -Be 'name'
+      $saved.sort.sortModel[0].sort | Should -Be 'asc'
+      ($saved.PSObject.Properties.Name | Sort-Object) -join ',' | Should -Be 'columnOrder,sort,version'
+
+      $null = Update-ApiResource '/users/me' @(@{ op = 'remove'; path = "/views/$($script:testViewKey)" })
+    }
+
+    # PATCH /api/users/me
+    It 'Returns an error for a view with a section that is not in the shape of AG Grid grid state' {
+
+      # The sort of the layouts saved before v4, which AG Grid can't apply.
+      $view = @{ sort = @{ name = 'name'; dir = 1 } }
+
+      $body = ConvertTo-Json -InputObject @(@{ op = 'add'; path = "/views/$($script:testViewKey)"; value = $view }) -Depth 20
+
+      { Invoke-ApiRequest -method Patch -resource '/users/me' -body $body } | Should -Throw -ExpectedMessage '*400*'
+
+      $me, $null = Get-ApiResource '/users/me?expand=true'
+      $me.views.PSObject.Properties[$script:testViewKey] | Should -BeNullOrEmpty
+    }
+
+    # PATCH /api/users/me
     It 'Returns an error for a path that is not a JSON Pointer' {
 
       { Update-ApiResource '/users/me' @(@{ op = 'replace'; path = 'darkMode'; value = $false }) } | Should -Throw -ExpectedMessage '*400*'

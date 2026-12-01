@@ -141,6 +141,8 @@ async def get_users(
         UserExpand
         | User
     ),
+    # Saved views hold only the sections a table's layout uses, so they're returned as saved.
+    response_model_exclude_unset = True,
     status_code = 200
 )
 @cosmos_retry(
@@ -199,7 +201,10 @@ async def update_user(
         - **replace**: how often the UI refreshes its data, in minutes: `5`, `10`, `15` or `30`
     - **/views/{view}**: the saved layout of a table, where **{view}** is one of
       `spaces`, `blocks`, `vnets`, `vhubs`, `subnets`, `endpoints`, `networks`, `reservations`,
-      `admins`, `exclusions`, `extnetworks`, `extsubnets` or `extendpoints`
+      `admins`, `exclusions`, `extnetworks`, `extsubnets` or `extendpoints`. A layout holds the
+      `columnOrder`, `columnSizing`, `columnVisibility`, `columnPinning` and `sort` sections of
+      AG Grid's grid state, along with the `version` of AG Grid that saved it. Other sections are
+      dropped, and a section that isn't in AG Grid's shape returns **400**
         - **add**, **replace**: save the layout
         - **remove**: remove the saved layout; returns **409** if none is saved
 

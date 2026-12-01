@@ -4,10 +4,13 @@ from uuid import UUID
 from netaddr import IPAddress, IPNetwork
 from pydantic import (
     BaseModel,
+    ConfigDict,
     EmailStr,
     Field,
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
+    OnErrorOmit,
+    ValidationError,
     model_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
@@ -560,13 +563,72 @@ Exclusions = Annotated[list[UUID], None]
 #   USER MODELS   #
 ###################
 
+class ViewColumnOrder(BaseModel):
+    """Every column of a table, in the order shown."""
+
+    orderedColIds: list[str]
+
+class ViewColumnSize(BaseModel):
+    """A column's width in pixels, and its flex where the column fills the remaining space."""
+
+    colId: str
+    width: int | float | None = None
+    flex: int | float | None = None
+
+class ViewColumnSizing(BaseModel):
+    """The size of each column of a table."""
+
+    columnSizingModel: list[ViewColumnSize]
+
+class ViewColumnVisibility(BaseModel):
+    """The columns of a table that are hidden."""
+
+    hiddenColIds: list[str]
+
+class ViewColumnPinning(BaseModel):
+    """The columns of a table pinned to its left and right edges."""
+
+    leftColIds: list[str]
+    rightColIds: list[str]
+
+class ViewSortItem(BaseModel):
+    """A sorted column and its direction."""
+
+    colId: str
+    sort: Literal["asc", "desc"]
+    type: Literal["default", "absolute"] | None = None
+
+class ViewSort(BaseModel):
+    """The sorted columns of a table, in the order the sorts apply."""
+
+    sortModel: list[ViewSortItem]
+
 class ViewSettings(BaseModel):
-    # Legacy format (Inovua)
-    values: dict[str, dict] | None = None
-    order: list[str] | None = None
-    sort: dict | None = None
-    # AG Grid format
-    columnState: list[dict] | None = None
+    """
+    The saved layout of a table: the column sections of AG Grid's grid state. A section is
+    omitted where it holds nothing, such as `sort` when no column is sorted.
+    """
+
+    # Other sections of the grid state, such as filters, aren't part of a layout and are dropped.
+    model_config = ConfigDict(extra="ignore")
+
+    version: str | None = Field(default=None, description="Version of AG Grid that saved the layout.")
+    columnOrder: ViewColumnOrder | None = None
+    columnSizing: ViewColumnSizing | None = None
+    columnVisibility: ViewColumnVisibility | None = None
+    columnPinning: ViewColumnPinning | None = None
+    sort: ViewSort | None = None
+
+    @classmethod
+    def is_layout(cls, view) -> bool:
+        """Whether a stored view is a layout a table can apply: valid, and holding at least one section."""
+
+        try:
+            parsed = cls.model_validate(view)
+        except ValidationError:
+            return False
+
+        return any(getattr(parsed, name) is not None for name in cls.model_fields if name != "version")
 
 class User(BaseModel):
     """IPAM user settings such as dark mode and API refresh interval, along with the user's access."""
@@ -585,7 +647,8 @@ class UserExpand(BaseModel):
     apiRefresh: int
     isAdmin: bool
     roles: list[UUID] = Field(description="IDs of the roles the user holds, as listed by `GET /roles`.")
-    views: dict[str, ViewSettings]
+    # A view saved in another format, such as before v4, is left out rather than failing the whole read.
+    views: dict[str, OnErrorOmit[ViewSettings]]
 
 UserUpdate = Annotated[list[JSONPatch], None]
 

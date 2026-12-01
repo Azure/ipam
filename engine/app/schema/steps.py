@@ -34,6 +34,7 @@ from fastapi.encoders import jsonable_encoder
 
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
+from app.models import ViewSettings
 from app.routers.common.cosmos import (
     cosmos_query,
     cosmos_replace,
@@ -142,6 +143,29 @@ async def _baseline_v4():
         logger.warning('User object patching complete!')
     else:
         logger.info("No existing user objects to patch...")
+
+    # Remove saved views a table can't apply: those in the pre-v4 Inovua React Data Grid format,
+    # and any without a column section of AG Grid's grid state, which is how tables save layouts.
+    view_query = await cosmos_query("SELECT * FROM c WHERE (c.type = 'user' AND IS_DEFINED(c['data']['views']))", tenant_id)
+
+    view_cleaned = 0
+
+    for user in view_query:
+        views = user['data']['views']
+        usable = {key: view for key, view in views.items() if ViewSettings.is_layout(view)}
+
+        if len(usable) != len(views):
+            user_data = copy.deepcopy(user)
+            user_data['data']['views'] = usable
+
+            await cosmos_replace(user, user_data)
+
+            view_cleaned += 1
+
+    if view_cleaned:
+        logger.warning('Legacy saved view cleanup complete!')
+    else:
+        logger.info("No legacy saved views to clean up...")
 
     # Backfill admin entries missing a 'type' discriminator.
     admin_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN admin IN c.admins WHERE (c.type = 'admin' AND NOT IS_DEFINED(admin.type))", tenant_id)

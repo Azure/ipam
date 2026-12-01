@@ -1390,7 +1390,7 @@ Until at least one administrator is designated, every signed-in user is an admin
 |-----------|------|-------------|
 | `replace` | `/darkMode` | `true` or `false` |
 | `replace` | `/apiRefresh` | How often the UI refreshes its data, in minutes: `5`, `10`, `15` or `30` |
-| `add`, `replace` | `/views/{view}` | Save the layout of a table |
+| `add`, `replace` | `/views/{view}` | Save the layout of a table, as the `columnOrder`, `columnSizing`, `columnVisibility`, `columnPinning` and `sort` sections of AG Grid's [grid state](https://www.ag-grid.com/react-data-grid/grid-state/). Other sections are dropped, and a section that isn't in AG Grid's shape returns `400`. |
 | `remove` | `/views/{view}` | Remove a table's saved layout. Removing a layout that isn't saved returns `409`. |
 
 ### Example API Calls
