@@ -60,7 +60,7 @@ from app.permissions import (
     requires,
 )
 from app.routers.azure import fetch_network_prefixes, fetch_networks
-from app.routers.common.addresses import iter_free_hosts
+from app.routers.common.addresses import iter_free_hosts, sorted_cidrs
 from app.routers.common.claims import get_username_from_jwt
 from app.routers.common.cosmos import (
     cosmos_delete,
@@ -878,11 +878,11 @@ async def create_multi_block_reservation(
             available_set = block_set - reserved_set
 
             if req.smallest_cidr:
-                cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set.iter_cidrs()[available_slicer]))
+                cidr_list = list(filter(lambda x: x.prefixlen <= req.size, sorted_cidrs(available_set)[available_slicer]))
                 min_mask = max(map(lambda x: x.prefixlen, cidr_list), default = None)
                 available_block = next((net for net in list(filter(lambda network: network.prefixlen == min_mask, cidr_list))), None)
             else:
-                available_block = next((net for net in list(available_set.iter_cidrs())[available_slicer] if net.prefixlen <= req.size), None)
+                available_block = next((net for net in sorted_cidrs(available_set)[available_slicer] if net.prefixlen <= req.size), None)
 
             available_block_name = block if available_block else None
 
@@ -1739,7 +1739,7 @@ async def create_external_network(
         if IPSet([req.cidr]) & block_set:
             raise HTTPException(status_code=400, detail="Block contains a virtual network(s) or hub(s) which overlap the target external network.")
     else:
-        available_network = next((net for net in list(available_set.iter_cidrs()) if net.prefixlen <= req.size), None)
+        available_network = next((net for net in sorted_cidrs(available_set) if net.prefixlen <= req.size), None)
 
         if not available_network:
             raise HTTPException(status_code=409, detail="Network of requested size unavailable in target block.")
@@ -2023,7 +2023,7 @@ async def create_external_subnet(
         if next_cidr not in available_set:
             raise HTTPException(status_code=409, detail="Requested subnet CIDR overlaps existing subnet(s).")
     else:
-        available_subnet = next((net for net in list(available_set.iter_cidrs()) if net.prefixlen <= req.size), None)
+        available_subnet = next((net for net in sorted_cidrs(available_set) if net.prefixlen <= req.size), None)
 
         if not available_subnet:
             raise HTTPException(status_code=409, detail="Subnet of requested size unavailable in target external network.")
@@ -2877,11 +2877,11 @@ async def create_block_reservation(
         next_selector = -1 if req.reverse_search else 0
 
         if req.smallest_cidr:
-            cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set.iter_cidrs()[available_slicer]))
+            cidr_list = list(filter(lambda x: x.prefixlen <= req.size, sorted_cidrs(available_set)[available_slicer]))
             min_mask = max(map(lambda x: x.prefixlen, cidr_list), default = None)
             available_block = next((net for net in list(filter(lambda network: network.prefixlen == min_mask, cidr_list))), None)
         else:
-            available_block = next((net for net in list(available_set.iter_cidrs())[available_slicer] if net.prefixlen <= req.size), None)
+            available_block = next((net for net in sorted_cidrs(available_set)[available_slicer] if net.prefixlen <= req.size), None)
 
         if not available_block:
             raise HTTPException(status_code=409, detail="Network of requested size unavailable in target block.")

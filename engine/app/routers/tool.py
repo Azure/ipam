@@ -20,6 +20,7 @@ from app.models import (
 )
 from app.permissions import Grants, Permission, get_azure_scope, get_grants
 from app.routers.azure import fetch_network_prefixes
+from app.routers.common.addresses import sorted_cidrs
 from app.routers.common.claims import is_app_only_token
 from app.routers.common.cosmos import cosmos_query, cosmos_retry
 from app.routers.common.credentials import AzureScope
@@ -105,7 +106,7 @@ async def next_available_subnet(
     # reserved_set = IPSet(vnet_all_cidrs)
     reserved_set = IPSet(vnet_all_cidrs)
     # available_set = vnet_set ^ reserved_set
-    available_set = [item for sublist in [x.iter_cidrs() for x in list(filter(None, [(IPSet(x) - reserved_set) for x in vnet_set]))] for item in sublist]
+    available_set = [item for sublist in [sorted_cidrs(x) for x in list(filter(None, [(IPSet(x) - reserved_set) for x in vnet_set]))] for item in sublist]
 
     available_slicer = slice(None, None, -1) if req.reverse_search else slice(None)
     next_selector = -1 if req.reverse_search else 0
@@ -208,11 +209,11 @@ async def next_available_vnet(
             available_set = block_set - reserved_set
 
             if req.smallest_cidr:
-                cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set.iter_cidrs()[available_slicer]))
+                cidr_list = list(filter(lambda x: x.prefixlen <= req.size, sorted_cidrs(available_set)[available_slicer]))
                 min_mask = max(map(lambda x: x.prefixlen, cidr_list), default = None)
                 available_block = next((net for net in list(filter(lambda network: network.prefixlen == min_mask, cidr_list))), None)
             else:
-                available_block = next((net for net in list(available_set.iter_cidrs())[available_slicer] if net.prefixlen <= req.size), None)
+                available_block = next((net for net in sorted_cidrs(available_set)[available_slicer] if net.prefixlen <= req.size), None)
 
             available_block_name = block if available_block else None
 

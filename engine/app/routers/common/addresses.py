@@ -1,8 +1,19 @@
-"""Host addresses in an External Subnet, for assigning addresses to its endpoints."""
+"""Address ranges in an IPSet, and host addresses in an External Subnet for assigning to its endpoints."""
 
 from collections.abc import Iterator
 
 from netaddr import IPAddress, IPNetwork, IPSet
+
+
+def sorted_cidrs(ip_set: IPSet) -> list[IPNetwork]:
+    """
+    Return the CIDRs in ``ip_set`` as a list, lowest address first.
+
+    IPSet is an unordered collection, and ``iter_cidrs()`` is only documented to return an
+    iterator, so code that slices the CIDRs or relies on their order should use this instead.
+    """
+
+    return sorted(ip_set.iter_cidrs(), key=lambda cidr: cidr.first)
 
 
 def host_addresses(network: IPNetwork) -> IPSet:
@@ -31,9 +42,6 @@ def iter_free_hosts(network: IPNetwork, used: IPSet) -> Iterator[IPAddress]:
     whatever the size of the network.
     """
 
-    # IPSet is unordered, so sort its ranges by first address. Each range yields its addresses
-    # lazily and in order.
-    free_ranges = sorted((host_addresses(network) - used).iter_cidrs(), key=lambda free_range: free_range.first)
-
-    for free_range in free_ranges:
+    # Each range yields its addresses lazily and in order
+    for free_range in sorted_cidrs(host_addresses(network) - used):
         yield from free_range
