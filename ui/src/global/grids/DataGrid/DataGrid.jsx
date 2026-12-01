@@ -1,8 +1,7 @@
 import { useState, useRef, useMemo, useCallback, useEffect, useId, createContext, memo, use } from "react";
-import { useSelector, useDispatch } from 'react-redux';
 import { AgGridReact } from "ag-grid-react";
 import { themeQuartz } from "ag-grid-community";
-import { isEmpty, map, filter } from 'lodash-es';
+import { map, filter } from 'lodash-es';
 import {
   Box,
   Menu,
@@ -30,16 +29,12 @@ import { SpinnerDotted } from 'spinners-react';
 
 import { DataGridContext } from './DataGridContext';
 import '../agGridSetup';
-import {
-  selectViewSetting,
-  updateMeAsync,
-} from '../../../features/ipam/ipamSlice';
+import { useSavedView } from '../useSavedView';
 
 // Constants
 const ACTIONS_COLUMN_FIELD = 'actions';
 const DEFAULT_VIEW_SETTING_KEY = 'defaultGrid';
 const MENU_CLOSE_DELAY = 0;
-const SUCCESS_INDICATOR_TIMEOUT = 3000;
 
 // ============================================================================
 // Column Visibility Menu Component
@@ -188,7 +183,7 @@ const StandaloneHeaderMenu = memo(({ viewSettingKey = DEFAULT_VIEW_SETTING_KEY, 
     menuOpen,
     setMenuOpen,
     menuAnchor,
-    viewSetting,
+    hasSavedView,
     menuId
   } = use(DataGridContext);
 
@@ -301,7 +296,7 @@ const StandaloneHeaderMenu = memo(({ viewSettingKey = DEFAULT_VIEW_SETTING_KEY, 
 
         <MenuItem
           onClick={() => handleMenuAction(loadConfig)}
-          disabled={!viewSetting || isEmpty(viewSetting)}
+          disabled={!hasSavedView}
         >
           <ListItemIcon>
             <FileDownloadOutlined fontSize="small" />
@@ -500,10 +495,6 @@ const DataGrid = ({
   onGridReady: onGridReadyProp = null,
 }) => {
   const { enqueueSnackbar } = useSnackbar();
-  const dispatch = useDispatch();
-
-  // Get view settings from Redux store
-  const viewSetting = useSelector(state => selectViewSetting(state, viewSettingKey));
 
   // Create theme with optional border removal and compactness
   const gridTheme = useMemo(() => {
@@ -525,8 +516,6 @@ const DataGrid = ({
   }), [noRowsOverlay]);
 
   // Component state
-  const [saving, setSaving] = useState(false);
-  const [sendResults, setSendResults] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
   // Every grid has its own Actions menu, so its id must be unique on the page
@@ -545,6 +534,8 @@ const DataGrid = ({
       sortable: false,
       filter: false,
       suppressMovable: true,
+      // Keeps the column last, including when a saved layout doesn't list a column added since.
+      lockPosition: 'right',
       suppressHeaderMenuButton: true,
       suppressSizeToFit: true,
       suppressAutoSize: true,
@@ -586,124 +577,20 @@ const DataGrid = ({
   }, [getDataColumnFields]);
 
   // ============================================================================
-  // Config Management Functions
+  // Config Management
   // ============================================================================
 
-  const saveConfig = useCallback(async () => {
-    setSaving(true);
-
-    const gridApi = gridRef.current?.api;
-    if (gridApi) {
-      try {
-        const columnState = gridApi.getColumnState();
-
-        // Filter out system columns from saved state (actions and selection columns)
-        const filteredColumnState = columnState.filter(col =>
-          col.colId !== ACTIONS_COLUMN_FIELD &&
-          !col.colId.startsWith('ag-Grid-')
-        );
-
-        // Build save payload
-        const saveData = {
-          columnState: filteredColumnState,
-        };
-
-        const body = [
-          { "op": "add", "path": `/views/${viewSettingKey}`, "value": saveData }
-        ];
-
-        await dispatch(updateMeAsync({ body }));
-        setSendResults(true);
-      } catch (error) {
-        console.error('Error saving config:', error);
-        setSendResults(false);
-      } finally {
-        setSaving(false);
-        setTimeout(() => setSendResults(null), SUCCESS_INDICATOR_TIMEOUT);
-      }
-      return;
-    }
-
-    // Fallback if no grid API
-    setSaving(false);
-    setSendResults(false);
-    setTimeout(() => setSendResults(null), SUCCESS_INDICATOR_TIMEOUT);
-  }, [dispatch, viewSettingKey]);
-
-  const loadConfig = useCallback(() => {
-    setSaving(true);
-
-    const gridApi = gridRef.current?.api;
-
-    // Check if viewSetting exists and has the expected AG Grid format
-    if (gridApi && viewSetting) {
-      try {
-        // Handle new AG Grid format
-        if (viewSetting.columnState) {
-          gridApi.applyColumnState({
-            state: viewSetting.columnState,
-            applyOrder: true,
-          });
-        }
-
-        setSendResults(true);
-      } catch (error) {
-        console.error('Error loading config:', error);
-        // Gracefully handle old format - just ignore and reset
-        console.warn('View settings may be in old format, ignoring...');
-        setSendResults(false);
-      }
-    } else {
-      setSendResults(false);
-    }
-
-    setSaving(false);
-    setTimeout(() => setSendResults(null), SUCCESS_INDICATOR_TIMEOUT);
-  }, [viewSetting]);
-
-  const resetConfig = useCallback(() => {
-    setSaving(true);
-
-    const gridApi = gridRef.current?.api;
-    if (gridApi) {
-      try {
-        // Build default column state respecting original column definitions
-        const defaultColumnState = map(
-          filter(colDefs, col => col.field !== ACTIONS_COLUMN_FIELD),
-          (colDef) => ({
-            colId: colDef.field,
-            hide: colDef.hide === true, // Respect the hide property from column definition
-            width: colDef.width || null,
-            flex: colDef.flex !== undefined ? colDef.flex : 1,
-            sort: colDef.sort || null,
-            sortIndex: colDef.sortIndex || null,
-            aggFunc: null,
-            pivot: false,
-            pivotIndex: null,
-            pinned: colDef.pinned || null,
-            rowGroup: false,
-            rowGroupIndex: null
-          })
-        );
-
-        gridApi.applyColumnState({
-          state: defaultColumnState,
-          applyOrder: true,
-          defaultState: { sort: null, sortIndex: null }
-        });
-
-        gridApi.setFilterModel(null);
-
-        setSendResults(true);
-      } catch (error) {
-        console.error('Error during reset:', error);
-        setSendResults(false);
-      }
-    }
-
-    setSaving(false);
-    setTimeout(() => setSendResults(null), SUCCESS_INDICATOR_TIMEOUT);
-  }, [colDefs]);
+  const {
+    hasSavedView,
+    saving,
+    sendResults,
+    saveConfig,
+    loadConfig,
+    resetConfig,
+    initialState,
+    onGridReady: onSavedViewGridReady,
+    onGridPreDestroyed,
+  } = useSavedView({ gridRef, viewSettingKey, columnDefs: colDefs });
 
   // ============================================================================
   // Context Value
@@ -722,7 +609,7 @@ const DataGrid = ({
     setMenuOpen,
     menuAnchor,
     setMenuAnchor,
-    viewSetting,
+    hasSavedView,
     menuId,
   }), [
     saving,
@@ -734,7 +621,7 @@ const DataGrid = ({
     resetConfig,
     menuOpen,
     menuAnchor,
-    viewSetting,
+    hasSavedView,
     menuId,
   ]);
 
@@ -821,25 +708,10 @@ const DataGrid = ({
     }, {});
   }, [initialSelectedRows, idProperty]);
 
-  // Track if view settings have been applied
-  const viewSettingsAppliedRef = useRef(false);
-
   const onGridReady = useCallback((params) => {
     const { api } = params;
 
-    // Apply saved view settings when grid is ready
-    if (viewSetting && viewSetting.columnState && !viewSettingsAppliedRef.current) {
-      try {
-        api.applyColumnState({
-          state: viewSetting.columnState,
-          applyOrder: true,
-        });
-
-        viewSettingsAppliedRef.current = true;
-      } catch (error) {
-        console.error('Error applying saved view settings:', error);
-      }
-    }
+    onSavedViewGridReady(params);
 
     // Apply initial selection when grid is ready and has data
     if (Object.keys(initialRowSelection).length > 0 && !initialSelectionAppliedRef.current) {
@@ -866,32 +738,12 @@ const DataGrid = ({
     if (onGridReadyProp) {
       onGridReadyProp(params);
     }
-  }, [initialRowSelection, onRowSelectionChanged, idProperty, viewSetting, onGridReadyProp]);
+  }, [initialRowSelection, onRowSelectionChanged, idProperty, onSavedViewGridReady, onGridReadyProp]);
 
   // Reset selection state when initialSelectedRows changes
   useEffect(() => {
     initialSelectionAppliedRef.current = false;
   }, [initialSelectedRows]);
-
-  // Apply saved view settings when they become available (after initial load from Redux)
-  useEffect(() => {
-    const gridApi = gridRef.current?.api;
-    if (!gridApi || !viewSetting || viewSettingsAppliedRef.current) return;
-
-    // Only apply if we have the new AG Grid format
-    if (viewSetting.columnState) {
-      try {
-        gridApi.applyColumnState({
-          state: viewSetting.columnState,
-          applyOrder: true,
-        });
-
-        viewSettingsAppliedRef.current = true;
-      } catch (error) {
-        console.error('Error applying saved view settings:', error);
-      }
-    }
-  }, [viewSetting]);
 
   // Apply selection when initialSelectedRows changes after grid is ready
   // Only runs when initialSelectedRows is explicitly provided (not the default empty array)
@@ -997,7 +849,9 @@ const DataGrid = ({
           colResizeDefault="shift"
           onColumnMoved={onColumnMoved}
           onColumnResized={onColumnResized}
+          initialState={initialState}
           onGridReady={onGridReady}
+          onGridPreDestroyed={onGridPreDestroyed}
           onRowClicked={handleRowClicked}
           onSelectionChanged={onSelectionChanged}
           onCellDoubleClicked={handleCellDoubleClick}

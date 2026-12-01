@@ -3,8 +3,6 @@ import { useSelector, useDispatch } from 'react-redux';
 
 import { Link as RouterLink } from "react-router";
 
-import { isEmpty } from 'lodash-es';
-
 import { useSnackbar } from "notistack";
 
 import { useMsal } from "@azure/msal-react";
@@ -12,6 +10,7 @@ import { InteractionStatus } from "@azure/msal-browser";
 
 import DraggablePaper from '../../../global/DraggablePaper';
 import { getEngineURL } from '../../../global/globals';
+import { isUsableView } from '../../../global/grids';
 
 import {
   Alert,
@@ -261,7 +260,7 @@ export default function Profile(props) {
   const changed = themeMode !== savedThemeMode;
 
   const savedViews = Object.keys(SAVED_VIEW_LABELS).filter((key) => viewSettings && key in viewSettings);
-  const customizedViews = savedViews.filter((key) => !isEmpty(viewSettings[key]));
+  const customizedViews = savedViews.filter((key) => isUsableView(viewSettings[key]));
   const viewCount = customizedViews.length;
 
   const heldRoles = roles.map((id) => roleDefinitions?.find((role) => role.id === id) ?? { id, name: id, description: "" });

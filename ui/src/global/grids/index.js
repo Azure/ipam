@@ -19,6 +19,9 @@
 export { DataGrid, DataGridContext } from './DataGrid';
 export { ConfigureGrid } from './ConfigureGrid';
 
+// Saved views
+export { useSavedView, isUsableView } from './useSavedView';
+
 // Utilities
 export {
   arrayValueGetter,

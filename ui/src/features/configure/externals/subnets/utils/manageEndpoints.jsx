@@ -55,10 +55,10 @@ import {
 
 import {
   replaceBlockExtSubnetEndpointsAsync,
-  selectViewSetting,
-  updateMeAsync,
   getAdminStatus
 } from "../../../../ipam/ipamSlice";
+
+import { useSavedView } from "../../../../../global/grids";
 
 import {
   expandCIDR,
@@ -198,16 +198,13 @@ function DeleteCellRenderer(props) {
   );
 }
 
-function HeaderMenu(props) {
-  const { setting } = props;
-  const { saving, sendResults, saveConfig, loadConfig, resetConfig } = use(EndpointContext);
+function HeaderMenu() {
+  const { saving, sendResults, hasSavedView, saveConfig, loadConfig, resetConfig } = use(EndpointContext);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
 
   const menuRef = useRef(null);
-
-  const viewSetting = useSelector(state => selectViewSetting(state, setting));
 
   const onClick = () => {
     setMenuOpen(prev => !prev);
@@ -311,7 +308,7 @@ function HeaderMenu(props) {
           >
             <MenuItem
               onClick={onLoad}
-              disabled={ !viewSetting }
+              disabled={ !hasSavedView }
             >
               <ListItemIcon>
                 <FileDownloadOutlined fontSize="small" />
@@ -350,8 +347,6 @@ export default function ManageExtEndpoints(props) {
 
   const { enqueueSnackbar } = useSnackbar();
 
-  const [saving, setSaving] = useState(false);
-  const [sendResults, setSendResults] = useState(null);
   const [endpoints, setEndpoints] = useState(null);
   const [addressOptions, setAddressOptions] = useState([]);
   const [changes, setChanges] = useState([]);
@@ -366,12 +361,9 @@ export default function ManageExtEndpoints(props) {
   const [endAddr, setEndAddr] = useState(null);
 
   const isAdmin = useSelector(getAdminStatus);
-  const viewSetting = useSelector(state => selectViewSetting(state, 'extendpoints'));
 
   const dispatch = useDispatch();
   const gridRef = useRef(null);
-
-  const saveTimerRef = useRef(null);
 
   const theme = useTheme();
 
@@ -385,10 +377,11 @@ export default function ManageExtEndpoints(props) {
     {
       field: "actions",
       headerName: "",
-      headerComponent: () => <HeaderMenu setting="extendpoints" />,
+      headerComponent: () => <HeaderMenu />,
       width: 50,
       resizable: false,
       sortable: false,
+      lockPosition: 'right',
       cellRenderer: DeleteCellRenderer
     }
   ], []);
@@ -464,86 +457,17 @@ export default function ManageExtEndpoints(props) {
     }
   }, [enqueueSnackbar]);
 
-  const saveConfig = useCallback(() => {
-    const api = gridRef.current?.api;
-    if (!api) return;
-
-    const columnState = api.getColumnState();
-    // Filter out system columns and non-essential properties
-    const cleanedState = columnState
-      .filter(col => !col.colId.startsWith('ag-') && col.colId !== 'actions')
-      .map(({ colId, width, flex, sort, sortIndex, hide }) => ({
-        colId,
-        width,
-        flex,
-        sort,
-        sortIndex,
-        hide
-      }));
-
-    const saveData = {
-      columnState: cleanedState
-    };
-
-    var body = [
-      { "op": "add", "path": `/views/extendpoints`, "value": saveData }
-    ];
-
-    (async () => {
-      try {
-        setSaving(true);
-        await dispatch(updateMeAsync({ body: body }));
-        setSendResults(true);
-      } catch (e) {
-        console.log("ERROR");
-        console.log("------------------");
-        console.log(e);
-        console.log("------------------");
-        setSendResults(false);
-        enqueueSnackbar("Error saving view settings", { variant: "error" });
-      } finally {
-        setSaving(false);
-      }
-    })();
-  }, [dispatch, enqueueSnackbar]);
-
-  const loadConfig = useCallback(() => {
-    const api = gridRef.current?.api;
-    if (!api || !viewSetting) return;
-
-    // Handle both old format (values, order, sort) and new format (columnState)
-    if (viewSetting.columnState) {
-      api.applyColumnState({ state: viewSetting.columnState, applyOrder: true });
-    }
-  }, [viewSetting]);
-
-  const resetConfig = useCallback(() => {
-    const api = gridRef.current?.api;
-    if (!api) return;
-    api.resetColumnState();
-  }, []);
-
-  // Handle grid ready
-  const onGridReady = useCallback(() => {
-    // Auto-load saved view if available
-    if (viewSetting?.columnState) {
-      loadConfig();
-    }
-  }, [viewSetting, loadConfig]);
-
-  useEffect(() => {
-    if(sendResults !== null) {
-      clearTimeout(saveTimerRef.current);
-
-      saveTimerRef.current = setTimeout(
-        function() {
-          setSendResults(null);
-        }, 2000
-      );
-    }
-  }, [saveTimerRef, sendResults]);
-
-
+  const {
+    hasSavedView,
+    saving,
+    sendResults,
+    saveConfig,
+    loadConfig,
+    resetConfig,
+    initialState,
+    onGridReady,
+    onGridPreDestroyed,
+  } = useSavedView({ gridRef, viewSettingKey: 'extendpoints', columnDefs: columns });
 
   function onAddExternal() {
     if(!hasError) {
@@ -739,7 +663,7 @@ export default function ManageExtEndpoints(props) {
   }, [subnet, changes, onCancel]);
 
   return (
-    <EndpointContext value={{ endpoints, setChanges, selectedRow, saving, sendResults, saveConfig, loadConfig, resetConfig }}>
+    <EndpointContext value={{ endpoints, setChanges, selectedRow, saving, sendResults, hasSavedView, saveConfig, loadConfig, resetConfig }}>
       <Dialog
         open={open}
         onClose={onCancel}
@@ -1101,7 +1025,9 @@ export default function ManageExtEndpoints(props) {
                 suppressCellFocus={true}
                 onRowClicked={onRowClicked}
                 onCellDoubleClicked={onCellDoubleClicked}
+                initialState={initialState}
                 onGridReady={onGridReady}
+                onGridPreDestroyed={onGridPreDestroyed}
                 loading={sending || !endpoints || refreshing}
                 overlayComponent={CombinedOverlay}
               />

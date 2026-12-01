@@ -28,8 +28,8 @@ export const DataGridContext = createContext({
   menuAnchor: null,
   setMenuAnchor: () => {},
 
-  // View settings (from Redux or props)
-  viewSetting: null,
+  // Whether a saved view can be loaded
+  hasSavedView: false,
 });
 
 export default DataGridContext;

@@ -50,8 +50,9 @@ const Networks = (props) => {
     {
       field: "subnets",
       headerName: "Subnets",
-      flex: null,
-      width: 120,
+      // Flex respects min and max widths, so this holds at 120 however the grid's widths are reset or restored.
+      minWidth: 120,
+      maxWidth: 120,
       cellDataType: 'number',
       valueGetter: (params) => params.data?.subnets?.length ?? 0,
       filter: 'agNumberColumnFilter',
