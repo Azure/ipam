@@ -6,9 +6,8 @@ import { store } from './app/store';
 import App from './App';
 import './index.css';
 
-import { PublicClientApplication } from "@azure/msal-browser";
 import { MsalProvider } from "@azure/msal-react";
-import { msalConfig } from "./msal/authConfig";
+import { msalInstance } from "./msal/msalInstance";
 
 const container = document.getElementById('root');
 const root = createRoot(container);
@@ -21,12 +20,6 @@ const root = createRoot(container);
  * Skipping the render lets MSAL read the iframe hash response without interference.
  */
 const isInHiddenIframe = window !== window.parent;
-
-/**
- * MSAL should be instantiated outside of the component tree to prevent it from being re-instantiated on re-renders.
- * For more, visit: https://github.com/AzureAD/microsoft-authentication-library-for-js/blob/dev/lib/msal-react/docs/getting-started.md
- */
-export const msalInstance = new PublicClientApplication(msalConfig);
 
 /**
  * Initialize MSAL before rendering the app.
