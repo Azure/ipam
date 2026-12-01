@@ -875,7 +875,7 @@ async def create_multi_block_reservation(
 
             block_set = IPSet([target_block['cidr']])
             reserved_set = IPSet(block_all_cidrs)
-            available_set = block_set ^ reserved_set
+            available_set = block_set - reserved_set
 
             if req.smallest_cidr:
                 cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set.iter_cidrs()[available_slicer]))
@@ -1716,7 +1716,7 @@ async def create_external_network(
     block_set = IPSet(block_net_cidrs)
     resv_set = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledOn'])
     external_set = IPSet(x['cidr'] for x in target_block['externals'])
-    available_set = IPSet([target_block['cidr']]) ^ (resv_set | external_set | block_set)
+    available_set = IPSet([target_block['cidr']]) - (resv_set | external_set | block_set)
 
     if req.cidr is not None:
         try:
@@ -2006,7 +2006,7 @@ async def create_external_subnet(
 
     external_set = IPSet([target_external['cidr']])
     subnet_set = IPSet(subnet_cidrs)
-    available_set = external_set ^ subnet_set
+    available_set = external_set - subnet_set
 
     if req.cidr is not None:
         try:
@@ -2857,7 +2857,7 @@ async def create_block_reservation(
 
     block_set = IPSet([target_block['cidr']])
     reserved_set = IPSet(block_all_cidrs)
-    available_set = block_set ^ reserved_set
+    available_set = block_set - reserved_set
 
     next_cidr = None
 

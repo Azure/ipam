@@ -205,7 +205,7 @@ async def next_available_vnet(
 
             block_set = IPSet([target_block['cidr']])
             reserved_set = IPSet(block_all_cidrs)
-            available_set = block_set ^ reserved_set
+            available_set = block_set - reserved_set
 
             if req.smallest_cidr:
                 cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set.iter_cidrs()[available_slicer]))
