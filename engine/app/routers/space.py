@@ -60,6 +60,7 @@ from app.permissions import (
     requires,
 )
 from app.routers.azure import fetch_network_prefixes, fetch_networks
+from app.routers.common.addresses import iter_free_hosts
 from app.routers.common.claims import get_username_from_jwt
 from app.routers.common.cosmos import (
     cosmos_delete,
@@ -2319,16 +2320,12 @@ async def create_external_subnet_endpoint(
         raise HTTPException(status_code=400, detail="Endpoint descriptions can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods.")
 
     subnet_network = IPNetwork(target_ext_subnet['cidr'])
-    subnet_hosts_count = len(list(subnet_network.iter_hosts()))
-
-    if len(target_ext_subnet['endpoints']) >= subnet_hosts_count:
-        raise HTTPException(status_code=400, detail="External subnet has reached maximum available host addresses.")
 
     endpoint_addr_list = list(map(lambda x: x['ip'], target_ext_subnet['endpoints']))
     endpoint_addr_set = IPSet(endpoint_addr_list)
 
     if endpoint.ip is not None:
-        if (endpoint_addr_set & IPSet([IPAddress(endpoint.ip)])):
+        if IPAddress(endpoint.ip) in endpoint_addr_set:
             raise HTTPException(status_code=400, detail="Target endpoint IP address overlaps existing endpoint IP address.")
 
     if endpoint.ip is not None:
@@ -2336,11 +2333,12 @@ async def create_external_subnet_endpoint(
             raise HTTPException(status_code=400, detail="Target endpoint IP address outside the external subnet CIDR.")
 
     if endpoint.ip is None:
-        available_set = endpoint_addr_set ^ IPSet(subnet_network.iter_hosts())
-        available_block = next((net for net in list(available_set.iter_cidrs()) if net.prefixlen <= 32), None)
-        next_ip = list(available_block.subnet(32))[0]
-        endpoint_addr_set.add(next_ip)
-        endpoint.ip = str(next_ip.ip)
+        next_ip = next(iter_free_hosts(subnet_network, endpoint_addr_set), None)
+
+        if next_ip is None:
+            raise HTTPException(status_code=400, detail="External subnet has reached maximum available host addresses.")
+
+        endpoint.ip = str(next_ip)
 
     target_ext_subnet['endpoints'].append(jsonable_encoder(endpoint))
 
@@ -2425,17 +2423,13 @@ async def update_external_subnet_enpoints(
         raise HTTPException(status_code=400, detail="Invalid external network subnet name.")
 
     subnet_network = IPNetwork(target_ext_subnet['cidr'])
-    subnet_hosts_count = len(list(subnet_network.iter_hosts()))
-
-    if subnet_hosts_count < len(endpoints):
-        raise HTTPException(status_code=400, detail="Number of endpoints exceeds available host addresses in subnet.")
 
     endpoint_addr_overlap = False
     endpoint_addr_set = IPSet([])
 
     for endpoint in endpoints:
         if endpoint.ip is not None:
-            if not (endpoint_addr_set & IPSet([IPAddress(endpoint.ip)])):
+            if IPAddress(endpoint.ip) not in endpoint_addr_set:
                 endpoint_addr_set.add(IPAddress(endpoint.ip))
             else:
                 endpoint_addr_overlap = True
@@ -2448,13 +2442,18 @@ async def update_external_subnet_enpoints(
     if not endpoint_addrs_in_subnet:
         raise HTTPException(status_code=400, detail="List contains endpoint IP addresses outside the subnet CIDR.")
 
+    # Work out the free host addresses once, after every explicit address is known, then hand
+    # them out lowest first
+    available_ips = iter_free_hosts(subnet_network, endpoint_addr_set)
+
     for endpoint in endpoints:
         if endpoint.ip is None:
-            available_set = endpoint_addr_set ^ IPSet(subnet_network.iter_hosts())
-            available_block = next((net for net in list(available_set.iter_cidrs()) if net.prefixlen <= 32), None)
-            next_ip = list(available_block.subnet(32))[0]
-            endpoint_addr_set.add(next_ip)
-            endpoint.ip = str(next_ip.ip)
+            next_ip = next(available_ips, None)
+
+            if next_ip is None:
+                raise HTTPException(status_code=400, detail="Number of endpoints exceeds available host addresses in subnet.")
+
+            endpoint.ip = str(next_ip)
 
     target_ext_subnet['endpoints'] = jsonable_encoder(endpoints)
 

@@ -1430,6 +1430,81 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       ($endpoints | Select-Object -ExpandProperty Name) | Should -Contain 'EndpointB'
     }
 
+    # PUT and POST /api/spaces/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints
+    It 'Never Auto-Assign an Address Already Used by an Endpoint on the Network Address' {
+      $endpointsBefore, $endpointsBeforeStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints'
+
+      $endpointsBeforeStatus | Should -Be 200
+
+      $body = @(
+        @{
+          name = 'EndpointNetworkAddress'
+          desc = 'Endpoint on the Network Address'
+          ip = '10.1.1.0'
+        }
+        @{
+          name = 'EndpointAutoReplace'
+          desc = 'Endpoint Auto-Assigned on Replace'
+          ip = $null
+        }
+      )
+
+      $autoPost = @{
+        name = 'EndpointAutoAdd'
+        desc = 'Endpoint Auto-Assigned on Add'
+        ip = $null
+      }
+
+      try {
+        Set-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints' $body
+        New-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints' $autoPost
+
+        $endpoints, $endpointsStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints'
+      }
+      finally {
+        # Put the endpoints back as they were, so later tests see the same data even if this one fails
+        $restore = @($endpointsBefore | ForEach-Object { @{ name = $_.name; desc = $_.desc; ip = $_.ip } })
+        Set-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints' $restore
+      }
+
+      $endpointsStatus | Should -Be 200
+      $endpoints.Count | Should -Be 3
+
+      ($endpoints | Where-Object { $_.Name -eq 'EndpointNetworkAddress' }).IP | Should -Be '10.1.1.0'
+      ($endpoints | Where-Object { $_.Name -eq 'EndpointAutoReplace' }).IP | Should -Be '10.1.1.1'
+      ($endpoints | Where-Object { $_.Name -eq 'EndpointAutoAdd' }).IP | Should -Be '10.1.1.2'
+
+      $endpointsAfter, $endpointsAfterStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints'
+
+      $endpointsAfterStatus | Should -Be 200
+      $endpointsAfter.Count | Should -Be 2
+
+      ($endpointsAfter | Where-Object { $_.Name -eq 'EndpointA' }).IP | Should -Be '10.1.1.4'
+      ($endpointsAfter | Where-Object { $_.Name -eq 'EndpointB' }).IP | Should -Be '10.1.1.1'
+    }
+
+    # PUT /api/spaces/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints
+    It 'Reject Replacing Endpoints with More Auto-Assigned Endpoints Than Free Host Addresses' {
+      # SubnetA is a /26, which has 62 host addresses
+      $body = @(1..63 | ForEach-Object {
+        @{
+          name = "EndpointAuto$_"
+          desc = "Endpoint Auto $_"
+          ip = $null
+        }
+      })
+
+      { Set-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints' $body } | Should -Throw
+
+      $endpoints, $endpointsStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints'
+
+      $endpointsStatus | Should -Be 200
+      $endpoints.Count | Should -Be 2
+
+      ($endpoints | Select-Object -ExpandProperty Name) | Should -Contain 'EndpointA'
+      ($endpoints | Select-Object -ExpandProperty Name) | Should -Contain 'EndpointB'
+    }
+
     # GET /api/spaces/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints/{endpoint}
     It 'Get a Specific External Endpoint' {
 

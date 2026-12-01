@@ -898,6 +898,8 @@ $response = Invoke-RestMethod `
 
 With a subnet in place, you can add individual endpoints. Give a specific IP address, or pass `$null` to have Azure IPAM assign the next available address in the subnet.
 
+A specific address can be any address in the subnet that no other endpoint uses. Automatic assignment picks the lowest free host address, so it skips the subnet's network and broadcast addresses, except in a `/31` or `/32`, where every address is a host address. If no host address is free, the request returns `400 Bad Request`.
+
 ```powershell
 $subnet = 'ServerSubnet'
 
@@ -959,6 +961,8 @@ $response = Invoke-RestMethod `
 #### Bulk Replace Endpoints
 
 You can replace the entire endpoint list for a Subnet in a single operation using the `PUT` method. This is particularly useful for automation scenarios where an external system produces a complete inventory.
+
+Endpoints with an `ip` of `$null` get the lowest free host addresses, in the order they appear in the list, after every specific address in the list is taken. If there aren't enough free host addresses for all of them, the request returns `400 Bad Request` and the existing endpoints stay as they are.
 
 ```powershell
 $body = @(
