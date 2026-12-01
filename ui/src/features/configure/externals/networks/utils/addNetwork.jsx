@@ -30,14 +30,14 @@ import {
 
 import {
   isSubnetOf,
-  isSubnetOverlap
-} from "@/features/tools/planner/utils/iputils";
+  isSubnetOverlap,
+  CIDR_REGEX,
+  cidrMasks
+} from "@/utils/ip";
 
 import {
   EXTERNAL_NAME_REGEX,
-  EXTERNAL_DESC_REGEX,
-  CIDR_REGEX,
-  cidrMasks
+  EXTERNAL_DESC_REGEX
 } from "@/global/globals";
 
 export default function AddExtNetwork(props) {

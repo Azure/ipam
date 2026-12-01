@@ -18,10 +18,9 @@ import {
 
 import { updateBlockAsync } from "@/features/ipam/ipamSlice";
 
-import {
-  BLOCK_NAME_REGEX,
-  CIDR_REGEX
-} from "@/global/globals";
+import { BLOCK_NAME_REGEX } from "@/global/globals";
+
+import { CIDR_REGEX } from "@/utils/ip";
 
 export default function EditBlock(props) {
   const { open, handleClose, space, blocks, block } = props;

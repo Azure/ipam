@@ -24,13 +24,13 @@ import {
 
 import {
   isSubnetOf,
-  isSubnetOverlap
-} from "@/features/tools/planner/utils/iputils";
+  isSubnetOverlap,
+  CIDR_REGEX
+} from "@/utils/ip";
 
 import {
   EXTSUBNET_NAME_REGEX,
-  EXTSUBNET_DESC_REGEX,
-  CIDR_REGEX
+  EXTSUBNET_DESC_REGEX
 } from "@/global/globals";
 
 export default function EditExtSubnet(props) {

@@ -29,11 +29,12 @@ import {
   createBlockResvAsync
 } from "@/features/ipam/ipamSlice";
 
+import { SPACE_DESC_REGEX } from "@/global/globals";
+
 import {
-  SPACE_DESC_REGEX,
   CIDR_REGEX,
   cidrMasks
-} from "@/global/globals";
+} from "@/utils/ip";
 
 export default function NewReservation(props) {
   const { open, handleClose, selectedSpace, selectedBlock } = props;

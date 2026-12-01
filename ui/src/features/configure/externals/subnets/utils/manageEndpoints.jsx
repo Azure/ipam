@@ -63,7 +63,7 @@ import { useSavedView } from "@/global/grids";
 import {
   expandCIDR,
   getSubnetSize
-} from "@/features/tools/planner/utils/iputils";
+} from "@/utils/ip";
 
 import {
   EXTERNAL_NAME_REGEX,
