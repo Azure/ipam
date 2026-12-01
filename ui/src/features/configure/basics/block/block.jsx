@@ -37,12 +37,12 @@ import { BasicContext } from "../basicContext";
 
 import { getAdminStatus } from "@/features/ipam/ipamSlice";
 
-const GridHeader = styled("div")({
+const GridHeader = styled("div")(({ theme }) => ({
   height: "35px",
   width: "100%",
   display: "flex",
-  borderBottom: "1px solid rgba(224, 224, 224, 1)",
-});
+  borderBottom: `1px solid ${theme.palette.border.grid}`,
+}));
 
 const GridTitle = styled("div")(({ theme }) => ({
   ...theme.typography.button,
@@ -203,7 +203,6 @@ export default function BlockDataGrid(props) {
       }
       <GridHeader
         style={{
-          borderBottom: "1px solid rgba(224, 224, 224, 1)",
           backgroundColor: selectedBlock ? "rgba(25, 118, 210, 0.12)" : "unset",
         }}
       >

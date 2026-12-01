@@ -7,7 +7,6 @@ import { omit, isEqual, cloneDeep } from "lodash-es";
 import { useSnackbar } from "notistack";
 
 import { AgGridReact } from "ag-grid-react";
-import { themeQuartz } from "ag-grid-community";
 import { SpinnerDotted } from 'spinners-react';
 
 import "@/global/grids/agGridSetup";
@@ -58,7 +57,7 @@ import {
   getAdminStatus
 } from "@/features/ipam/ipamSlice";
 
-import { useSavedView } from "@/global/grids";
+import { gridTheme, useSavedView } from "@/global/grids";
 
 import {
   findFreeAddresses,
@@ -391,17 +390,6 @@ export default function ManageExtEndpoints(props) {
       cellRenderer: DeleteCellRenderer
     }
   ], []);
-
-  // Grid theme with compactness
-  const gridTheme = useMemo(() => {
-    const baseParams = {
-      spacing: 7,  // default is 8, reduced for tighter layout
-    };
-
-    return themeQuartz
-      .withParams({ ...baseParams, modalOverlayBackgroundColor: 'rgba(255, 255, 255, 0.66)' }, 'light')
-      .withParams({ ...baseParams, modalOverlayBackgroundColor: 'rgba(0, 0, 0, 0.2)' }, 'dark');
-  }, []);
 
   // Overlay context value for CombinedOverlay
   const overlayContextValue = useMemo(() => ({
@@ -738,7 +726,7 @@ export default function ManageExtEndpoints(props) {
               height: '25px',
               borderWidth: '1px 1px 1px 1px',
               borderStyle: 'solid',
-              borderColor: 'rgb(224, 224, 224)',
+              borderColor: 'border.grid',
               backgroundColor: theme.palette.mode === 'dark' ? 'rgb(80, 80, 80)' : 'rgb(240, 240, 240)'
 
             }}
@@ -765,7 +753,7 @@ export default function ManageExtEndpoints(props) {
               height: '40px',
               borderWidth: '0px 1px 1px 1px',
               borderStyle: 'solid',
-              borderColor: 'rgb(224, 224, 224)'
+              borderColor: 'border.grid'
             }}
           >
             <Box
@@ -776,7 +764,8 @@ export default function ManageExtEndpoints(props) {
                 flex: '1 1 auto',
                 alignItems: 'center',
                 width: 'calc(((100% - 50px) / 1.80) * 0.5)',
-                borderRight: '1px solid rgb(224, 224, 224)'
+                borderRight: 1,
+                borderColor: 'border.grid'
               }}
               style={
                 theme.palette.mode === 'dark'
@@ -838,7 +827,8 @@ export default function ManageExtEndpoints(props) {
                 flex: '1 1 auto',
                 alignItems: 'center',
                 width: 'calc(((100% - 50px) / 1.80) * 1)',
-                borderRight: '1px solid rgb(224, 224, 224)'
+                borderRight: 1,
+                borderColor: 'border.grid'
               }}
               style={
                 theme.palette.mode === 'dark'
@@ -980,7 +970,8 @@ export default function ManageExtEndpoints(props) {
                 width: '40px',
                 minWidth: '40px',
                 height: '100%',
-                borderLeft: '1px solid rgb(224, 224, 224)',
+                borderLeft: 1,
+                borderColor: 'border.grid',
                 backgroundColor: theme.palette.mode === 'dark' ? 'rgb(49, 57, 67)' : 'unset'
               }}
             >
@@ -1037,7 +1028,7 @@ export default function ManageExtEndpoints(props) {
               height: '25px',
               borderWidth: '1px 1px 0px 1px',
               borderStyle: 'solid',
-              borderColor: 'rgb(224, 224, 224)',
+              borderColor: 'border.grid',
               backgroundColor: theme.palette.mode === 'dark' ? 'rgb(80, 80, 80)' : 'rgb(240, 240, 240)'
 
             }}

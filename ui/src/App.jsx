@@ -25,6 +25,8 @@ import {
   getThemeMode
 } from "./features/ipam/ipamSlice";
 
+import { GRID_BORDER_COLORS } from "./global/grids/gridTheme";
+
 function App() {
   const themeMode = useSelector(getThemeMode);
 
@@ -37,6 +39,10 @@ function App() {
   const ipamTheme = createTheme({
     palette: {
       mode: themeMode,
+      // Title bars and frames around grids use this to match the grids' own borders
+      border: {
+        grid: GRID_BORDER_COLORS[themeMode],
+      },
     },
     components: {
       MuiButtonBase: {

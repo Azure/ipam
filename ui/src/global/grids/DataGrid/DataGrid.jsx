@@ -1,6 +1,5 @@
 import { useState, useRef, useMemo, useCallback, useEffect, useId, createContext, memo, use } from "react";
 import { AgGridReact } from "ag-grid-react";
-import { themeQuartz } from "ag-grid-community";
 import { map, filter } from 'lodash-es';
 import {
   Box,
@@ -28,6 +27,7 @@ import { useSnackbar } from 'notistack';
 import { SpinnerDotted } from 'spinners-react';
 
 import { DataGridContext } from './DataGridContext';
+import { gridTheme as borderedGridTheme, gridThemeNoBorder } from '../gridTheme';
 import '../agGridSetup';
 import { useSavedView } from '../useSavedView';
 
@@ -496,17 +496,7 @@ const DataGrid = ({
 }) => {
   const { enqueueSnackbar } = useSnackbar();
 
-  // Create theme with optional border removal and compactness
-  const gridTheme = useMemo(() => {
-    const baseParams = {
-      spacing: 7,  // default is 8, reduced for tighter layout
-      ...(noBorder ? { wrapperBorder: false, wrapperBorderRadius: 0 } : {})
-    };
-
-    return themeQuartz
-      .withParams({ ...baseParams, modalOverlayBackgroundColor: 'rgba(255, 255, 255, 0.66)' }, 'light')
-      .withParams({ ...baseParams, modalOverlayBackgroundColor: 'rgba(0, 0, 0, 0.2)' }, 'dark');
-  }, [noBorder]);
+  const gridTheme = noBorder ? gridThemeNoBorder : borderedGridTheme;
 
   // Overlay context value — consumed by CombinedOverlay via React context.
   // Context changes bypass React.memo, guaranteeing overlay re-renders

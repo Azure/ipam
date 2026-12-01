@@ -199,7 +199,7 @@ export default function Externals() {
   return (
     <ExternalContext value={{ externalRef, refreshing, refresh }}>
       <Wrapper ref={externalRef}>
-        <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px', pt: 2, pb: 2, pr: 3, pl: 3, alignItems: 'center', borderBottom: 'solid 1px rgba(0, 0, 0, 0.12)' }}>
+        <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px', pt: 2, pb: 2, pr: 3, pl: 3, alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}>
             <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px' }}>
               <Autocomplete
                 forcePopupIcon={false}

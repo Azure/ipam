@@ -300,7 +300,7 @@ const Generator = () => {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%'}}>
-      <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px', pt: 2, pb: 2, pr: 3, pl: 3, alignItems: 'center', borderBottom: 'solid 1px rgba(0, 0, 0, 0.12)' }}>
+      <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px', pt: 2, pb: 2, pr: 3, pl: 3, alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px' }}>
           <Autocomplete
             forcePopupIcon={false}
@@ -485,7 +485,7 @@ const Generator = () => {
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            border: 'solid 1px rgba(0, 0, 0, 0.12)'
+            border: 1, borderColor: 'divider'
           }}
         >
           <Box
@@ -495,7 +495,7 @@ const Generator = () => {
               justifyContent: 'center',
               height: '100%',
               width: '100%',
-              borderBottom: 'solid 1px rgba(0, 0, 0, 0.12)'
+              borderBottom: 1, borderColor: 'divider'
             }}
           >
             <Typography variant="h5" sx={{ p: 2 }}>
@@ -531,7 +531,7 @@ const Generator = () => {
                   height: '160px',
                   width: '250px',
                   gap: '16px',
-                  border: 'solid 1px rgba(0, 0, 0, 0.12)'
+                  border: 1, borderColor: 'divider'
                 }}
               >
                 <Autocomplete
@@ -619,7 +619,7 @@ const Generator = () => {
                   height: '160px',
                   width: '250px',
                   gap: '16px',
-                  border: 'solid 1px rgba(0, 0, 0, 0.12)'
+                  border: 1, borderColor: 'divider'
                 }}
               >
                 <Menu

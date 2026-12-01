@@ -67,7 +67,7 @@ const FloatingHeader = styled("div")(({ theme }) => ({
   flexDirection: "row",
   height: "7%",
   width: "100%",
-  border: "1px solid rgba(224, 224, 224, 1)",
+  border: `1px solid ${theme.palette.border.grid}`,
   borderRadius: "4px",
   marginBottom: theme.spacing(3)
 }));
@@ -382,15 +382,21 @@ export default function Administration() {
                   size="large"
                   startIcon={ appSearch ? <Apps /> : <Person /> }
                   onClick={toggleAppSearch}
-                  sx={{
-                    borderRight: "unset",
-                    borderRadius: "4px 0px 0px 4px",
-                    borderColor: "rgba(0, 0, 0, 0.23)",
-                    padding: "8px",
-                    left: "1px",
-                    minWidth: "unset",
-                    "& .MuiButton-startIcon": { margin: "unset" }
-                  }}
+                  sx={[
+                    {
+                      borderRight: "unset",
+                      borderRadius: "4px 0px 0px 4px",
+                      // MUI's outline colour for inputs, so the button matches the search box beside it
+                      borderColor: "rgba(0, 0, 0, 0.23)",
+                      padding: "8px",
+                      left: "1px",
+                      minWidth: "unset",
+                      "& .MuiButton-startIcon": { margin: "unset" }
+                    },
+                    (theme) => theme.applyStyles("dark", {
+                      borderColor: "rgba(255, 255, 255, 0.23)"
+                    })
+                  ]}
                 />
               </Tooltip>
               <Autocomplete

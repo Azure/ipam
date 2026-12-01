@@ -184,12 +184,12 @@ const Subnets = (props) => {
         subnet={selectedSubnet ? selectedSubnet : null}
       />
       <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%' }}>
-        <Box sx={{ display: 'flex', height: '35px', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(224, 224, 224, 1)', borderBottom: 'none' }}>
+        <Box sx={{ display: 'flex', height: '35px', alignItems: 'center', justifyContent: 'center', border: 1, borderColor: 'border.grid', borderBottom: 'none' }}>
           <Typography variant='button'>
             External Subnets
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', height: '100%', border: '1px solid rgba(224, 224, 224, 1)' }}>
+        <Box sx={{ display: 'flex', height: '100%', border: 1, borderColor: 'border.grid' }}>
           <DataGrid
             viewSettingKey="extsubnets"
             idProperty="id"

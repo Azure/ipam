@@ -88,7 +88,7 @@ export default function ConfirmDelete(props) {
             Please confirm you want to delete Space <Spotlight>{`'${space}'`}</Spotlight>
           </DialogContentText>
           <Box sx={{ display: "flex", justifyContent: "center", width: "100%", pt: 3 }}>
-            <FormGroup sx={{ pl: 2.5, pr: 1, border: "1px solid rgba(224, 224, 224, 1)", borderRadius: "4px" }}>
+            <FormGroup sx={{ pl: 2.5, pr: 1, border: 1, borderColor: "divider", borderRadius: "4px" }}>
               <FormControlLabel
                 control={
                   <Checkbox

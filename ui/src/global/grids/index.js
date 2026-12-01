@@ -22,6 +22,9 @@ export { ConfigureGrid } from './ConfigureGrid';
 // Saved views
 export { useSavedView, isUsableView } from './useSavedView';
 
+// Theme
+export { gridTheme, gridThemeNoBorder, GRID_BORDER_COLORS } from './gridTheme';
+
 // Utilities
 export {
   arrayValueGetter,

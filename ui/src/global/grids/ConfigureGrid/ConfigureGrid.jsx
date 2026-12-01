@@ -1,11 +1,11 @@
 import { useRef, useMemo, useCallback, useEffect, createContext, memo, use } from "react";
 import { AgGridReact } from "ag-grid-react";
-import { themeQuartz } from "ag-grid-community";
 import { useTheme } from '@mui/material/styles';
 import { Box, Typography } from "@mui/material";
 import { SpinnerDotted } from 'spinners-react';
 
 import '../agGridSetup';
+import { gridThemeNoBorder } from '../gridTheme';
 
 // ============================================================================
 // Combined Overlay Component (AG Grid v35+)
@@ -201,28 +201,12 @@ const ConfigureGrid = ({
     fontFamily: 'Roboto, Helvetica, Arial, sans-serif',
   }), []);
 
-  // Create theme with custom parameters.
-  // Use withParams() with named color modes for light/dark switching.
-  // The data-ag-theme-mode attribute App sets on <body> controls which mode is active.
-  // See: https://www.ag-grid.com/react-data-grid/theming-colors/#theme-modes
-  const gridTheme = useMemo(() => {
-    const baseParams = {
-      spacing: 7,  // default is 8, reduced for tighter layout
-      wrapperBorder: false,
-      wrapperBorderRadius: 0
-    };
-
-    return themeQuartz
-      .withParams({ ...baseParams, modalOverlayBackgroundColor: 'rgba(255, 255, 255, 0.66)' }, 'light')
-      .withParams({ ...baseParams, modalOverlayBackgroundColor: 'rgba(0, 0, 0, 0.2)' }, 'dark');
-  }, []);
-
   return (
     <OverlayContext value={overlayContextValue}>
     <div style={gridStyle}>
       <AgGridReact
         ref={gridRef}
-        theme={gridTheme}
+        theme={gridThemeNoBorder}
         rowData={rowData}
         columnDefs={agColumnDefs}
         defaultColDef={defaultColDef}
