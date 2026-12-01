@@ -4,7 +4,7 @@ import { useSelector } from "react-redux";
 import dayjs from "dayjs";
 import localizedFormat from "dayjs/plugin/localizedFormat";
 
-import DraggablePaper from '../../../global/DraggablePaper';
+import DraggablePaper from '@/global/DraggablePaper';
 
 import {
   Box,
@@ -27,10 +27,10 @@ import {
 
 import { useSnackbar } from "notistack";
 
-import ipamLogo from '../../../img/logo/logo.png';
+import ipamLogo from '@/img/logo/logo.png';
 
-import { fetchStatus } from "../../ipam/ipamAPI";
-import { getUpdateNotification } from "../../notifications/notificationsSlice";
+import { fetchStatus } from "@/features/ipam/ipamAPI";
+import { getUpdateNotification } from "@/features/notifications/notificationsSlice";
 
 import {
   buildIssueUrl,

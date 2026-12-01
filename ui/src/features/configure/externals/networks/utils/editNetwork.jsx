@@ -3,7 +3,7 @@ import { useSelector, useDispatch } from "react-redux";
 
 import { useSnackbar } from "notistack";
 
-import DraggablePaper from "../../../../../global/DraggablePaper";
+import DraggablePaper from "@/global/DraggablePaper";
 
 import {
   Box,
@@ -21,18 +21,18 @@ import {
 import {
   selectNetworks,
   updateBlockExternalAsync
-} from "../../../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 import {
   isSubnetOf,
   isSubnetOverlap
-} from "../../../../tools/planner/utils/iputils";
+} from "@/features/tools/planner/utils/iputils";
 
 import {
   EXTERNAL_NAME_REGEX,
   EXTERNAL_DESC_REGEX,
   CIDR_REGEX
-} from "../../../../../global/globals";
+} from "@/global/globals";
 
 export default function EditExtNetwork(props) {
   const { open, handleClose, space, block, externals, selectedExternal } = props;

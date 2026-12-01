@@ -4,7 +4,7 @@ import { useLocation } from "react-router";
 
 import { useSnackbar } from "notistack";
 
-import DraggablePaper from "../../../../global/DraggablePaper";
+import DraggablePaper from "@/global/DraggablePaper";
 
 import {
   Box,
@@ -27,13 +27,13 @@ import {
 
 import {
   createBlockResvAsync
-} from "../../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 import {
   SPACE_DESC_REGEX,
   CIDR_REGEX,
   cidrMasks
-} from "../../../../global/globals";
+} from "@/global/globals";
 
 export default function NewReservation(props) {
   const { open, handleClose, selectedSpace, selectedBlock } = props;

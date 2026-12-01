@@ -10,9 +10,9 @@ import {
   getRefreshInterval,
   refreshAllAsync,
   getMeAsync
-} from '../../ipam/ipamSlice';
-import { fetchNotificationsAsync } from '../../notifications/notificationsSlice';
-import { getRestart } from '../../restart/restartSlice';
+} from '@/features/ipam/ipamSlice';
+import { fetchNotificationsAsync } from '@/features/notifications/notificationsSlice';
+import { getRestart } from '@/features/restart/restartSlice';
 
 function Refresh() {
   const intervalAllRef = useRef(null);

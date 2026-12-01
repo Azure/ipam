@@ -3,7 +3,7 @@ import { useSelector } from "react-redux";
 
 import { cloneDeep } from "lodash-es";
 
-import { DataGrid, countFilterParams } from "../../../../global/grids";
+import { DataGrid, countFilterParams } from "@/global/grids";
 
 import {
   Box,
@@ -19,7 +19,7 @@ import {
 
 import {
   getAdminStatus
-} from "../../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 import AddExtSubnet from "./utils/addSubnet";
 import EditExtSubnet from "./utils/editSubnet";

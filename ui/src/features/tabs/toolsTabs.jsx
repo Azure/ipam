@@ -5,8 +5,8 @@ import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
 
-import Planner from '../tools/planner/planner';
-import Generator from '../tools/generator/generator';
+import Planner from '@/features/tools/planner/planner';
+import Generator from '@/features/tools/generator/generator';
 
 function TabPanel(props) {
   const { children, value, index, ...other } = props;

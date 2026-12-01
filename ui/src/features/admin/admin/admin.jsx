@@ -6,7 +6,7 @@ import { useSnackbar } from 'notistack';
 
 import { isEqual, throttle } from 'lodash-es';
 
-import { DataGrid } from "../../../global/grids";
+import { DataGrid } from "@/global/grids";
 
 import {
   Box,
@@ -29,20 +29,20 @@ import {
   HighlightOff
 } from "@mui/icons-material";
 
-import Shrug from "../../../img/pam/Shrug";
+import Shrug from "@/img/pam/Shrug";
 
 import {
   getAdmins,
   replaceAdmins
-} from "../../ipam/ipamAPI";
+} from "@/features/ipam/ipamAPI";
 
-import { getMeAsync } from "../../ipam/ipamSlice";
-import { fetchNotificationsAsync } from "../../notifications/notificationsSlice";
+import { getMeAsync } from "@/features/ipam/ipamSlice";
+import { fetchNotificationsAsync } from "@/features/notifications/notificationsSlice";
 
 import {
   callMsGraphUsersFilter,
   callMsGraphPrincipalsFilter
-} from "../../../msal/graph";
+} from "@/msal/graph";
 
 const AdminContext = createContext({});
 

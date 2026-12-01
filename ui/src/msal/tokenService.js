@@ -1,6 +1,6 @@
 import { CacheLookupPolicy } from "@azure/msal-browser";
 
-import { msalInstance } from "../index";
+import { msalInstance } from "@/index";
 import { apiRequest } from "./authConfig";
 
 const GRAPH_SCOPES = ["User.Read", "Directory.Read.All"];

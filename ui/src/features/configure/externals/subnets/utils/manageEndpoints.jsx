@@ -10,8 +10,8 @@ import { AgGridReact } from "ag-grid-react";
 import { themeQuartz } from "ag-grid-community";
 import { SpinnerDotted } from 'spinners-react';
 
-import "../../../../../global/grids/agGridSetup";
-import DraggablePaper from "../../../../../global/DraggablePaper";
+import "@/global/grids/agGridSetup";
+import DraggablePaper from "@/global/DraggablePaper";
 
 import { useTheme } from "@mui/material/styles";
 
@@ -56,19 +56,19 @@ import {
 import {
   replaceBlockExtSubnetEndpointsAsync,
   getAdminStatus
-} from "../../../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
-import { useSavedView } from "../../../../../global/grids";
+import { useSavedView } from "@/global/grids";
 
 import {
   expandCIDR,
   getSubnetSize
-} from "../../../../tools/planner/utils/iputils";
+} from "@/features/tools/planner/utils/iputils";
 
 import {
   EXTERNAL_NAME_REGEX,
   EXTERNAL_DESC_REGEX
-} from "../../../../../global/globals";
+} from "@/global/globals";
 
 import { ExternalContext } from "../../externalContext";
 

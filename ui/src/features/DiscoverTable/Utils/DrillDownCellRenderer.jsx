@@ -12,7 +12,7 @@ import {
 
 import { SubdirectoryArrowRight } from "@mui/icons-material";
 
-import { selectDrillIndex, drillKey } from "../../ipam/ipamSlice";
+import { selectDrillIndex, drillKey } from "@/features/ipam/ipamSlice";
 
 /**
  * AG Grid cell renderer that displays the cell value with an optional

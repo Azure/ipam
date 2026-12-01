@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useMsal, useIsAuthenticated } from "@azure/msal-react";
 import { InteractionStatus } from "@azure/msal-browser";
 
-import { loginRequest } from "../../msal/authConfig";
+import { loginRequest } from "@/msal/authConfig";
 
 const Login = () => {
   const { instance, inProgress } = useMsal();

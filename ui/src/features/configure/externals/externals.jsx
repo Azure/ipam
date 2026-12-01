@@ -26,7 +26,7 @@ import {
   selectSpaces,
   selectBlocks,
   fetchSpacesAsync
-} from "../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 import Networks from "./networks/networks";
 import Subnets from "./subnets/subnets";

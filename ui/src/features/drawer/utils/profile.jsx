@@ -8,9 +8,9 @@ import { useSnackbar } from "notistack";
 import { useMsal } from "@azure/msal-react";
 import { InteractionStatus } from "@azure/msal-browser";
 
-import DraggablePaper from '../../../global/DraggablePaper';
-import { getEngineURL } from '../../../global/globals';
-import { isUsableView } from '../../../global/grids';
+import DraggablePaper from '@/global/DraggablePaper';
+import { getEngineURL } from '@/global/globals';
+import { isUsableView } from '@/global/grids';
 
 import {
   Alert,
@@ -50,14 +50,14 @@ import {
   setDarkMode,
   setThemePreview,
   updateMeAsync,
-} from "../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
-import { getSetupModeNotification } from "../../notifications/notificationsSlice";
-import { SEVERITY_COLOR } from "../../notifications/utils/notificationConstants";
+import { getSetupModeNotification } from "@/features/notifications/notificationsSlice";
+import { SEVERITY_COLOR } from "@/features/notifications/utils/notificationConstants";
 
-import { fetchRoles, updateMe } from "../../ipam/ipamAPI";
-import { copyApiToken, getApiTokenDetails } from "../../../msal/tokenService";
-import { getInitials } from "../../../utils/initials";
+import { fetchRoles, updateMe } from "@/features/ipam/ipamAPI";
+import { copyApiToken, getApiTokenDetails } from "@/msal/tokenService";
+import { getInitials } from "@/utils/initials";
 
 const ROLES_DOCS_URL = "https://azure.github.io/ipam/#/roles-permissions/README";
 

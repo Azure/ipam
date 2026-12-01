@@ -15,7 +15,7 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { SpinnerCircular } from 'spinners-react';
 
 import { getRestart, endServiceRestart } from './restartSlice';
-import { fetchStatus } from '../ipam/ipamAPI';
+import { fetchStatus } from '@/features/ipam/ipamAPI';
 
 // --- Recovery detection ---------------------------------------------------
 const POLL_INTERVAL_MS = 5000; // how often to poll /api/status

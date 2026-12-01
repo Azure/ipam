@@ -3,7 +3,7 @@ import { useDispatch } from "react-redux";
 
 import { useSnackbar } from "notistack";
 
-import DraggablePaper from "../../../../../global/DraggablePaper";
+import DraggablePaper from "@/global/DraggablePaper";
 
 import {
   Box,
@@ -16,12 +16,12 @@ import {
   DialogContent,
 } from "@mui/material";
 
-import { createBlockAsync } from "../../../../ipam/ipamSlice";
+import { createBlockAsync } from "@/features/ipam/ipamSlice";
 
 import {
   BLOCK_NAME_REGEX,
   CIDR_REGEX
-} from "../../../../../global/globals";
+} from "@/global/globals";
 
 export default function AddBlock(props) {
   const { open, handleClose, space, blocks } = props;

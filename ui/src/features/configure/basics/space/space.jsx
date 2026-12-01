@@ -2,7 +2,7 @@ import { Fragment, use, useCallback, useEffect, useMemo, useState } from "react"
 import { useSelector } from "react-redux";
 import { styled } from "@mui/material/styles";
 
-import { ConfigureGrid } from "../../../../global/grids";
+import { ConfigureGrid } from "@/global/grids";
 
 import {
   Box,
@@ -22,7 +22,7 @@ import {
   MoreVert as MoreVertIcon
 } from "@mui/icons-material";
 
-import Space from "../../../../img/Space";
+import Space from "@/img/Space";
 
 import AddSpace from "./utils/addSpace";
 import EditSpace from "./utils/editSpace";
@@ -30,7 +30,7 @@ import ConfirmDelete from "./utils/confirmDelete";
 
 import { BasicContext } from "../basicContext";
 
-import { getAdminStatus } from "../../../ipam/ipamSlice";
+import { getAdminStatus } from "@/features/ipam/ipamSlice";
 
 const GridHeader = styled("div")({
   height: "35px",

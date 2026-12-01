@@ -14,12 +14,12 @@ import { plural, singular } from 'pluralize';
 
 import { Routes, Route, Link, Navigate, useNavigate } from "react-router";
 
-import { callMsGraph, callMsGraphPhoto } from "../../msal/graph";
-import { copyApiToken } from "../../msal/tokenService";
-import { getInitials } from "../../utils/initials";
+import { callMsGraph, callMsGraphPhoto } from "@/msal/graph";
+import { copyApiToken } from "@/msal/tokenService";
+import { getInitials } from "@/utils/initials";
 
-import NotificationCenter from "../notifications/NotificationCenter";
-import ServiceRestartGate from "../restart/ServiceRestartGate";
+import NotificationCenter from "@/features/notifications/NotificationCenter";
+import ServiceRestartGate from "@/features/restart/ServiceRestartGate";
 
 import {
   AppBar,
@@ -68,37 +68,37 @@ import {
 
 import { SpinnerCircular } from 'spinners-react';
 
-import Home from "../../img/Home";
-import Discover from "../../img/Discover";
-import Space from "../../img/Space";
-import Block from "../../img/Block";
-import VNet from "../../img/VNet";
-import Subnet from "../../img/Subnet";
-import Endpoint from "../../img/Endpoint";
-import Analysis from "../../img/Analysis";
-import Configure from "../../img/Configure";
-import Basics from "../../img/Basics";
-import Associate from "../../img/Associate";
-import External from "../../img/External";
-import Reservation from "../../img/Reservation";
-import Admin from "../../img/Admin";
-import Visualize from "../../img/Visualize";
-import Peering from "../../img/Peering";
-import Admins from "../../img/Admins";
-import Rule from "../../img/Rule";
-import Tools from "../../img/Tools";
-import Planner from "../../img/Planner";
-import Generator from "../../img/Generator";
+import Home from "@/img/Home";
+import Discover from "@/img/Discover";
+import Space from "@/img/Space";
+import Block from "@/img/Block";
+import VNet from "@/img/VNet";
+import Subnet from "@/img/Subnet";
+import Endpoint from "@/img/Endpoint";
+import Analysis from "@/img/Analysis";
+import Configure from "@/img/Configure";
+import Basics from "@/img/Basics";
+import Associate from "@/img/Associate";
+import External from "@/img/External";
+import Reservation from "@/img/Reservation";
+import Admin from "@/img/Admin";
+import Visualize from "@/img/Visualize";
+import Peering from "@/img/Peering";
+import Admins from "@/img/Admins";
+import Rule from "@/img/Rule";
+import Tools from "@/img/Tools";
+import Planner from "@/img/Planner";
+import Generator from "@/img/Generator";
 // import Settings from "../../img/Settings";
-import Help from "../../img/Help";
-import VWan from "../../img/VWan";
+import Help from "@/img/Help";
+import VWan from "@/img/VWan";
 
-import Welcome from "../welcome/welcome";
-import DiscoverTabs from "../tabs/discoverTabs";
-import AnalyzeTabs from "../tabs/analyzeTabs";
-import ToolsTabs from "../tabs/toolsTabs";
-import AdminTabs from "../tabs/adminTabs";
-import ConfigTabs from "../tabs/configTabs";
+import Welcome from "@/features/welcome/welcome";
+import DiscoverTabs from "@/features/tabs/discoverTabs";
+import AnalyzeTabs from "@/features/tabs/analyzeTabs";
+import ToolsTabs from "@/features/tabs/toolsTabs";
+import AdminTabs from "@/features/tabs/adminTabs";
+import ConfigTabs from "@/features/tabs/configTabs";
 
 import Refresh from "./utils/refresh";
 import Profile from "./utils/profile";
@@ -112,7 +112,7 @@ import {
   selectUpdatedVHubs,
   selectSubnets,
   selectEndpoints
-} from "../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 
 

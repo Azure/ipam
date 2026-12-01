@@ -7,7 +7,7 @@ import { isEmpty, isEqual, sortBy, pick } from "lodash-es";
 
 import { useSnackbar } from "notistack";
 
-import { DataGrid } from "../../../global/grids";
+import { DataGrid } from "@/global/grids";
 
 import {
   Box,
@@ -28,7 +28,7 @@ import {
 
 import {
   fetchBlockAvailable,
-} from "../../ipam/ipamAPI";
+} from "@/features/ipam/ipamAPI";
 
 import {
   selectSpaces,
@@ -36,7 +36,7 @@ import {
   selectSubscriptions,
   replaceBlockNetworksAsync,
   getAdminStatus
-} from "../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 const vNetPattern = "/Microsoft.Network/virtualNetworks/";
 const vHubPattern = "/Microsoft.Network/virtualHubs/";

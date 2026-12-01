@@ -14,7 +14,7 @@ import {
 
 import CloseIcon from '@mui/icons-material/Close';
 
-import { AZURE_PORTAL } from "../../../global/azureClouds";
+import { AZURE_PORTAL } from "@/global/azureClouds";
 
 import { TableContext } from "../TableContext";
 

@@ -28,7 +28,7 @@ import {
 import {
   selectBlocks,
   selectUpdatedVNets
-} from "../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 import { availableSubnets, isSubnetOverlap } from "./utils/iputils";
 

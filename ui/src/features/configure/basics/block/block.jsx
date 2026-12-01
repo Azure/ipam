@@ -6,7 +6,7 @@ import { useNavigate } from "react-router";
 
 import { isEmpty} from "lodash-es";
 
-import { ConfigureGrid } from "../../../../global/grids";
+import { ConfigureGrid } from "@/global/grids";
 
 import {
   Box,
@@ -35,7 +35,7 @@ import ConfirmDelete from "./utils/confirmDelete";
 
 import { BasicContext } from "../basicContext";
 
-import { getAdminStatus } from "../../../ipam/ipamSlice";
+import { getAdminStatus } from "@/features/ipam/ipamSlice";
 
 const GridHeader = styled("div")({
   height: "35px",

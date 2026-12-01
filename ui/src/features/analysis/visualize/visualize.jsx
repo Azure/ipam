@@ -20,7 +20,7 @@ import {
   selectUpdatedVNets,
   selectUpdatedVHubs,
   selectUpdatedEndpoints
-} from "../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 const opt = {
   graphic: {

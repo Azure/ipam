@@ -18,7 +18,7 @@ import { cloneDeep, isEmpty } from "lodash-es";
 import {
   selectSubscriptions,
   selectNetworks
-} from "../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 const opt = {
   graphic: {

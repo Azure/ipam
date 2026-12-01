@@ -16,9 +16,9 @@ import {
   ChevronRight
 } from "@mui/icons-material";
 
-import Shrug from "../../img/pam/Shrug";
+import Shrug from "@/img/pam/Shrug";
 
-import { DataGrid } from "../../global/grids";
+import { DataGrid } from "@/global/grids";
 
 import ItemDetails from "./Utils/Details";
 

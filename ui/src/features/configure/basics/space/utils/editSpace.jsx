@@ -3,7 +3,7 @@ import { useDispatch } from "react-redux";
 
 import { useSnackbar } from "notistack";
 
-import DraggablePaper from '../../../../../global/DraggablePaper';
+import DraggablePaper from '@/global/DraggablePaper';
 
 import {
   Box,
@@ -16,12 +16,12 @@ import {
   DialogContent,
 } from "@mui/material";
 
-import { updateSpaceAsync } from "../../../../ipam/ipamSlice";
+import { updateSpaceAsync } from "@/features/ipam/ipamSlice";
 
 import {
   SPACE_NAME_REGEX,
   SPACE_DESC_REGEX
-} from "../../../../../global/globals";
+} from "@/global/globals";
 
 export default function EditSpace(props) {
   const { open, handleClose, space, spaces } = props;

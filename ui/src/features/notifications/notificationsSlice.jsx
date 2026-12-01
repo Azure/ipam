@@ -1,7 +1,7 @@
 import { createSlice, createSelector, createAsyncThunk } from '@reduxjs/toolkit';
 
-import { getAdminStatus } from '../ipam/ipamSlice';
-import { fetchNotifications, resolveNotification } from '../ipam/ipamAPI';
+import { getAdminStatus } from '@/features/ipam/ipamSlice';
+import { fetchNotifications, resolveNotification } from '@/features/ipam/ipamAPI';
 import { SEVERITY_PRIORITY, NOTIFICATION_AUDIENCE, UPDATE_NOTIFICATION_ID, SETUP_MODE_NOTIFICATION_ID } from './utils/notificationConstants';
 
 const initialState = {

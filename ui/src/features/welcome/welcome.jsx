@@ -5,7 +5,7 @@ import {
   Typography
 } from "@mui/material";
 
-import ipamLogo from '../../img/logo/logo.png';
+import ipamLogo from '@/img/logo/logo.png';
 
 const Welcome = () => {
   return (

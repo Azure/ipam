@@ -5,10 +5,10 @@ import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
 
-import Basics from '../configure/basics/basics';
-import Associations from '../configure/associations/associations';
-import Reservations from '../configure/reservations/reservations';
-import Externals from '../configure/externals/externals';
+import Basics from '@/features/configure/basics/basics';
+import Associations from '@/features/configure/associations/associations';
+import Reservations from '@/features/configure/reservations/reservations';
+import Externals from '@/features/configure/externals/externals';
 
 function TabPanel(props) {
   const { children, value, index, ...other } = props;

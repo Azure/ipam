@@ -13,7 +13,7 @@ import {
   selectSpaces,
   selectBlocks,
   fetchSpacesAsync
-} from "../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 const Wrapper = styled("div")(({ theme }) => ({
   height: "calc(100vh - 110px)",

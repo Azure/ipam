@@ -8,7 +8,7 @@ import { isEqual } from 'lodash-es';
 
 import { useTheme } from '@mui/material/styles';
 
-import { DataGrid } from "../../../global/grids";
+import { DataGrid } from "@/global/grids";
 
 import {
   Box,
@@ -23,17 +23,17 @@ import {
   VisibilityOffOutlined
 } from "@mui/icons-material";
 
-import Shrug from "../../../img/pam/Shrug";
+import Shrug from "@/img/pam/Shrug";
 
 import {
   getExclusions,
   replaceExclusions
-} from "../../ipam/ipamAPI";
+} from "@/features/ipam/ipamAPI";
 
 import {
   selectSubscriptions,
   refreshAllAsync
-} from '../../ipam/ipamSlice';
+} from '@/features/ipam/ipamSlice';
 
 const ExclusionContext = createContext({});
 

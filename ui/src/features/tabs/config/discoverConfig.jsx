@@ -5,13 +5,13 @@ import {
   selectUpdatedVHubs,
   selectUpdatedSubnets,
   selectUpdatedEndpoints
-} from '../../ipam/ipamSlice';
+} from '@/features/ipam/ipamSlice';
 
-import InfoCellRenderer from '../../DiscoverTable/Utils/InfoCellRenderer';
-import ProgressCellRenderer from '../../DiscoverTable/Utils/ProgressCellRenderer';
-import DrillDownCellRenderer from '../../DiscoverTable/Utils/DrillDownCellRenderer';
+import InfoCellRenderer from '@/features/DiscoverTable/Utils/InfoCellRenderer';
+import ProgressCellRenderer from '@/features/DiscoverTable/Utils/ProgressCellRenderer';
+import DrillDownCellRenderer from '@/features/DiscoverTable/Utils/DrillDownCellRenderer';
 
-import { arrayTextMatcher, countFilterParams } from '../../../global/grids';
+import { arrayTextMatcher, countFilterParams } from '@/global/grids';
 
 /**
  * Value formatter for N/A fallback on empty values

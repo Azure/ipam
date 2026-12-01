@@ -39,15 +39,15 @@ import {
   selectSubscriptions,
   selectSpaces,
   selectUpdatedVNets
-} from "../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 import {
   fetchNextAvailableVNet,
   fetchNextAvailableSubnet
-} from "../../ipam/ipamAPI";
+} from "@/features/ipam/ipamAPI";
 
-import VNet from "../../../img/VNet";
-import Subnet from "../../../img/Subnet";
+import VNet from "@/img/VNet";
+import Subnet from "@/img/Subnet";
 
 const cidrMasks = [
   { name: '/8', value: 8},

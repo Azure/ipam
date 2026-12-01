@@ -1,11 +1,15 @@
+import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 export default () => {
   return defineConfig({
-    // resolve: {
-    //   dedupe: ['react', 'react-dom']
-    // },
+    resolve: {
+      // dedupe: ['react', 'react-dom'],
+      alias: {
+        "@": fileURLToPath(new URL("./src", import.meta.url)),
+      },
+    },
     plugins: [
       react(),
       {

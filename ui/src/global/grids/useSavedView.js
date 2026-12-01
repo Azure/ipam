@@ -7,7 +7,7 @@ import { isEqual, pick } from "lodash-es";
 import {
   selectViewSetting,
   updateMeAsync,
-} from "../../features/ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 const RESULT_INDICATOR_TIMEOUT = 3000;
 

@@ -4,7 +4,7 @@ import { styled } from "@mui/material/styles";
 
 import { useSnackbar } from "notistack";
 
-import DraggablePaper from "../../../../../global/DraggablePaper";
+import DraggablePaper from "@/global/DraggablePaper";
 
 import {
   Box,
@@ -21,7 +21,7 @@ import {
 
 
 
-import { deleteBlockExtSubnetAsync } from "../../../../ipam/ipamSlice";
+import { deleteBlockExtSubnetAsync } from "@/features/ipam/ipamSlice";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',

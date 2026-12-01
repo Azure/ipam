@@ -11,7 +11,7 @@ import localizedFormat from "dayjs/plugin/localizedFormat";
 
 dayjs.extend(localizedFormat);
 
-import { DataGrid } from "../../../global/grids/DataGrid";
+import { DataGrid } from "@/global/grids/DataGrid";
 
 import {
   Box,
@@ -44,7 +44,7 @@ import {
   selectBlocks,
   fetchSpacesAsync,
   deleteBlockResvsAsync
-} from "../../ipam/ipamSlice";
+} from "@/features/ipam/ipamSlice";
 
 import NewReservation from "./utils/newReservation";
 
