@@ -429,7 +429,7 @@ class ExtNetReq(BaseModel):
     """Request body for creating an external network, either by explicit CIDR or by size."""
 
     name: str
-    desc: str | None = None
+    desc: str
     cidr: IPv4Network | None = None
     size: int | None = None
 
@@ -449,7 +449,7 @@ class ExtSubnetReq(BaseModel):
     """Request body for creating an external subnet, either by explicit CIDR or by size."""
 
     name: str
-    desc: str | None = None
+    desc: str
     cidr: IPv4Network | None = None
     size: int | None = None
 

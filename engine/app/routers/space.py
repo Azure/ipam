@@ -1971,7 +1971,7 @@ async def create_external_subnet(
     Create a Subnet within the target External Network with the following information:
 
     - **name**: Name of the subnet
-    - **desc**: Description (optional)
+    - **desc**: Description of the subnet
     - **size**: Network mask bits
     - **cidr**: Specific CIDR of the subnet (alternative to size)
     """
