@@ -7,9 +7,9 @@ import {
   selectUpdatedEndpoints
 } from '@/app/slices/ipamSlice';
 
-import InfoCellRenderer from '@/features/DiscoverTable/Utils/InfoCellRenderer';
-import ProgressCellRenderer from '@/features/DiscoverTable/Utils/ProgressCellRenderer';
-import DrillDownCellRenderer from '@/features/DiscoverTable/Utils/DrillDownCellRenderer';
+import InfoCellRenderer from './Utils/InfoCellRenderer';
+import ProgressCellRenderer from './Utils/ProgressCellRenderer';
+import DrillDownCellRenderer from './Utils/DrillDownCellRenderer';
 
 import { arrayTextMatcher, countFilterParams } from '@/global/grids';
 

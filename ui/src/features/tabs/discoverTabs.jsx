@@ -14,7 +14,7 @@ import {
   vhubs,
   subnets,
   endpoints
-} from './config/discoverConfig';
+} from '@/features/DiscoverTable/discoverConfig';
 
 function TabPanel(props) {
   const { children, value, index, ...other } = props;
