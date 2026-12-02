@@ -21,7 +21,7 @@ import { updateSpaceAsync } from "@/app/slices/ipamSlice";
 import {
   SPACE_NAME_REGEX,
   SPACE_DESC_REGEX
-} from "@/global/globals";
+} from "@/utils/validation";
 
 export default function EditSpace(props) {
   const { open, handleClose, space, spaces } = props;

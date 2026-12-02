@@ -39,7 +39,7 @@ import {
 import {
   EXTERNAL_NAME_REGEX,
   EXTERNAL_DESC_REGEX
-} from "@/global/globals";
+} from "@/utils/validation";
 
 export default function AddExtNetwork(props) {
   const { open, handleClose, space, block, externals } = props;

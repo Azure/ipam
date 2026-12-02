@@ -65,9 +65,9 @@ import {
 } from "@/utils/ip";
 
 import {
-  EXTERNAL_NAME_REGEX,
-  EXTERNAL_DESC_REGEX
-} from "@/global/globals";
+  EXTENDPOINT_NAME_REGEX,
+  EXTENDPOINT_DESC_REGEX
+} from "@/utils/validation";
 
 import { ExternalContext } from "../../externalContext";
 
@@ -560,7 +560,7 @@ export default function ManageExtEndpoints(props) {
 
     if(endpoints) {
       const regex = new RegExp(
-        EXTERNAL_NAME_REGEX
+        EXTENDPOINT_NAME_REGEX
       );
 
       const nameError = newName ? !regex.test(newName) : false;
@@ -587,7 +587,7 @@ export default function ManageExtEndpoints(props) {
     const newDesc = event.target.value;
 
     const regex = new RegExp(
-      EXTERNAL_DESC_REGEX
+      EXTENDPOINT_DESC_REGEX
     );
 
     setEndDesc({

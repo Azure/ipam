@@ -4,12 +4,12 @@ import {
   ENGINE_APP_ID,
   UI_APP_ID,
   TENANT_ID
-} from "@/global/globals";
+} from "@/config/env";
 
 import {
   AZURE_AD,
   MS_GRAPH
-} from "@/global/azureClouds";
+} from "@/config/azureClouds";
 
 export const msalConfig = {
   auth: {

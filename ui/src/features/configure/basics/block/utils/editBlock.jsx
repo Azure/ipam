@@ -18,7 +18,7 @@ import {
 
 import { updateBlockAsync } from "@/app/slices/ipamSlice";
 
-import { BLOCK_NAME_REGEX } from "@/global/globals";
+import { BLOCK_NAME_REGEX } from "@/utils/validation";
 
 import { CIDR_REGEX } from "@/utils/ip";
 

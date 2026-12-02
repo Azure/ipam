@@ -9,7 +9,7 @@ import { useMsal } from "@azure/msal-react";
 import { InteractionStatus } from "@azure/msal-browser";
 
 import DraggablePaper from '@/global/DraggablePaper';
-import { getEngineURL } from '@/global/globals';
+import { getEngineURL } from '@/config/env';
 import { isUsableView } from '@/global/grids';
 
 import {

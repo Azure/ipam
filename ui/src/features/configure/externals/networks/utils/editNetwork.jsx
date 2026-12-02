@@ -32,7 +32,7 @@ import {
 import {
   EXTERNAL_NAME_REGEX,
   EXTERNAL_DESC_REGEX
-} from "@/global/globals";
+} from "@/utils/validation";
 
 export default function EditExtNetwork(props) {
   const { open, handleClose, space, block, externals, selectedExternal } = props;

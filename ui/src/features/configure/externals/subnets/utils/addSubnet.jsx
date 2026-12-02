@@ -38,7 +38,7 @@ import {
 import {
   EXTSUBNET_NAME_REGEX,
   EXTSUBNET_DESC_REGEX
-} from "@/global/globals";
+} from "@/utils/validation";
 
 export default function AddExtSubnet(props) {
   const { open, handleClose, space, block, external, subnets } = props;

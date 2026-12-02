@@ -29,7 +29,7 @@ import {
   createBlockResvAsync
 } from "@/app/slices/ipamSlice";
 
-import { SPACE_DESC_REGEX } from "@/global/globals";
+import { SPACE_DESC_REGEX } from "@/utils/validation";
 
 import {
   CIDR_REGEX,

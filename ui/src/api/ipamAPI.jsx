@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 import { getApiToken } from '@/msal/tokenService';
-import { getEngineURL } from '@/global/globals';
+import { getEngineURL } from '@/config/env';
 
 const ENGINE_URL = getEngineURL();
 
