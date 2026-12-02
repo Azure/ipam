@@ -46,10 +46,23 @@ export default [
     },
   },
 
-  // React recommended rules (scoped to JSX files)
+  // React recommended rules, for components in .jsx files and custom hooks in .js files
   {
     ...eslintReact.configs.recommended,
-    files: ["src/**/*.jsx"],
+    files: ["src/**/*.{js,jsx}"],
+  },
+
+  // The React config above turns on JSX parsing. Turn it back off for .js files, so JSX in a .js file
+  // stays a parsing error and components keep to .jsx.
+  {
+    files: ["src/**/*.js"],
+    languageOptions: {
+      parserOptions: {
+        ecmaFeatures: {
+          jsx: false,
+        },
+      },
+    },
   },
 
   // Import React APIs by name, as React's documentation does. Restricting the default export also
@@ -76,7 +89,7 @@ export default [
   // Disable rules-of-hooks and exhaustive-deps (covered by react-hooks)
   // Disable set-state-in-effect (widespread pattern, to be addressed incrementally)
   {
-    files: ["src/**/*.jsx"],
+    files: ["src/**/*.{js,jsx}"],
     rules: {
       "@eslint-react/rsc-function-definition": "off",
       "@eslint-react/no-nested-component-definitions": "warn",
@@ -86,16 +99,17 @@ export default [
     },
   },
 
-  // React Hooks + React Compiler rules (consolidated in eslint-plugin-react-hooks v7)
+  // React Hooks + React Compiler rules (consolidated in eslint-plugin-react-hooks v7). Custom
+  // hooks have no JSX, so they're .js files and need these rules as much as components do.
   {
     ...reactHooks.configs.flat["recommended-latest"],
-    files: ["src/**/*.jsx"],
+    files: ["src/**/*.{js,jsx}"],
   },
 
   // React Compiler rule overrides
   // - set-state-in-effect: widespread pattern, to be addressed incrementally
   {
-    files: ["src/**/*.jsx"],
+    files: ["src/**/*.{js,jsx}"],
     rules: {
       "react-hooks/set-state-in-effect": "off",
     },
