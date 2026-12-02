@@ -16,6 +16,11 @@ from pydantic import (
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, core_schema
 
+POOL_DESCRIPTION = (
+    "Every address in the subnet can be assigned to an endpoint, including the first and last "
+    "(the network and broadcast addresses). When false, only host addresses can be assigned."
+)
+
 #####################
 #   COMMON MODELS   #
 #####################
@@ -142,6 +147,7 @@ class ExtSubnet(BaseModel):
     name: str
     desc: str
     cidr: str
+    pool: bool = Field(default=False, description=POOL_DESCRIPTION)
     endpoints: list[ExtEndpoint]
 
 class ExtSubnetExpand(BaseModel):
@@ -153,6 +159,7 @@ class ExtSubnetExpand(BaseModel):
     block: str
     external: str
     cidr: str
+    pool: bool = Field(default=False, description=POOL_DESCRIPTION)
     endpoints: list[ExtEndpoint]
 
 class ExtSubnetUtil(BaseModel):
@@ -161,6 +168,7 @@ class ExtSubnetUtil(BaseModel):
     name: str
     desc: str
     cidr: str
+    pool: bool = Field(default=False, description=POOL_DESCRIPTION)
     endpoints: list[ExtEndpoint]
     size: int
     used: int
@@ -452,6 +460,7 @@ class ExtSubnetReq(BaseModel):
     desc: str
     cidr: IPv4Network | None = None
     size: int | None = None
+    pool: bool = Field(default=False, description=POOL_DESCRIPTION)
 
     @model_validator(mode='before')
     @classmethod

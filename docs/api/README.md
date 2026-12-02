@@ -878,6 +878,8 @@ $response = Invoke-RestMethod `
 
 Once you have an External Network, you can add subnets to it. A subnet's CIDR range must be within the External Network's range.
 
+Set `pool` to `$true` for a subnet whose every address can be assigned to an endpoint, including its first and last addresses (its network and broadcast addresses), such as a NAT pool or a range that's part of a larger network. It defaults to `$false`, where only host addresses can be assigned. A `/31` or `/32` has no network or broadcast address, so every address can be assigned either way.
+
 ```powershell
 $external = 'OnPrem-DC1'
 
@@ -900,7 +902,7 @@ $response = Invoke-RestMethod `
 
 With a subnet in place, you can add individual endpoints. Give a specific IP address, or pass `$null` to have Azure IPAM assign the next available address in the subnet.
 
-A specific address can be any address in the subnet that no other endpoint uses. Automatic assignment picks the lowest free host address, so it skips the subnet's network and broadcast addresses, except in a `/31` or `/32`, where every address is a host address. If no host address is free, the request returns `400 Bad Request`.
+A specific address can be any address in the subnet that no other endpoint uses, except the network and broadcast addresses, which only a pool can use. Automatic assignment picks the lowest free address that can be assigned, so in a subnet that isn't a pool it skips the network and broadcast addresses. If no address is free, the request returns `400 Bad Request`.
 
 ```powershell
 $subnet = 'ServerSubnet'
@@ -960,11 +962,13 @@ $response = Invoke-RestMethod `
     -Body $body
 ```
 
+An External Subnet's `pool` setting can be changed with a `replace` on `/pool`. It can't be turned off while an endpoint uses the subnet's network or broadcast address, and a subnet that isn't a pool can't be given a new CIDR that would put an endpoint on its network or broadcast address. Either request returns `400 Bad Request`, naming the endpoints to move first.
+
 #### Bulk Replace Endpoints
 
 You can replace the entire endpoint list for a Subnet in a single operation using the `PUT` method. This is particularly useful for automation scenarios where an external system produces a complete inventory.
 
-Endpoints with an `ip` of `$null` get the lowest free host addresses, in the order they appear in the list, after every specific address in the list is taken. If there aren't enough free host addresses for all of them, the request returns `400 Bad Request` and the existing endpoints stay as they are.
+Endpoints with an `ip` of `$null` get the lowest free addresses that can be assigned, in the order they appear in the list, after every specific address in the list is taken. A specific address follows the same rules as when you create an endpoint. If there aren't enough free addresses for all of them, or a specific address can't be used, the request returns `400 Bad Request` and the existing endpoints stay as they are.
 
 ```powershell
 $body = @(

@@ -31,10 +31,12 @@ from dataclasses import dataclass
 
 from azure.cosmos.exceptions import CosmosResourceNotFoundError
 from fastapi.encoders import jsonable_encoder
+from netaddr import IPAddress, IPNetwork
 
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
 from app.models import ViewSettings
+from app.routers.common.addresses import assignable_addresses
 from app.routers.common.cosmos import (
     cosmos_query,
     cosmos_replace,
@@ -323,6 +325,49 @@ async def _baseline_v4():
         logger.warning('Canceled Reservation status rename complete!')
     else:
         logger.info("No canceled Reservation statuses to rename...")
+
+    # Give every External Subnet the "pool" setting. A subnet with an endpoint on its network or
+    # broadcast address becomes a pool, since only a pool can use those addresses, and every other
+    # subnet doesn't, so every endpoint stays valid.
+    pool_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN ext IN block.externals JOIN subnet IN ext.subnets WHERE (c.type = 'space' AND NOT IS_DEFINED(subnet.pool))", tenant_id)
+
+    updated = 0
+    pools = 0
+
+    for space in pool_query:
+        space_data = copy.deepcopy(space)
+
+        for block in space_data['blocks']:
+            for external in block['externals']:
+                for index, subnet in enumerate(external['subnets']):
+                    if 'pool' in subnet:
+                        continue
+
+                    assignable = assignable_addresses(IPNetwork(subnet['cidr']))
+                    pool = any(IPAddress(endpoint['ip']) not in assignable for endpoint in subnet['endpoints'])
+
+                    # Insert the setting before the endpoints, where a newly created subnet has it
+                    ordered = {}
+
+                    for key, value in subnet.items():
+                        if key == 'endpoints':
+                            ordered['pool'] = pool
+
+                        ordered[key] = value
+
+                    external['subnets'][index] = ordered
+
+                    updated += 1
+
+                    if pool:
+                        pools += 1
+
+        await cosmos_replace(space, space_data)
+
+    if updated:
+        logger.warning("Added the pool setting to {} External Subnet(s), making {} of them a pool for an endpoint on its network or broadcast address.", updated, pools)
+    else:
+        logger.info("No External Subnets need the pool setting...")
 
 
 # Ordered list of convergence steps. Append new steps with the next version

@@ -1475,18 +1475,27 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       ($endpoints | Select-Object -ExpandProperty Name) | Should -Contain 'EndpointB'
     }
 
-    # PUT and POST /api/spaces/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints
-    It 'Never Auto-Assign an Address Already Used by an Endpoint on the Network Address' {
-      $endpointsBefore, $endpointsBeforeStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints'
+    # PUT, POST and PATCH /api/spaces/{space}/blocks/{block}/externals/{external}/subnets/{subnet}[/endpoints]
+    It 'Assign the Network Address Only in a Pool Subnet' {
+      $subnetPath = '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA'
+
+      $endpointsBefore, $endpointsBeforeStatus = Get-ApiResource "$subnetPath/endpoints"
 
       $endpointsBeforeStatus | Should -Be 200
 
+      $networkAddress = @{
+        name = 'EndpointNetworkAddress'
+        desc = 'Endpoint on the Network Address'
+        ip = '10.1.1.0'
+      }
+
+      # SubnetA isn't a pool, so its network and broadcast addresses can't be assigned
+      { New-ApiResource "$subnetPath/endpoints" $networkAddress } | Should -Throw -ExpectedMessage '*400*'
+      { New-ApiResource "$subnetPath/endpoints" @{ name = 'EndpointBroadcast'; desc = 'Endpoint on the Broadcast Address'; ip = '10.1.1.63' } } | Should -Throw -ExpectedMessage '*400*'
+      { Update-ApiResource "$subnetPath/endpoints/EndpointA" @(@{ op = 'replace'; path = '/ip'; value = '10.1.1.0' }) } | Should -Throw -ExpectedMessage '*400*'
+
       $body = @(
-        @{
-          name = 'EndpointNetworkAddress'
-          desc = 'Endpoint on the Network Address'
-          ip = '10.1.1.0'
-        }
+        $networkAddress
         @{
           name = 'EndpointAutoReplace'
           desc = 'Endpoint Auto-Assigned on Replace'
@@ -1501,25 +1510,40 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       }
 
       try {
-        Set-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints' $body
-        New-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints' $autoPost
+        $subnet, $subnetStatus = Update-ApiResource $subnetPath @(@{ op = 'replace'; path = '/pool'; value = $true })
 
-        $endpoints, $endpointsStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints'
+        Set-ApiResource "$subnetPath/endpoints" $body
+        New-ApiResource "$subnetPath/endpoints" $autoPost
+
+        $endpoints, $endpointsStatus = Get-ApiResource "$subnetPath/endpoints"
+
+        # The setting can't be turned off while an endpoint uses the network address
+        { Update-ApiResource $subnetPath @(@{ op = 'replace'; path = '/pool'; value = $false }) } | Should -Throw -ExpectedMessage '*400*'
       }
       finally {
-        # Put the endpoints back as they were, so later tests see the same data even if this one fails
+        # Put the endpoints and the setting back as they were, so later tests see the same data even if this one fails
         $restore = @($endpointsBefore | ForEach-Object { @{ name = $_.name; desc = $_.desc; ip = $_.ip } })
-        Set-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints' $restore
+        Set-ApiResource "$subnetPath/endpoints" $restore
+        Update-ApiResource $subnetPath @(@{ op = 'replace'; path = '/pool'; value = $false })
       }
+
+      $subnetStatus | Should -Be 200
+      $subnet.Pool | Should -BeTrue
 
       $endpointsStatus | Should -Be 200
       $endpoints.Count | Should -Be 3
 
+      # An endpoint already on the network address is never given out again
       ($endpoints | Where-Object { $_.Name -eq 'EndpointNetworkAddress' }).IP | Should -Be '10.1.1.0'
       ($endpoints | Where-Object { $_.Name -eq 'EndpointAutoReplace' }).IP | Should -Be '10.1.1.1'
       ($endpoints | Where-Object { $_.Name -eq 'EndpointAutoAdd' }).IP | Should -Be '10.1.1.2'
 
-      $endpointsAfter, $endpointsAfterStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints'
+      $subnetAfter, $subnetAfterStatus = Get-ApiResource $subnetPath
+
+      $subnetAfterStatus | Should -Be 200
+      $subnetAfter.Pool | Should -BeFalse
+
+      $endpointsAfter, $endpointsAfterStatus = Get-ApiResource "$subnetPath/endpoints"
 
       $endpointsAfterStatus | Should -Be 200
       $endpointsAfter.Count | Should -Be 2

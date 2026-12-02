@@ -695,7 +695,7 @@ You can review all staged additions before selecting **Apply** to commit them.
 
 > **TIP:** The **IP Address** list only shows addresses in the subnet that aren't assigned yet, in order, up to 128 at a time. To find a particular address, type the start of it, such as `10.1.4.`, and the list narrows to the free addresses that begin with it.
 
-> **NOTE:** **\<auto\>** and the **IP Address** list skip the subnet's first address (its network address) and last address (its broadcast address), because a host on a network can't use them ([RFC 1122](https://datatracker.ietf.org/doc/html/rfc1122), section 3.2.1.3). The exceptions are a `/31`, where both addresses are usable on a point-to-point link ([RFC 3021](https://datatracker.ietf.org/doc/html/rfc3021)), and a `/32`, which is a single address. The API still accepts either address for an endpoint, for when an External Subnet only records part of a larger network, or a pool such as a NAT pool.
+> **NOTE:** **\<auto\>** and the **IP Address** list skip the subnet's first address (its network address) and last address (its broadcast address), because a host on a network can't use them ([RFC 1122](https://datatracker.ietf.org/doc/html/rfc1122), section 3.2.1.3). The exceptions are a `/31`, where both addresses are usable on a point-to-point link ([RFC 3021](https://datatracker.ietf.org/doc/html/rfc3021)), and a `/32`, which is a single address. Only a subnet set as a pool through the API can use either address, for when it only records part of a larger network, or a pool such as a NAT pool. For details, see the [API](/api/README.md#create-an-external-subnet) documentation.
 
 #### Editing an Endpoint
 

@@ -59,7 +59,11 @@ from app.permissions import (
     requires,
 )
 from app.routers.azure import fetch_network_prefixes, fetch_networks
-from app.routers.common.addresses import iter_free_hosts, sorted_cidrs
+from app.routers.common.addresses import (
+    assignable_addresses,
+    iter_free_addresses,
+    sorted_cidrs,
+)
 from app.routers.common.claims import get_username_from_jwt
 from app.routers.common.cosmos import (
     cosmos_delete,
@@ -110,6 +114,16 @@ def visible_reservations(reservations, grants, user_name):
             visible.append({**resv, 'id': None, 'desc': None})
 
     return visible
+
+def reserved_address_endpoints(endpoints, cidr, *, pool):
+    """Endpoints on an address the subnet can't assign: its network or broadcast address, unless it's a pool."""
+
+    assignable = assignable_addresses(IPNetwork(cidr), pool=pool)
+
+    return [endpoint for endpoint in endpoints if IPAddress(endpoint['ip']) not in assignable]
+
+def quoted_names(names):
+    return ", ".join(f"'{name}'" for name in names)
 
 def add_block_utilization(block, nets, expand):
     """Populate size and used on a Block, its networks and their subnets."""
@@ -397,6 +411,27 @@ async def valid_ext_subnet_cidr_update(cidr, space_name, block_name, external_na
     if not subnet_set.issubset(update_set):
         return False
 
+    if target_subnet:
+        stranded = reserved_address_endpoints(target_subnet['endpoints'], cidr, pool=target_subnet.get('pool', False))
+
+        if stranded:
+            raise HTTPException(status_code=400, detail=f"Updated CIDR would put these Endpoints on the External Subnet's network or broadcast address, which only a pool can use: {quoted_names(endpoint['name'] for endpoint in stranded)}.")
+
+    return True
+
+async def valid_ext_subnet_pool_update(pool, space_name, block_name, external_name, subnet_name, tenant_id):
+    if pool:
+        return True
+
+    subnets = await cosmos_query("SELECT VALUE v FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}])
+    target_subnet = next((x for x in subnets if x['name'].lower() == subnet_name.lower()), None)
+
+    if target_subnet:
+        stranded = reserved_address_endpoints(target_subnet['endpoints'], target_subnet['cidr'], pool=False)
+
+        if stranded:
+            raise HTTPException(status_code=400, detail=f"Pool can't be turned off while these Endpoints use the External Subnet's network or broadcast address: {quoted_names(endpoint['name'] for endpoint in stranded)}.")
+
     return True
 
 EXT_SUBNET_PATCH_RULES = (
@@ -420,6 +455,13 @@ EXT_SUBNET_PATCH_RULES = (
         type=str,
         check=valid_ext_subnet_cidr_update,
         error="External Subnet CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing Endpoints and cannot overlap existing External Subnets within the External Network."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/pool",
+        type=bool,
+        check=valid_ext_subnet_pool_update,
+        error="External Subnet pool must be true or false."
     ),
 )
 
@@ -451,6 +493,9 @@ async def valid_ext_endpoint_ip_update(ip, space_name, block_name, external_name
 
         if endpoint_ip not in IPNetwork(target_subnet['cidr']):
             raise HTTPException(status_code=400, detail="Updated External Endpoint IP must be contained within the External Subnet CIDR.")
+
+        if endpoint_ip not in assignable_addresses(IPNetwork(target_subnet['cidr']), pool=target_subnet.get('pool', False)):
+            raise HTTPException(status_code=400, detail="Updated External Endpoint IP is the External Subnet's network or broadcast address, which only a pool can use.")
 
     for endpoint in endpoints:
         if endpoint['name'] != endpoint_name:
@@ -1957,6 +2002,7 @@ async def create_external_subnet(
     - **desc**: Description of the subnet
     - **size**: Network mask bits
     - **cidr**: Specific CIDR of the subnet (alternative to size)
+    - **pool**: Whether every address can be assigned to an endpoint, including the network and broadcast addresses (default false)
     """
 
     EXTSUBNET_NAME.validate(req.name)
@@ -2015,6 +2061,7 @@ async def create_external_subnet(
         "name": req.name,
         "desc": req.desc,
         "cidr": str(next_cidr),
+        "pool": req.pool,
         "endpoints": []
     }
 
@@ -2311,11 +2358,17 @@ async def create_external_subnet_endpoint(
         if not IPSet([endpoint.ip]).issubset(IPNetwork(target_ext_subnet['cidr'])):
             raise HTTPException(status_code=400, detail="Target endpoint IP address outside the external subnet CIDR.")
 
+    pool = target_ext_subnet.get('pool', False)
+
+    if endpoint.ip is not None:
+        if IPAddress(endpoint.ip) not in assignable_addresses(subnet_network, pool=pool):
+            raise HTTPException(status_code=400, detail="Target endpoint IP address is the External Subnet's network or broadcast address, which only a pool can use.")
+
     if endpoint.ip is None:
-        next_ip = next(iter_free_hosts(subnet_network, endpoint_addr_set), None)
+        next_ip = next(iter_free_addresses(subnet_network, endpoint_addr_set, pool=pool), None)
 
         if next_ip is None:
-            raise HTTPException(status_code=400, detail="External subnet has reached maximum available host addresses.")
+            raise HTTPException(status_code=400, detail="External Subnet has no free addresses left to assign.")
 
         endpoint.ip = str(next_ip)
 
@@ -2412,16 +2465,23 @@ async def update_external_subnet_enpoints(
     if not endpoint_addrs_in_subnet:
         raise HTTPException(status_code=400, detail="List contains endpoint IP addresses outside the subnet CIDR.")
 
-    # Work out the free host addresses once, after every explicit address is known, then hand
-    # them out lowest first
-    available_ips = iter_free_hosts(subnet_network, endpoint_addr_set)
+    pool = target_ext_subnet.get('pool', False)
+    assignable = assignable_addresses(subnet_network, pool=pool)
+    reserved = [endpoint for endpoint in endpoints if endpoint.ip is not None and IPAddress(endpoint.ip) not in assignable]
+
+    if reserved:
+        raise HTTPException(status_code=400, detail=f"List puts these endpoints on the External Subnet's network or broadcast address, which only a pool can use: {quoted_names(endpoint.name for endpoint in reserved)}.")
+
+    # Work out the free addresses once, after every explicit address is known, then hand them
+    # out lowest first
+    available_ips = iter_free_addresses(subnet_network, endpoint_addr_set, pool=pool)
 
     for endpoint in endpoints:
         if endpoint.ip is None:
             next_ip = next(available_ips, None)
 
             if next_ip is None:
-                raise HTTPException(status_code=400, detail="Number of endpoints exceeds available host addresses in subnet.")
+                raise HTTPException(status_code=400, detail="Number of endpoints exceeds the free addresses in the External Subnet.")
 
             endpoint.ip = str(next_ip)
 
