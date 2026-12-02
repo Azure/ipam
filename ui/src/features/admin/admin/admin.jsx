@@ -6,7 +6,7 @@ import { useSnackbar } from 'notistack';
 
 import { isEqual, throttle } from 'lodash-es';
 
-import { DataGrid } from "@/global/grids";
+import { DataGrid } from "@/components/grids";
 
 import {
   Box,

@@ -7,7 +7,7 @@ import { isEmpty, isEqual, sortBy, pick } from "lodash-es";
 
 import { useSnackbar } from "notistack";
 
-import { DataGrid } from "@/global/grids";
+import { DataGrid } from "@/components/grids";
 
 import {
   Box,

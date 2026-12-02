@@ -6,7 +6,7 @@ import { useNavigate } from "react-router";
 
 import { isEmpty} from "lodash-es";
 
-import { ConfigureGrid } from "@/global/grids";
+import { ConfigureGrid } from "@/components/grids";
 
 import {
   Box,

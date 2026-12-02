@@ -18,7 +18,7 @@ import {
 
 import Shrug from "@/img/pam/Shrug";
 
-import { DataGrid } from "@/global/grids";
+import { DataGrid } from "@/components/grids";
 
 import ItemDetails from "./Utils/Details";
 

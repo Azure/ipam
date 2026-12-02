@@ -206,7 +206,7 @@ Before you change a tag, confirm the new one exists for every image, because the
 
 ## AG Grid Tables
 
-Set up every grid through `ui/src/global/grids/agGridSetup.js`, and use only what AG Grid Community provides. Import the module from any component that renders `AgGridReact`, as `DataGrid.jsx`, `ConfigureGrid.jsx` and `manageEndpoints.jsx` do. Never register AG Grid modules anywhere else.
+Set up every grid through `ui/src/components/grids/agGridSetup.js`, and use only what AG Grid Community provides. Import the module from any component that renders `AgGridReact`, as `DataGrid.jsx`, `ConfigureGrid.jsx` and `manageEndpoints.jsx` do. Never register AG Grid modules anywhere else.
 
 `agGridSetup.js` registers `AllCommunityModule` once for every grid, before the first one is created. A grid that renders before any module is registered still shows its rows, but the features that need a module don't work, such as row selection and column filters. The only sign is error #200 in the browser console. Registering in one shared module means no grid depends on another having rendered first.
 
@@ -216,7 +216,7 @@ Style grids with the Theming API, through the `theme` grid option. Never add an 
 
 The attribute only works on `<html>`, `<body>` or an element with the `ag-theme-mode` class. On a grid's container it has no effect, and the grid follows the attribute on `<body>`, or stays in light mode if there isn't one. `App.jsx` sets it on `<body>` from the dark mode setting, which switches every grid between the light and dark modes of its theme, as described in [Theme Modes](https://www.ag-grid.com/react-data-grid/theming-colors/#theme-modes). The row hover rules in `ui/src/index.css` read the same attribute.
 
-Give every grid one of the themes in `ui/src/global/grids/gridTheme.js`: `gridTheme`, or `gridThemeNoBorder` for a grid inside a container that draws its own border. Don't build a theme inside a component. A theme built there is a new object on every render unless it's memoized, and each copy is one more place for the grids to drift apart.
+Give every grid one of the themes in `ui/src/components/grids/gridTheme.js`: `gridTheme`, or `gridThemeNoBorder` for a grid inside a container that draws its own border. Don't build a theme inside a component. A theme built there is a new object on every render unless it's memoized, and each copy is one more place for the grids to drift apart.
 
 Draw any border beside a grid, such as a title bar or a frame around it, in the `border.grid` color from the MUI theme: `borderColor: 'border.grid'` in `sx`, or `theme.palette.border.grid` in `styled()`. `App.jsx` and `gridTheme.js` both take that color from `GRID_BORDER_COLORS`, so these borders always match the grid's own. A hard-coded color only suits one mode. `rgb(224, 224, 224)`, for example, matches the grid in light mode, but in dark mode it's far brighter than the grid's border, so the title bar looks thicker than the grid below it. For borders that aren't next to a grid, use MUI's `divider` color.
 

@@ -3,7 +3,7 @@ import { useDispatch } from "react-redux";
 
 import { useSnackbar } from "notistack";
 
-import DraggablePaper from '@/global/DraggablePaper';
+import DraggablePaper from '@/components/DraggablePaper';
 
 import {
   Box,

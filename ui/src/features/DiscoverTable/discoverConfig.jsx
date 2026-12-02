@@ -11,7 +11,7 @@ import InfoCellRenderer from './Utils/InfoCellRenderer';
 import ProgressCellRenderer from './Utils/ProgressCellRenderer';
 import DrillDownCellRenderer from './Utils/DrillDownCellRenderer';
 
-import { arrayTextMatcher, countFilterParams } from '@/global/grids';
+import { arrayTextMatcher, countFilterParams } from '@/components/grids';
 
 /**
  * Value formatter for N/A fallback on empty values

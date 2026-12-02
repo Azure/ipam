@@ -2,7 +2,7 @@ import { Fragment, use, useCallback, useEffect, useMemo, useState } from "react"
 import { useSelector } from "react-redux";
 import { styled } from "@mui/material/styles";
 
-import { ConfigureGrid } from "@/global/grids";
+import { ConfigureGrid } from "@/components/grids";
 
 import {
   Box,

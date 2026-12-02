@@ -6,13 +6,13 @@
  * Usage:
  *
  * // Full-featured grid with header menu and view persistence
- * import { DataGrid } from '../../global/grids';
+ * import { DataGrid } from '@/components/grids';
  *
  * // Simple grids for configuration panels (no menu, no persistence)
- * import { ConfigureGrid } from '../../global/grids';
+ * import { ConfigureGrid } from '@/components/grids';
  *
  * // Filter utilities
- * import { dateFilterParams, createArrayColumnDef } from '../../global/grids';
+ * import { dateFilterParams, createArrayColumnDef } from '@/components/grids';
  */
 
 // Main components

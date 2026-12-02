@@ -11,7 +11,7 @@ import localizedFormat from "dayjs/plugin/localizedFormat";
 
 dayjs.extend(localizedFormat);
 
-import { DataGrid } from "@/global/grids/DataGrid";
+import { DataGrid } from "@/components/grids/DataGrid";
 
 import {
   Box,

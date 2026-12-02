@@ -25,7 +25,7 @@ import {
   getThemeMode
 } from "./app/slices/ipamSlice";
 
-import { GRID_BORDER_COLORS } from "./global/grids/gridTheme";
+import { GRID_BORDER_COLORS } from "./components/grids/gridTheme";
 
 function App() {
   const themeMode = useSelector(getThemeMode);

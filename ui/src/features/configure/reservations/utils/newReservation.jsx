@@ -4,7 +4,7 @@ import { useLocation } from "react-router";
 
 import { useSnackbar } from "notistack";
 
-import DraggablePaper from "@/global/DraggablePaper";
+import DraggablePaper from "@/components/DraggablePaper";
 
 import {
   Box,

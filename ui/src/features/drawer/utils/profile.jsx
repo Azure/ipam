@@ -8,9 +8,9 @@ import { useSnackbar } from "notistack";
 import { useMsal } from "@azure/msal-react";
 import { InteractionStatus } from "@azure/msal-browser";
 
-import DraggablePaper from '@/global/DraggablePaper';
+import DraggablePaper from '@/components/DraggablePaper';
 import { getEngineURL } from '@/config/env';
-import { isUsableView } from '@/global/grids';
+import { isUsableView } from '@/components/grids';
 
 import {
   Alert,

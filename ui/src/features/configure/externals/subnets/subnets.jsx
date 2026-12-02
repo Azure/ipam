@@ -3,7 +3,7 @@ import { useSelector } from "react-redux";
 
 import { cloneDeep } from "lodash-es";
 
-import { DataGrid, countFilterParams } from "@/global/grids";
+import { DataGrid, countFilterParams } from "@/components/grids";
 
 import {
   Box,

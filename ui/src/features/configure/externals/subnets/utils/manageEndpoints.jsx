@@ -9,8 +9,8 @@ import { useSnackbar } from "notistack";
 import { AgGridReact } from "ag-grid-react";
 import { SpinnerDotted } from 'spinners-react';
 
-import "@/global/grids/agGridSetup";
-import DraggablePaper from "@/global/DraggablePaper";
+import "@/components/grids/agGridSetup";
+import DraggablePaper from "@/components/DraggablePaper";
 
 import { useTheme } from "@mui/material/styles";
 
@@ -57,7 +57,7 @@ import {
   getAdminStatus
 } from "@/app/slices/ipamSlice";
 
-import { gridTheme, useSavedView } from "@/global/grids";
+import { gridTheme, useSavedView } from "@/components/grids";
 
 import {
   findFreeAddresses,

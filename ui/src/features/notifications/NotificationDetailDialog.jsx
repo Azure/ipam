@@ -19,7 +19,7 @@ import Tooltip from '@mui/material/Tooltip';
 import CloseIcon from '@mui/icons-material/Close';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 
-import DraggablePaper from '@/global/DraggablePaper';
+import DraggablePaper from '@/components/DraggablePaper';
 import { getSeverityColor, SeverityIcon } from './utils/severityMeta';
 import { executeNotificationActionAsync, removeNotification } from './notificationsSlice';
 import { RESTART_REASON, DEFAULT_RESTART_REASON } from './utils/notificationConstants';

@@ -8,7 +8,7 @@ import { isEqual } from 'lodash-es';
 
 import { useTheme } from '@mui/material/styles';
 
-import { DataGrid } from "@/global/grids";
+import { DataGrid } from "@/components/grids";
 
 import {
   Box,

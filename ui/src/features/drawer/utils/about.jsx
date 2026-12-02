@@ -4,7 +4,7 @@ import { useSelector } from "react-redux";
 import dayjs from "dayjs";
 import localizedFormat from "dayjs/plugin/localizedFormat";
 
-import DraggablePaper from '@/global/DraggablePaper';
+import DraggablePaper from '@/components/DraggablePaper';
 
 import {
   Box,
