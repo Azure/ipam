@@ -362,7 +362,7 @@ EXT_NETWORK_PATCH_RULES = (
 )
 
 async def valid_ext_subnet_name_update(name, space_name, block_name, external_name, subnet_name, tenant_id):
-    other_subnets = await cosmos_query("SELECT VALUE v FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external) AND LOWER(v.name) != LOWER(@subnet)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}, {"name": "@subnet", "value": subnet_name}])
+    other_subnets = await cosmos_query("SELECT VALUE LOWER(v.name) FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external) AND LOWER(v.name) != LOWER(@subnet)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}, {"name": "@subnet", "value": subnet_name}])
 
     if name.lower() in other_subnets:
         raise HTTPException(status_code=400, detail="Updated External Subnet name cannot match existing External Subnets within the External Network.")
@@ -444,7 +444,7 @@ EXT_SUBNET_PATCH_RULES = (
 )
 
 async def valid_ext_endpoint_name_update(name, space_name, block_name, external_name, subnet_name, endpoint_name, tenant_id):
-    other_endpoints = await cosmos_query("SELECT VALUE x FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets join x in v.endpoints WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external) AND LOWER(v.name) = LOWER(@subnet) AND LOWER(x.name) != LOWER(@endpoint)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}, {"name": "@subnet", "value": subnet_name}, {"name": "@endpoint", "value": endpoint_name}])
+    other_endpoints = await cosmos_query("SELECT VALUE LOWER(x.name) FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets join x in v.endpoints WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external) AND LOWER(v.name) = LOWER(@subnet) AND LOWER(x.name) != LOWER(@endpoint)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}, {"name": "@subnet", "value": subnet_name}, {"name": "@endpoint", "value": endpoint_name}])
 
     if name.lower() in other_endpoints:
         raise HTTPException(status_code=400, detail="Updated External Endpoint name cannot match existing External Endpoints within the External Subnet.")

@@ -591,6 +591,26 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     }
 
     # PATCH /api/spaces/{space}/blocks/{block}
+    It 'Reject Updating Block Name to Duplicate Existing Block Name' {
+      $update = @(
+        @{
+          op = 'replace'
+          path = '/name'
+          value = 'testblocka'
+        }
+      )
+
+      { Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockOverlap' $update } | Should -Throw -ExpectedMessage '*400*'
+
+      $blocks, $blocksStatus = Get-ApiResource '/spaces/TestSpaceA/blocks'
+
+      $blocksStatus | Should -Be 200
+
+      $blocks.Name | Should -Contain 'TestBlockA'
+      $blocks.Name | Should -Contain 'TestBlockOverlap'
+    }
+
+    # PATCH /api/spaces/{space}/blocks/{block}
     It 'Ignore Unsupported Block Patch Path Without Mutation' {
       $update = @(
         @{
@@ -951,6 +971,26 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $currentExternal.Cidr | Should -Be '10.1.3.0/24'
     }
 
+    # PATCH /api/spaces/{space}/blocks/{block}/externals/{external}
+    It 'Reject Updating External Network Name to Duplicate Existing External Network Name' {
+      $update = @(
+        @{
+          op = 'replace'
+          path = '/name'
+          value = 'externalneta'
+        }
+      )
+
+      { Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetC' $update } | Should -Throw -ExpectedMessage '*400*'
+
+      $externals, $externalsStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals'
+
+      $externalsStatus | Should -Be 200
+
+      $externals.Name | Should -Contain 'ExternalNetA'
+      $externals.Name | Should -Contain 'ExternalNetC'
+    }
+
     # DELETE /api/spaces/{space}/blocks/{block}/externals/{external}
     It 'Delete an External Network' {
       Remove-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetC'
@@ -1137,6 +1177,26 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $subnetC.Name | Should -Be "SubnetC"
       $subnetC.Desc | Should -Be "Subnet C"
       $subnetC.Cidr | Should -Be "10.1.1.128/27"
+    }
+
+    # PATCH /api/spaces/{space}/blocks/{block}/externals/{external}/subnets/{subnet}
+    It 'Reject Updating External Subnet Name to Duplicate Existing External Subnet Name' {
+      $update = @(
+        @{
+          op = 'replace'
+          path = '/name'
+          value = 'subneta'
+        }
+      )
+
+      { Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetC' $update } | Should -Throw -ExpectedMessage '*400*'
+
+      $subnets, $subnetsStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets'
+
+      $subnetsStatus | Should -Be 200
+
+      $subnets.Name | Should -Contain 'SubnetA'
+      $subnets.Name | Should -Contain 'SubnetC'
     }
 
     # DELETE /api/spaces/{space}/blocks/{block}/externals/{external}/subnets/{subnet}
@@ -1631,6 +1691,26 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $endpointC.Name | Should -Be "EndpointC"
       $endpointC.Desc | Should -Be "Endpoint C"
       $endpointC.IP | Should -Be "10.1.1.10"
+    }
+
+    # PATCH /api/spaces/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints/{endpoint}
+    It 'Reject Updating External Endpoint Name to Duplicate Existing External Endpoint Name' {
+      $update = @(
+        @{
+          op = 'replace'
+          path = '/name'
+          value = 'endpointa'
+        }
+      )
+
+      { Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints/EndpointC' $update } | Should -Throw -ExpectedMessage '*400*'
+
+      $endpoints, $endpointsStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints'
+
+      $endpointsStatus | Should -Be 200
+
+      $endpoints.Name | Should -Contain 'EndpointA'
+      $endpoints.Name | Should -Contain 'EndpointC'
     }
 
     # DELETE /api/spaces/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints/{endpoint}
