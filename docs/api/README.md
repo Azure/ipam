@@ -962,7 +962,7 @@ $response = Invoke-RestMethod `
     -Body $body
 ```
 
-An External Subnet's `pool` setting can be changed with a `replace` on `/pool`. It can't be turned off while an endpoint uses the subnet's network or broadcast address, and a subnet that isn't a pool can't be given a new CIDR that would put an endpoint on its network or broadcast address. Either request returns `400 Bad Request`, naming the endpoints to move first.
+An External Subnet's `pool` setting can be changed with a `replace` on `/pool`. It can't be turned off while an endpoint uses the subnet's network or broadcast address, and a subnet that isn't a pool can't be given a new CIDR that would put an endpoint on its network or broadcast address. Either request returns `400 Bad Request`, naming the endpoints to move first. A patch that changes both `/cidr` and `/pool` is checked against the subnet as the whole patch leaves it, so you can make a subnet a pool and give it a CIDR that puts an endpoint on its first or last address in the same request.
 
 #### Bulk Replace Endpoints
 

@@ -1519,9 +1519,14 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
 
         # The setting can't be turned off while an endpoint uses the network address
         { Update-ApiResource $subnetPath @(@{ op = 'replace'; path = '/pool'; value = $false }) } | Should -Throw -ExpectedMessage '*400*'
+
+        # Nor in the same patch as a CIDR that puts an endpoint on its broadcast address, as both are checked together
+        Set-ApiResource "$subnetPath/endpoints" @(@{ name = 'EndpointFutureBroadcast'; desc = 'Endpoint on a Future Broadcast Address'; ip = '10.1.1.3' })
+        { Update-ApiResource $subnetPath @(@{ op = 'replace'; path = '/cidr'; value = '10.1.1.0/30' }, @{ op = 'replace'; path = '/pool'; value = $false }) } | Should -Throw -ExpectedMessage '*400*'
       }
       finally {
-        # Put the endpoints and the setting back as they were, so later tests see the same data even if this one fails
+        # Put the CIDR, the endpoints and the setting back as they were, so later tests see the same data even if this one fails
+        Update-ApiResource $subnetPath @(@{ op = 'replace'; path = '/cidr'; value = '10.1.1.0/26' })
         $restore = @($endpointsBefore | ForEach-Object { @{ name = $_.name; desc = $_.desc; ip = $_.ip } })
         Set-ApiResource "$subnetPath/endpoints" $restore
         Update-ApiResource $subnetPath @(@{ op = 'replace'; path = '/pool'; value = $false })

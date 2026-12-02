@@ -411,27 +411,6 @@ async def valid_ext_subnet_cidr_update(cidr, space_name, block_name, external_na
     if not subnet_set.issubset(update_set):
         return False
 
-    if target_subnet:
-        stranded = reserved_address_endpoints(target_subnet['endpoints'], cidr, pool=target_subnet.get('pool', False))
-
-        if stranded:
-            raise HTTPException(status_code=400, detail=f"Updated CIDR would put these Endpoints on the External Subnet's network or broadcast address, which only a pool can use: {quoted_names(endpoint['name'] for endpoint in stranded)}.")
-
-    return True
-
-async def valid_ext_subnet_pool_update(pool, space_name, block_name, external_name, subnet_name, tenant_id):
-    if pool:
-        return True
-
-    subnets = await cosmos_query("SELECT VALUE v FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}])
-    target_subnet = next((x for x in subnets if x['name'].lower() == subnet_name.lower()), None)
-
-    if target_subnet:
-        stranded = reserved_address_endpoints(target_subnet['endpoints'], target_subnet['cidr'], pool=False)
-
-        if stranded:
-            raise HTTPException(status_code=400, detail=f"Pool can't be turned off while these Endpoints use the External Subnet's network or broadcast address: {quoted_names(endpoint['name'] for endpoint in stranded)}.")
-
     return True
 
 EXT_SUBNET_PATCH_RULES = (
@@ -460,7 +439,6 @@ EXT_SUBNET_PATCH_RULES = (
         ops=("replace",),
         path="/pool",
         type=bool,
-        check=valid_ext_subnet_pool_update,
         error="External Subnet pool must be true or false."
     ),
 )
@@ -2150,6 +2128,7 @@ async def update_ext_subnet(
     - **/name**
     - **/desc**
     - **/cidr**
+    - **/pool**
     """
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
@@ -2180,8 +2159,27 @@ async def update_ext_subnet(
     except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
+    current_cidr = update_ext_subnet['cidr']
+    current_pool = update_ext_subnet.get('pool', False)
+
     scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_SUBNET_PATCH_RULES, space, block, external, subnet, tenant_id))
     scrubbed_patch.apply(update_ext_subnet, in_place=True)
+
+    updated_cidr = update_ext_subnet['cidr']
+    updated_pool = update_ext_subnet.get('pool', False)
+
+    # Checked against the patched subnet, as a new CIDR and a new pool setting in the same patch decide together
+    # which addresses its endpoints can use
+    if updated_cidr != current_cidr or updated_pool != current_pool:
+        stranded = reserved_address_endpoints(update_ext_subnet['endpoints'], updated_cidr, pool=updated_pool)
+
+        if stranded:
+            names = quoted_names(endpoint['name'] for endpoint in stranded)
+
+            if current_pool and not updated_pool:
+                raise HTTPException(status_code=400, detail=f"Pool can't be turned off while these Endpoints use the External Subnet's network or broadcast address: {names}.")
+
+            raise HTTPException(status_code=400, detail=f"Updated CIDR would put these Endpoints on the External Subnet's network or broadcast address, which only a pool can use: {names}.")
 
     await cosmos_replace(target_space, update_space)
 
