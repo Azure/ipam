@@ -1,8 +1,8 @@
 /**
  * Patterns for the names and descriptions of Azure IPAM resources, checked as the user types.
  *
- * They mirror the patterns the Engine enforces in engine/app/routers/space.py, so the UI rejects the
- * same values the API does. When you change one, change the other to match.
+ * They mirror the patterns the Engine enforces in engine/app/routers/common/validation.py, so the UI
+ * rejects the same values the API does. When you change one, change the other to match.
  *
  * Every resource type uses the same two rules today. Each type still has its own name, matching the
  * Engine's constants, so one type can change without affecting the others.
@@ -31,3 +31,5 @@ export const EXTSUBNET_DESC_REGEX = DESC_REGEX;
 
 export const EXTENDPOINT_NAME_REGEX = NAME_REGEX;
 export const EXTENDPOINT_DESC_REGEX = DESC_REGEX;
+
+export const RESERVATION_DESC_REGEX = DESC_REGEX;

@@ -29,7 +29,7 @@ import {
   createBlockResvAsync
 } from "@/app/slices/ipamSlice";
 
-import { SPACE_DESC_REGEX } from "@/utils/validation";
+import { RESERVATION_DESC_REGEX } from "@/utils/validation";
 
 import {
   CIDR_REGEX,
@@ -116,7 +116,7 @@ export default function AddReservation(props) {
 
   function validateDescription(description) {
     const regex = new RegExp(
-      SPACE_DESC_REGEX
+      RESERVATION_DESC_REGEX
     );
 
     return description ? !regex.test(description) : false;

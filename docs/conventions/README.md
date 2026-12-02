@@ -150,6 +150,19 @@ A parameter reaches Cosmos DB separately from the query and is only ever compare
 
 Ruff enforces this with `S608` in `engine/pyproject.toml`, which rejects query text built with `.format()`, an f-string or `+`, so you will catch it at lint time.
 
+## Validating Names and Descriptions
+
+Check every name and description the API accepts with a rule from `engine/app/routers/common/validation.py`, such as `SPACE_NAME.validate(space.name)` in a handler, or `check=SPACE_DESC` and `error=SPACE_DESC.error` in a PATCH rule. Never write the pattern, the `re` call or the error message into a route.
+
+Each rule pairs a resource type's pattern with its error message, and `validate` raises `400` with that message. Every type has its own pattern constant, such as `SPACE_DESC_REGEX`, even though they all share the same two rules today, so one type can change without affecting the others. Change its message at the same time. The interface checks the same patterns as the user types, from `ui/src/utils/validation.js`, so a change to one file needs the same change to the other.
+
+Each rule compiles its pattern once and matches the whole value with `re.fullmatch`, without `re.IGNORECASE`, for two reasons:
+
+- **`re.match` accepts a trailing newline.** In Python, `$` also matches just before a newline at the end of the string, so with `re.match` a name such as `Prod` followed by a newline passes and is stored with the newline.
+- **`re.IGNORECASE` widens the pattern.** With it, `[a-zA-Z]` also matches a few non-ASCII letters, such as the Kelvin sign, which the interface rejects. The patterns already list both cases.
+
+Make an optional field optional in both places. If the request model declares `desc: str | None = None`, call `validate(req.desc, required=False)`, so a missing value is allowed and any value that's present is checked. If every value must have one, as for Spaces, External Networks, Subnets and Endpoints, declare the field as `str` so that leaving it out returns `422`. A field the model marks optional but the handler always checks fails with `500` when it's left out, and a field the handler doesn't check stores whatever is sent, of any length, in a document shared by every user of the Space.
+
 ## Notification Detectors
 
 Raise an exception when a notification detector can't complete its check. Never catch the error and return an empty list.

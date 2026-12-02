@@ -16,6 +16,8 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 
+from app.routers.common.validation import TextRule
+
 
 @dataclass(frozen=True)
 class PatchRule:
@@ -28,9 +30,9 @@ class PatchRule:
     error: str
     # The value's type, as the model declares it, or None for an operation that takes no value, such as remove
     type: Any = None
-    # A further check on the validated value: a pattern it must match, or an async function called with the
-    # value followed by the context passed to scrub_patch, returning whether the value is valid
-    check: str | Callable[..., Awaitable[bool]] | None = None
+    # A further check on the validated value: a name or description rule it must match, or an async function
+    # called with the value followed by the context passed to scrub_patch, returning whether the value is valid
+    check: TextRule | Callable[..., Awaitable[bool]] | None = None
     adapter: TypeAdapter | None = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
@@ -42,9 +44,8 @@ async def _passes_check(rule, value, context):
     if rule.check is None:
         return True
 
-    if isinstance(rule.check, str):
-        # fullmatch, as $ in a pattern also matches before a trailing newline
-        return re.fullmatch(rule.check, value, re.IGNORECASE) is not None
+    if isinstance(rule.check, TextRule):
+        return rule.check.is_valid(value)
 
     return await rule.check(value, *context)
 

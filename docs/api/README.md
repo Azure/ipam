@@ -608,6 +608,8 @@ $headers = @{
 
 The simplest way to create a Reservation is to give a mask size. Azure IPAM finds the next available CIDR range of that size in the Block.
 
+A `desc` is optional. If you include one, it must be 1 to 128 characters of letters, numbers, spaces, underscores, hyphens, slashes and periods, and can't start or end with a space, slash, period, underscore or hyphen. Otherwise the request returns `400 Bad Request`. This applies however the Reservation is created.
+
 ```powershell
 $body = @{
     size = 24

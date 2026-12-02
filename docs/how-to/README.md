@@ -443,7 +443,7 @@ Enter a CIDR range in standard notation, using its network address, for example 
 
 ![Create Reservation Manual](./images/resv_create_by_cidr.png)
 
-Optionally, you can add a **Description** to help identify the purpose of the Reservation.
+Optionally, you can add a **Description** to help identify the purpose of the Reservation, up to 128 characters of letters, numbers, spaces, underscores, hyphens, slashes and periods.
 
 Select **Create** to create the Reservation. A confirmation message appears, and the new Reservation is added to the table.
 

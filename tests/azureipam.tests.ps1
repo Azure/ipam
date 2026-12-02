@@ -2237,6 +2237,26 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       { New-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/reservations' $body } | Should -Throw
     }
 
+    # POST /api/spaces/{space}/reservations and POST /api/spaces/{space}/blocks/{block}/reservations
+    It 'Reject Reservations with an Invalid Description' {
+      $reservationsBefore, $reservationsBeforeStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/reservations'
+
+      $reservationsBeforeStatus | Should -Be 200
+
+      $invalidDescs = @('Project: Alpha', "Project Alpha`n", ('x' * 129), '')
+
+      foreach ($invalidDesc in $invalidDescs) {
+        { New-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/reservations' @{ size = 28; desc = $invalidDesc } } | Should -Throw -ExpectedMessage '*400*'
+        { New-ApiResource '/spaces/TestSpaceA/reservations' @{ blocks = @('TestBlockA'); size = 28; desc = $invalidDesc } } | Should -Throw -ExpectedMessage '*400*'
+      }
+
+      $reservationsAfter, $reservationsAfterStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/reservations'
+
+      $reservationsAfterStatus | Should -Be 200
+
+      @($reservationsAfter).Count | Should -Be @($reservationsBefore).Count
+    }
+
     # POST /api/spaces/{space}/blocks/{block}/reservations
     It 'Reject Specific Block Reservation CIDR Overlap' {
       $body = @{
