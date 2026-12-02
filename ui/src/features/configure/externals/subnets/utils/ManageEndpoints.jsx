@@ -339,7 +339,7 @@ function HeaderMenu() {
   );
 }
 
-export default function ManageExtEndpoints(props) {
+export default function ManageEndpoints(props) {
   const {
     open,
     handleClose,

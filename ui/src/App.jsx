@@ -16,10 +16,10 @@ import { SnackbarProvider } from 'notistack';
 
 import Slide from '@mui/material/Slide';
 
-import Login from "./features/login/login";
+import Login from "./features/login/Login";
 
-import NavDrawer from './features/drawer/drawer';
-import AuthHandler from './msal/authHandler';
+import NavDrawer from './features/drawer/NavDrawer';
+import AuthHandler from './msal/AuthHandler';
 
 import {
   getThemeMode

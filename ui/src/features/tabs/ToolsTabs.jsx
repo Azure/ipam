@@ -5,8 +5,8 @@ import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
 
-import Visualize from '@/features/analysis/visualize/visualize';
-import Peering from '@/features/analysis/peering/peering';
+import Planner from '@/features/tools/planner/Planner';
+import Generator from '@/features/tools/generator/Generator';
 
 function TabPanel(props) {
   const { children, value, index, ...other } = props;
@@ -20,7 +20,7 @@ function TabPanel(props) {
       {...other}
     >
       {value === index && (
-        <Box sx={{ p: 3, height: 'calc(100vh - 113px)' }}>
+        <Box sx={{ height: 'calc(100vh - 112px)' }}>
           {children}
         </Box>
       )}
@@ -35,22 +35,22 @@ function a11yProps(index) {
   };
 }
 
-export default function AnalyzeTabs() {
-  const allTabs = ['/analyze/visualize', '/analyze/peering'];
+export default function ToolsTabs() {
+  const allTabs = ['/tools/planner', '/tools/generator', '/tools/vnet'];
 
   let location = useLocation();
 
   return (
-    <Box sx={{ width: '100%', height: 'calc(100vh - 64px)'}}>
+    <Box sx={{ width: '100%', height: 'calc(100vh - 137px)'}}>
       <Fragment>
         <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
           <Tabs value={allTabs.indexOf(location.pathname)}>
-            <Tab label="Visualize" component={Link} to={allTabs[0]} {...a11yProps(0)} />
-            <Tab label="Peering" component={Link} to={allTabs[1]} {...a11yProps(1)} />
+            <Tab label="Planner" component={Link} to={allTabs[0]} {...a11yProps(0)} />
+            <Tab label="Generator" component={Link} to={allTabs[1]} {...a11yProps(1)} />
           </Tabs>
         </Box>
-        <TabPanel value={allTabs.indexOf(location.pathname)} index={0}><Visualize /></TabPanel>
-        <TabPanel value={allTabs.indexOf(location.pathname)} index={1}><Peering /></TabPanel>
+        <TabPanel value={allTabs.indexOf(location.pathname)} index={0}><Planner /></TabPanel>
+        <TabPanel value={allTabs.indexOf(location.pathname)} index={1}><Generator /></TabPanel>
       </Fragment>
     </Box>
   );

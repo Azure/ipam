@@ -4,8 +4,8 @@ import { styled } from "@mui/material/styles";
 
 import { useSnackbar } from "notistack";
 
-import SpaceDataGrid from "./space/space";
-import BlockDataGrid from "./block/block";
+import Spaces from "./space/Spaces";
+import Blocks from "./block/Blocks";
 
 import { BasicContext } from "./basicContext";
 
@@ -107,14 +107,14 @@ export default function Basics() {
       <Wrapper ref={configureRef}>
         <MainBody>
           <TopSection>
-            <SpaceDataGrid
+            <Spaces
               selectedSpace={selectedSpace}
               setSelectedSpace={setSelectedSpace}
               setSelectedBlock={setSelectedBlock}
             />
           </TopSection>
           <BottomSection>
-            <BlockDataGrid
+            <Blocks
               selectedSpace={selectedSpace}
               selectedBlock={selectedBlock}
               setSelectedBlock={setSelectedBlock}

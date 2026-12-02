@@ -100,7 +100,7 @@ CombinedOverlay.displayName = 'CombinedOverlay';
  * - Have external action menus (not in grid header)
  * - Show custom "no rows" messages
  *
- * Used by: block.jsx, space.jsx
+ * Used by: Blocks.jsx, Spaces.jsx
  *
  * For grids that need header menus, view persistence, and filtering,
  * use DataGrid instead.

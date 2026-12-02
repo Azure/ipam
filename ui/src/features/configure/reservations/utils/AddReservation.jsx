@@ -37,7 +37,7 @@ import {
   getCidrMask
 } from "@/utils/ip";
 
-export default function NewReservation(props) {
+export default function AddReservation(props) {
   const { open, handleClose, selectedSpace, selectedBlock } = props;
 
   const { enqueueSnackbar } = useSnackbar();

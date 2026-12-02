@@ -19,15 +19,15 @@ import {
   DialogContentText,
 } from "@mui/material";
 
-import { deleteBlockAsync } from "@/app/slices/ipamSlice";
+import { deleteSpaceAsync } from "@/app/slices/ipamSlice";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',
   color: theme.palette.mode === 'dark' ? 'cornflowerblue' : 'mediumblue'
 }));
 
-export default function ConfirmDelete(props) {
-  const { open, handleClose, space, block } = props;
+export default function DeleteSpace(props) {
+  const { open, handleClose, space } = props;
 
   const { enqueueSnackbar } = useSnackbar();
 
@@ -48,9 +48,10 @@ export default function ConfirmDelete(props) {
       (async () => {
         try {
           setSending(true);
-          await dispatch(deleteBlockAsync({ space: space, block: block, force: force }));
-          enqueueSnackbar("Successfully removed Block", { variant: "success" });
+          await dispatch(deleteSpaceAsync({ space: space, force: force }));
+          enqueueSnackbar("Successfully removed Space", { variant: "success" });
           handleCancel();
+          // refresh();
         } catch (e) {
           console.log("ERROR");
           console.log("------------------");
@@ -80,11 +81,11 @@ export default function ConfirmDelete(props) {
         fullWidth
       >
         <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
-          Delete Block
+          Delete Space
         </DialogTitle>
         <DialogContent>
           <DialogContentText>
-            Please confirm you want to delete Block <Spotlight>{`'${block}'`}</Spotlight>
+            Please confirm you want to delete Space <Spotlight>{`'${space}'`}</Spotlight>
           </DialogContentText>
           <Box sx={{ display: "flex", justifyContent: "center", width: "100%", pt: 3 }}>
             <FormGroup sx={{ pl: 2.5, pr: 1, border: 1, borderColor: "divider", borderRadius: "4px" }}>

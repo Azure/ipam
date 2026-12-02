@@ -87,7 +87,7 @@ const Item = styled(Paper)(({ theme }) => ({
   color: theme.palette.text.secondary,
 }));
 
-export default function AdminSettings() {
+export default function Settings() {
   const { enqueueSnackbar } = useSnackbar();
 
   const [loading, setLoading] = useState(true);

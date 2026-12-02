@@ -173,7 +173,7 @@ function MyPopper(props) {
   return <Popper {...props} style={{ popperStyle }} placement="bottom-start" />;
 }
 
-export default function Administration() {
+export default function Admins() {
   const { enqueueSnackbar } = useSnackbar();
   const dispatch = useDispatch();
 

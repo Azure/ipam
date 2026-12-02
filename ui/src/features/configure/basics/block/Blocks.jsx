@@ -29,9 +29,9 @@ import {
   MapOutlined as MapOutlinedIcon
 } from "@mui/icons-material";
 
-import AddBlock from "./utils/addBlock";
-import EditBlock from "./utils/editBlock";
-import ConfirmDelete from "./utils/confirmDelete";
+import AddBlock from "./utils/AddBlock";
+import EditBlock from "./utils/EditBlock";
+import DeleteBlock from "./utils/DeleteBlock";
 
 import { BasicContext } from "../basicContext";
 
@@ -62,7 +62,7 @@ const columns = [
   { name: "cidr", header: "CIDR", defaultFlex: 0.75 },
 ];
 
-export default function BlockDataGrid(props) {
+export default function Blocks(props) {
   const { selectedSpace, selectedBlock, setSelectedBlock } = props;
   const { blocks, refreshing, refresh } = use(BasicContext);
 
@@ -192,7 +192,7 @@ export default function BlockDataGrid(props) {
             blocks={selectedSpace ? selectedSpace.blocks : null}
             refresh={refresh}
           />
-          <ConfirmDelete
+          <DeleteBlock
             open={deleteBlockOpen}
             handleClose={() => setDeleteBlockOpen(false)}
             space={selectedSpace ? selectedSpace.name : null}

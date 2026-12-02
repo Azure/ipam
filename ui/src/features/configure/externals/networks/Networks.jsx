@@ -20,9 +20,9 @@ import {
   getAdminStatus
 } from "@/app/slices/ipamSlice";
 
-import AddExtNetwork from "./utils/addNetwork";
-import EditExtNetwork from "./utils/editNetwork";
-import DeleteExtNetwork from "./utils/deleteNetwork";
+import AddNetwork from "./utils/AddNetwork";
+import EditNetwork from "./utils/EditNetwork";
+import DeleteNetwork from "./utils/DeleteNetwork";
 
 import { ExternalContext } from "../externalContext";
 
@@ -138,14 +138,14 @@ const Networks = (props) => {
     <Fragment>
       {isAdmin &&
         <Fragment>
-          <AddExtNetwork
+          <AddNetwork
             open={addExtOpen}
             handleClose={() => setAddExtOpen(false)}
             space={selectedSpace ? selectedSpace.name : null}
             block={selectedBlock ? selectedBlock : null}
             externals={externals}
           />
-          <EditExtNetwork
+          <EditNetwork
             open={editExtOpen}
             handleClose={() => setEditExtOpen(false)}
             space={selectedSpace ? selectedSpace.name : null}
@@ -153,7 +153,7 @@ const Networks = (props) => {
             externals={externals}
             selectedExternal={selectedExternal}
           />
-          <DeleteExtNetwork
+          <DeleteNetwork
             open={delExtOpen}
             handleClose={() => setDelExtOpen(false)}
             space={selectedSpace ? selectedSpace.name : null}

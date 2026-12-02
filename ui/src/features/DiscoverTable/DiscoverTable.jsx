@@ -20,7 +20,7 @@ import Shrug from "@/img/pam/Shrug";
 
 import { DataGrid } from "@/components/grids";
 
-import ItemDetails from "./Utils/Details";
+import ItemDetails from "./Utils/ItemDetails";
 
 import { TableContext } from "./tableContext";
 

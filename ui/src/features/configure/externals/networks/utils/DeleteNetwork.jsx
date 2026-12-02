@@ -21,15 +21,15 @@ import {
 
 
 
-import { deleteBlockExtSubnetAsync } from "@/app/slices/ipamSlice";
+import { deleteBlockExternalAsync } from "@/app/slices/ipamSlice";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',
   color: theme.palette.mode === 'dark' ? 'cornflowerblue' : 'mediumblue'
 }));
 
-export default function DeleteExtSubnet(props) {
-  const { open, handleClose, space, block, external, subnet } = props;
+export default function DeleteNetwork(props) {
+  const { open, handleClose, space, block, external } = props;
 
   const { enqueueSnackbar } = useSnackbar();
 
@@ -50,8 +50,8 @@ export default function DeleteExtSubnet(props) {
       (async () => {
         try {
           setSending(true);
-          await dispatch(deleteBlockExtSubnetAsync({ space: space, block: block, external: external, subnet: subnet, force: force }));
-          enqueueSnackbar("Successfully removed External Subnet", { variant: "success" });
+          await dispatch(deleteBlockExternalAsync({ space: space, block: block, external: external, force: force }));
+          enqueueSnackbar("Successfully removed External Network", { variant: "success" });
           handleCancel();
         } catch (e) {
           console.log("ERROR");
@@ -82,11 +82,11 @@ export default function DeleteExtSubnet(props) {
         fullWidth
       >
         <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
-          Delete External Subnet
+          Delete External Network
         </DialogTitle>
         <DialogContent>
           <DialogContentText>
-            Please confirm you want to delete External Subnet <Spotlight>{`'${subnet}'`}</Spotlight>
+            Please confirm you want to delete External Network <Spotlight>{`'${external}'`}</Spotlight>
           </DialogContentText>
           <Box sx={{ display: "flex", justifyContent: "center", width: "100%", pt: 3 }}>
             <FormGroup sx={{ pl: 2.5, pr: 1, border: 1, borderColor: "divider", borderRadius: "4px" }}>

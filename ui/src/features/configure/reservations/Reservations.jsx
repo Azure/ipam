@@ -46,7 +46,7 @@ import {
   deleteBlockResvsAsync
 } from "@/app/slices/ipamSlice";
 
-import NewReservation from "./utils/newReservation";
+import AddReservation from "./utils/AddReservation";
 
 // Python -> Javascript
 // import time
@@ -482,7 +482,7 @@ const Reservations = () => {
 
   return (
     <ReservationContext value={{ copied, setCopied }}>
-      <NewReservation
+      <AddReservation
         open={newResvOpen}
         handleClose={() => setNewResvOpen(false)}
         selectedSpace={selectedSpace}

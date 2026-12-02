@@ -40,7 +40,7 @@ import {
   EXTSUBNET_DESC_REGEX
 } from "@/utils/validation";
 
-export default function AddExtSubnet(props) {
+export default function AddSubnet(props) {
   const { open, handleClose, space, block, external, subnets } = props;
 
   const { enqueueSnackbar } = useSnackbar();

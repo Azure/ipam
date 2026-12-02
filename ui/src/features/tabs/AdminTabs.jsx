@@ -5,9 +5,9 @@ import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
 
-import Administration from '@/features/admin/admin/admin';
-import ManageExclusions from '@/features/admin/exclusions/exclusions';
-// import AdminSettings from '../admin/settings/settings';
+import Admins from '@/features/admin/admin/Admins';
+import Exclusions from '@/features/admin/exclusions/Exclusions';
+// import Settings from '@/features/admin/settings/Settings';
 
 function TabPanel(props) {
   const { children, value, index, ...other } = props;
@@ -52,9 +52,9 @@ export default function AdminTabs() {
             {/* <Tab label="Settings" component={Link} to={allTabs[2]} {...a11yProps(2)} /> */}
           </Tabs>
         </Box>
-        <TabPanel value={allTabs.indexOf(location.pathname)} index={0}><Administration /></TabPanel>
-        <TabPanel value={allTabs.indexOf(location.pathname)} index={1}><ManageExclusions /></TabPanel>
-        {/* <TabPanel value={allTabs.indexOf(location.pathname)} index={2}><AdminSettings /></TabPanel> */}
+        <TabPanel value={allTabs.indexOf(location.pathname)} index={0}><Admins /></TabPanel>
+        <TabPanel value={allTabs.indexOf(location.pathname)} index={1}><Exclusions /></TabPanel>
+        {/* <TabPanel value={allTabs.indexOf(location.pathname)} index={2}><Settings /></TabPanel> */}
       </Fragment>
     </Box>
   );

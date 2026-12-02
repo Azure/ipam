@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSelector, useDispatch } from "react-redux";
+import { useDispatch } from "react-redux";
 
 import { useSnackbar } from "notistack";
 
@@ -19,8 +19,7 @@ import {
 
 
 import {
-  selectNetworks,
-  updateBlockExternalAsync
+  updateBlockExtSubnetAsync
 } from "@/app/slices/ipamSlice";
 
 import {
@@ -30,36 +29,34 @@ import {
 } from "@/utils/ip";
 
 import {
-  EXTERNAL_NAME_REGEX,
-  EXTERNAL_DESC_REGEX
+  EXTSUBNET_NAME_REGEX,
+  EXTSUBNET_DESC_REGEX
 } from "@/utils/validation";
 
-export default function EditExtNetwork(props) {
-  const { open, handleClose, space, block, externals, selectedExternal } = props;
+export default function EditSubnet(props) {
+  const { open, handleClose, space, block, external, subnets, selectedSubnet } = props;
 
   const { enqueueSnackbar } = useSnackbar();
 
-  const [extName, setExtName] = useState({ value: "", error: false });
-  const [extDesc, setExtDesc] = useState({ value: "", error: false });
-  const [extCidr, setExtCidr] = useState({ value: "", error: false });
+  const [subName, setSubName] = useState({ value: "", error: false });
+  const [subDesc, setSubDesc] = useState({ value: "", error: false });
+  const [subCidr, setSubCidr] = useState({ value: "", error: false });
 
   const [sending, setSending] = useState(false);
 
   const dispatch = useDispatch();
 
-  const networks = useSelector(selectNetworks);
-
   function onCancel() {
     handleClose();
 
-    if(selectedExternal) {
-      setExtName({ value: selectedExternal.name, error: false });
-      setExtDesc({ value: selectedExternal.desc, error: false });
-      setExtCidr({ value: selectedExternal.cidr, error: false });
+    if(selectedSubnet) {
+      setSubName({ value: selectedSubnet.name, error: false });
+      setSubDesc({ value: selectedSubnet.desc, error: false });
+      setSubCidr({ value: selectedSubnet.cidr, error: false });
     } else {
-      setExtName({ value: "", error: false });
-      setExtDesc({ value: "", error: false });
-      setExtCidr({ value: "", error: false });
+      setSubName({ value: "", error: false });
+      setSubDesc({ value: "", error: false });
+      setSubCidr({ value: "", error: false });
     }
   }
 
@@ -68,25 +65,25 @@ export default function EditExtNetwork(props) {
       {
         op: "replace",
         path: "/name",
-        value: extName.value
+        value: subName.value
       },
       {
         op: "replace",
         path: "/desc",
-        value: extDesc.value,
+        value: subDesc.value
       },
       {
         op: "replace",
         path: "/cidr",
-        value: extCidr.value
+        value: subCidr.value
       }
     ];
 
     (async () => {
       try {
         setSending(true);
-        await dispatch(updateBlockExternalAsync({ space: space, block: block.name, external: selectedExternal.name, body: body }));
-        enqueueSnackbar("Successfully updated External Network", { variant: "success" });
+        await dispatch(updateBlockExtSubnetAsync({ space: space, block: block, external: external.name, subnet: selectedSubnet.name, body: body }));
+        enqueueSnackbar("Successfully updated External Subnet", { variant: "success" });
         onCancel();
       } catch (e) {
         console.log("ERROR");
@@ -103,19 +100,19 @@ export default function EditExtNetwork(props) {
   function onNameChange(event) {
     const newName = event.target.value;
 
-    if(externals) {
+    if(subnets) {
       const regex = new RegExp(
-        EXTERNAL_NAME_REGEX
+        EXTSUBNET_NAME_REGEX
       );
 
       const nameError = newName ? !regex.test(newName) : false;
-      const nameExists = externals?.reduce((acc, curr) => {
-        curr['name'] !== selectedExternal['name'] && acc.push(curr['name'].toLowerCase());
+      const nameExists = subnets?.reduce((acc, curr) => {
+        curr['name'] !== selectedSubnet['name'] && acc.push(curr['name'].toLowerCase());
 
         return acc;
       }, []).includes(newName.toLowerCase());
 
-      setExtName({
+      setSubName({
           value: newName,
           error: (nameError || nameExists)
       });
@@ -126,10 +123,10 @@ export default function EditExtNetwork(props) {
     const newDesc = event.target.value;
 
     const regex = new RegExp(
-      EXTERNAL_DESC_REGEX
+      EXTSUBNET_DESC_REGEX
     );
 
-    setExtDesc({
+    setSubDesc({
       value: newDesc,
       error: (newDesc ? !regex.test(newDesc) : false)
     });
@@ -144,90 +141,63 @@ export default function EditExtNetwork(props) {
 
     const cidrError = newCidr ? !regex.test(newCidr) : false;
 
-    var blockNetworks= [];
-    var extNetworks = [];
+    var extSubnets = [];
 
     var cidrInBlock = false;
-    var resvOverlap = true;
-    var vnetOverlap = true;
-    var extOverlap = true;
+    var subOverlap = true;
 
     if(!cidrError && newCidr.length > 0) {
-      cidrInBlock = isSubnetOf(newCidr, block.cidr);
+      cidrInBlock = isSubnetOf(newCidr, external.cidr);
 
-      const openResv = block?.resv.reduce((acc, curr) => {
-        if(!curr['settledOn']) {
-          acc.push(curr['cidr']);
-        }
-
-        return acc;
-      }, []);
-
-      if(space && block && networks) {
-        blockNetworks = networks?.reduce((acc, curr) => {
-          const inBlock = curr['parent_containers']?.some((container) => (
-            container.space === space && container.block === block.name
-          ));
-
-          if(inBlock) {
-            acc = acc.concat(curr['prefixes']);
-          }
+      if(subnets) {
+        extSubnets = subnets?.reduce((acc, curr) => {
+          curr['name'] !== selectedSubnet['name'] && acc.push(curr['cidr']);
 
           return acc;
         }, []);
       }
 
-      if(externals) {
-        extNetworks = externals?.reduce((acc, curr) => {
-          curr['name'] !== selectedExternal['name'] && acc.push(curr['cidr']);
-
-          return acc;
-        }, []);
-      }
-
-      resvOverlap = isSubnetOverlap(newCidr, openResv);
-      vnetOverlap = isSubnetOverlap(newCidr, blockNetworks);
-      extOverlap = isSubnetOverlap(newCidr, extNetworks);
+      subOverlap = isSubnetOverlap(newCidr, extSubnets);
     }
 
-    setExtCidr({
+    setSubCidr({
       value: newCidr,
-      error: (cidrError || !cidrInBlock || resvOverlap || vnetOverlap || extOverlap)
+      error: (cidrError || !cidrInBlock || subOverlap)
     });
   }
 
   const unchanged = useMemo(() => {
-    if(selectedExternal) {
+    if(selectedSubnet) {
       return (
-        extName.value === selectedExternal.name &&
-        extDesc.value === selectedExternal.desc &&
-        extCidr.value === selectedExternal.cidr
+        subName.value === selectedSubnet.name &&
+        subDesc.value === selectedSubnet.desc &&
+        subCidr.value === selectedSubnet.cidr
       );
     } else {
       return true;
     }
-  }, [selectedExternal, extName, extDesc, extCidr]);
+  }, [selectedSubnet, subName, subDesc, subCidr]);
 
   const hasError = useMemo(() => {
-    const errorCheck = (extName.error || extDesc.error || extCidr.error);
-    const emptyCheck = (extName.value.length === 0 || extDesc.value.length === 0 || extCidr.value.length === 0);
+    const errorCheck = (subName.error || subDesc.error || subCidr.error);
+    const emptyCheck = (subName.value.length === 0 || subDesc.value.length === 0 || subCidr.value.length === 0);
 
     return (errorCheck || emptyCheck);
-  }, [extName, extDesc, extCidr]);
+  }, [subName, subDesc, subCidr]);
 
   useEffect(() => {
-    if (selectedExternal) {
-      setExtName({ value: selectedExternal.name, error: false });
-      setExtDesc({ value: selectedExternal.desc, error: false });
-      setExtCidr({ value: selectedExternal.cidr, error: false });
+    if (selectedSubnet) {
+      setSubName({ value: selectedSubnet.name, error: false });
+      setSubDesc({ value: selectedSubnet.desc, error: false });
+      setSubCidr({ value: selectedSubnet.cidr, error: false });
     } else {
       handleClose();
 
-      setExtName({ value: "", error: false });
-      setExtDesc({ value: "", error: false });
-      setExtCidr({ value: "", error: false });
+      setSubName({ value: "", error: false });
+      setSubDesc({ value: "", error: false });
+      setSubCidr({ value: "", error: false });
     }
-  }, [selectedExternal, handleClose]);
+  }, [selectedSubnet, handleClose]);
 
   return (
     <div>
@@ -239,7 +209,7 @@ export default function EditExtNetwork(props) {
         fullWidth
       >
         <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
-          Edit External Network
+          Edit External Subnet
         </DialogTitle>
         <DialogContent>
           <Box
@@ -254,7 +224,7 @@ export default function EditExtNetwork(props) {
               placement="right"
               title={
                 <>
-                  - Network name must be unique
+                  - Subnet name must be unique
                   <br />- Max of 64 characters
                   <br />- Can contain alphanumerics
                   <br />- Can contain underscore, hyphen and period
@@ -264,15 +234,15 @@ export default function EditExtNetwork(props) {
             >
               <TextField
                 autoFocus
-                error={extName.error}
+                error={subName.error}
                 margin="dense"
                 id="name"
                 label="Name"
                 type="name"
                 variant="standard"
-                value={extName.value}
+                value={subName.value}
                 onChange={(event) => onNameChange(event)}
-                sx={{ width: "80%" }}
+                sx={{width: "80%" }}
                 slotProps={{
                   htmlInput: { spellCheck: false }
                 }}
@@ -293,13 +263,13 @@ export default function EditExtNetwork(props) {
               }
             >
               <TextField
-                error={extDesc.error}
+                error={subDesc.error}
                 margin="dense"
                 id="name"
                 label="Description"
                 type="description"
                 variant="standard"
-                value={extDesc.value}
+                value={subDesc.value}
                 onChange={(event) => onDescChange(event)}
                 sx={{ width: "80%" }}
                 slotProps={{
@@ -314,19 +284,19 @@ export default function EditExtNetwork(props) {
               title={
                 <>
                   - Must be in valid CIDR notation format
-                  <br />&nbsp;&nbsp;&nbsp;&nbsp;- Example: 10.1.5.0/24
+                  <br />&nbsp;&nbsp;&nbsp;&nbsp;- Example: 10.1.5.0/26
                   <br />- Cannot overlap existing subnets
                 </>
               }
             >
               <TextField
-                error={(extCidr.value.length > 0 && extCidr.error)}
+                error={(subCidr.value.length > 0 && subCidr.error)}
                 margin="dense"
                 id="name"
                 label="CIDR"
                 type="cidr"
                 variant="standard"
-                value={extCidr.value}
+                value={subCidr.value}
                 onChange={(event) => onCidrChange(event)}
                 sx={{ width: "80%" }}
                 slotProps={{

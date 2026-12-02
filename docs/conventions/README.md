@@ -206,7 +206,7 @@ Before you change a tag, confirm the new one exists for every image, because the
 
 ## AG Grid Tables
 
-Set up every grid through `ui/src/components/grids/agGridSetup.js`, and use only what AG Grid Community provides. Import the module from any component that renders `AgGridReact`, as `DataGrid.jsx`, `ConfigureGrid.jsx` and `manageEndpoints.jsx` do. Never register AG Grid modules anywhere else.
+Set up every grid through `ui/src/components/grids/agGridSetup.js`, and use only what AG Grid Community provides. Import the module from any component that renders `AgGridReact`, as `DataGrid.jsx`, `ConfigureGrid.jsx` and `ManageEndpoints.jsx` do. Never register AG Grid modules anywhere else.
 
 `agGridSetup.js` registers `AllCommunityModule` once for every grid, before the first one is created. A grid that renders before any module is registered still shows its rows, but the features that need a module don't work, such as row selection and column filters. The only sign is error #200 in the browser console. Registering in one shared module means no grid depends on another having rendered first.
 

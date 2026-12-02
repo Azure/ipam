@@ -19,15 +19,17 @@ import {
   DialogContentText,
 } from "@mui/material";
 
-import { deleteSpaceAsync } from "@/app/slices/ipamSlice";
+
+
+import { deleteBlockExtSubnetAsync } from "@/app/slices/ipamSlice";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',
   color: theme.palette.mode === 'dark' ? 'cornflowerblue' : 'mediumblue'
 }));
 
-export default function ConfirmDelete(props) {
-  const { open, handleClose, space } = props;
+export default function DeleteSubnet(props) {
+  const { open, handleClose, space, block, external, subnet } = props;
 
   const { enqueueSnackbar } = useSnackbar();
 
@@ -48,10 +50,9 @@ export default function ConfirmDelete(props) {
       (async () => {
         try {
           setSending(true);
-          await dispatch(deleteSpaceAsync({ space: space, force: force }));
-          enqueueSnackbar("Successfully removed Space", { variant: "success" });
+          await dispatch(deleteBlockExtSubnetAsync({ space: space, block: block, external: external, subnet: subnet, force: force }));
+          enqueueSnackbar("Successfully removed External Subnet", { variant: "success" });
           handleCancel();
-          // refresh();
         } catch (e) {
           console.log("ERROR");
           console.log("------------------");
@@ -77,15 +78,15 @@ export default function ConfirmDelete(props) {
         open={open}
         onClose={handleCancel}
         PaperComponent={DraggablePaper}
-        maxWidth="xs"
+        maxWidth="sm"
         fullWidth
       >
         <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
-          Delete Space
+          Delete External Subnet
         </DialogTitle>
         <DialogContent>
           <DialogContentText>
-            Please confirm you want to delete Space <Spotlight>{`'${space}'`}</Spotlight>
+            Please confirm you want to delete External Subnet <Spotlight>{`'${subnet}'`}</Spotlight>
           </DialogContentText>
           <Box sx={{ display: "flex", justifyContent: "center", width: "100%", pt: 3 }}>
             <FormGroup sx={{ pl: 2.5, pr: 1, border: 1, borderColor: "divider", borderRadius: "4px" }}>

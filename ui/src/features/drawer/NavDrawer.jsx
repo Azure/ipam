@@ -93,16 +93,16 @@ import Generator from "@/img/Generator";
 import Help from "@/img/Help";
 import VWan from "@/img/VWan";
 
-import Welcome from "@/features/welcome/welcome";
-import DiscoverTabs from "@/features/tabs/discoverTabs";
-import AnalyzeTabs from "@/features/tabs/analyzeTabs";
-import ToolsTabs from "@/features/tabs/toolsTabs";
-import AdminTabs from "@/features/tabs/adminTabs";
-import ConfigTabs from "@/features/tabs/configTabs";
+import Welcome from "@/features/welcome/Welcome";
+import DiscoverTabs from "@/features/tabs/DiscoverTabs";
+import AnalyzeTabs from "@/features/tabs/AnalyzeTabs";
+import ToolsTabs from "@/features/tabs/ToolsTabs";
+import AdminTabs from "@/features/tabs/AdminTabs";
+import ConfigTabs from "@/features/tabs/ConfigTabs";
 
-import Refresh from "./utils/refresh";
-import Profile from "./utils/profile";
-import About from "./utils/about";
+import Refresh from "./utils/Refresh";
+import Profile from "./utils/Profile";
+import About from "./utils/About";
 
 import {
   setUserId,

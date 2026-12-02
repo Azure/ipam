@@ -41,7 +41,7 @@ import {
   EXTERNAL_DESC_REGEX
 } from "@/utils/validation";
 
-export default function AddExtNetwork(props) {
+export default function AddNetwork(props) {
   const { open, handleClose, space, block, externals } = props;
 
   const { enqueueSnackbar } = useSnackbar();

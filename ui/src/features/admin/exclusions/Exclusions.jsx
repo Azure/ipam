@@ -91,7 +91,7 @@ const GridBody = styled("div")(({ theme }) => ({
   }
 }));
 
-export default function ManageExclusions() {
+export default function Exclusions() {
   const { enqueueSnackbar } = useSnackbar();
 
   const [loading, setLoading] = useState(true);

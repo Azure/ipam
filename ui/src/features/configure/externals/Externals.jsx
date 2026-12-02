@@ -28,8 +28,8 @@ import {
   fetchSpacesAsync
 } from "@/app/slices/ipamSlice";
 
-import Networks from "./networks/networks";
-import Subnets from "./subnets/subnets";
+import Networks from "./networks/Networks";
+import Subnets from "./subnets/Subnets";
 
 const Wrapper = styled("div")(({ theme }) => ({
   height: "100%",

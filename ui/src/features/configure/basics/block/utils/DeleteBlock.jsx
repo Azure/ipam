@@ -19,17 +19,15 @@ import {
   DialogContentText,
 } from "@mui/material";
 
-
-
-import { deleteBlockExternalAsync } from "@/app/slices/ipamSlice";
+import { deleteBlockAsync } from "@/app/slices/ipamSlice";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',
   color: theme.palette.mode === 'dark' ? 'cornflowerblue' : 'mediumblue'
 }));
 
-export default function DeleteExtNetwork(props) {
-  const { open, handleClose, space, block, external } = props;
+export default function DeleteBlock(props) {
+  const { open, handleClose, space, block } = props;
 
   const { enqueueSnackbar } = useSnackbar();
 
@@ -50,8 +48,8 @@ export default function DeleteExtNetwork(props) {
       (async () => {
         try {
           setSending(true);
-          await dispatch(deleteBlockExternalAsync({ space: space, block: block, external: external, force: force }));
-          enqueueSnackbar("Successfully removed External Network", { variant: "success" });
+          await dispatch(deleteBlockAsync({ space: space, block: block, force: force }));
+          enqueueSnackbar("Successfully removed Block", { variant: "success" });
           handleCancel();
         } catch (e) {
           console.log("ERROR");
@@ -78,15 +76,15 @@ export default function DeleteExtNetwork(props) {
         open={open}
         onClose={handleCancel}
         PaperComponent={DraggablePaper}
-        maxWidth="sm"
+        maxWidth="xs"
         fullWidth
       >
         <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
-          Delete External Network
+          Delete Block
         </DialogTitle>
         <DialogContent>
           <DialogContentText>
-            Please confirm you want to delete External Network <Spotlight>{`'${external}'`}</Spotlight>
+            Please confirm you want to delete Block <Spotlight>{`'${block}'`}</Spotlight>
           </DialogContentText>
           <Box sx={{ display: "flex", justifyContent: "center", width: "100%", pt: 3 }}>
             <FormGroup sx={{ pl: 2.5, pr: 1, border: 1, borderColor: "divider", borderRadius: "4px" }}>

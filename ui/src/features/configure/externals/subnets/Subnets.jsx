@@ -21,10 +21,10 @@ import {
   getAdminStatus
 } from "@/app/slices/ipamSlice";
 
-import AddExtSubnet from "./utils/addSubnet";
-import EditExtSubnet from "./utils/editSubnet";
-import DeleteExtSubnet from "./utils/deleteSubnet";
-import ManageExtEndpoints from "./utils/manageEndpoints";
+import AddSubnet from "./utils/AddSubnet";
+import EditSubnet from "./utils/EditSubnet";
+import DeleteSubnet from "./utils/DeleteSubnet";
+import ManageEndpoints from "./utils/ManageEndpoints";
 
 import { ExternalContext } from "../externalContext";
 
@@ -148,7 +148,7 @@ const Subnets = (props) => {
     <Fragment>
       {isAdmin &&
         <Fragment>
-          <AddExtSubnet
+          <AddSubnet
             open={addExtSubOpen}
             handleClose={() => setAddExtSubOpen(false)}
             space={selectedSpace ? selectedSpace.name : null}
@@ -156,7 +156,7 @@ const Subnets = (props) => {
             external={selectedExternal ? selectedExternal : null}
             subnets={subnets}
           />
-          <EditExtSubnet
+          <EditSubnet
             open={editExtSubOpen}
             handleClose={() => setEditExtSubOpen(false)}
             space={selectedSpace ? selectedSpace.name : null}
@@ -165,7 +165,7 @@ const Subnets = (props) => {
             subnets={subnets}
             selectedSubnet={selectedSubnet}
           />
-          <DeleteExtSubnet
+          <DeleteSubnet
             open={delExtSubOpen}
             handleClose={() => setDelExtSubOpen(false)}
             space={selectedSpace ? selectedSpace.name : null}
@@ -175,7 +175,7 @@ const Subnets = (props) => {
           />
         </Fragment>
       }
-      <ManageExtEndpoints
+      <ManageEndpoints
         open={manExtEndOpen}
         handleClose={() => setManExtEndOpen(false)}
         space={selectedSpace ? selectedSpace.name : null}

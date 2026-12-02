@@ -24,9 +24,9 @@ import {
 
 import Space from "@/img/Space";
 
-import AddSpace from "./utils/addSpace";
-import EditSpace from "./utils/editSpace";
-import ConfirmDelete from "./utils/confirmDelete";
+import AddSpace from "./utils/AddSpace";
+import EditSpace from "./utils/EditSpace";
+import DeleteSpace from "./utils/DeleteSpace";
 
 import { BasicContext } from "../basicContext";
 
@@ -56,7 +56,7 @@ const columns = [
   { name: "desc", header: "Description", defaultFlex: 1 },
 ];
 
-export default function SpaceDataGrid(props) {
+export default function Spaces(props) {
   const { selectedSpace, setSelectedSpace, setSelectedBlock } = props;
   const { spaces, refresh } = use(BasicContext);
 
@@ -152,7 +152,7 @@ export default function SpaceDataGrid(props) {
             spaces={spaces}
             refresh={refresh}
           />
-          <ConfirmDelete
+          <DeleteSpace
             open={deleteSpaceOpen}
             handleClose={() => setDeleteSpaceOpen(false)}
             space={selectedSpace ? selectedSpace.name : null}
