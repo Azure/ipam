@@ -22,7 +22,7 @@ import { DataGrid } from "@/components/grids";
 
 import ItemDetails from "./Utils/Details";
 
-import { TableContext } from "./TableContext";
+import { TableContext } from "./tableContext";
 
 // ============================================================================
 // Styles

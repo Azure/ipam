@@ -16,7 +16,7 @@ import CloseIcon from '@mui/icons-material/Close';
 
 import { AZURE_PORTAL } from "@/config/azureClouds";
 
-import { TableContext } from "../TableContext";
+import { TableContext } from "../tableContext";
 
 const detailsTheme = (theme) => createTheme({
   ...theme,

@@ -26,7 +26,7 @@ import { useTheme } from '@mui/material/styles';
 import { useSnackbar } from 'notistack';
 import { SpinnerDotted } from 'spinners-react';
 
-import { DataGridContext } from './DataGridContext';
+import { DataGridContext } from './dataGridContext';
 import { gridTheme as borderedGridTheme, gridThemeNoBorder } from '../gridTheme';
 import '../agGridSetup';
 import { useSavedView } from '../useSavedView';
