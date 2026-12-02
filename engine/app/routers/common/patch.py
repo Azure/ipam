@@ -43,7 +43,8 @@ async def _passes_check(rule, value, context):
         return True
 
     if isinstance(rule.check, str):
-        return re.match(rule.check, value, re.IGNORECASE) is not None
+        # fullmatch, as $ in a pattern also matches before a trailing newline
+        return re.fullmatch(rule.check, value, re.IGNORECASE) is not None
 
     return await rule.check(value, *context)
 

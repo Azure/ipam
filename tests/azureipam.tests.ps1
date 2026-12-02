@@ -436,6 +436,29 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
 
       ($spaces | Where-Object { $_.Name -eq 'TestSpaceA' }).Desc | Should -Be 'Test Space A'
     }
+
+    # POST /api/spaces and PATCH /api/spaces/{space}
+    It 'Reject a Space Name or Description Ending in a Newline' {
+      # $ in a pattern also matches before a trailing newline, so these used to be stored with it
+      { New-ApiResource '/spaces' @{ name = "TestSpaceNewline`n"; desc = 'Test Space Newline' } } | Should -Throw -ExpectedMessage '*400*'
+      { New-ApiResource '/spaces' @{ name = 'TestSpaceNewline'; desc = "Test Space Newline`n" } } | Should -Throw -ExpectedMessage '*400*'
+
+      $updates = @(
+        @{ op = 'replace'; path = '/name'; value = "TestSpaceA`n" },
+        @{ op = 'replace'; path = '/desc'; value = "Test Space A`n" }
+      )
+
+      foreach ($update in $updates) {
+        { Update-ApiResource '/spaces/TestSpaceA' @($update) } | Should -Throw -ExpectedMessage '*400*'
+      }
+
+      $spaces, $spacesStatus = Get-ApiResource '/spaces'
+
+      $spacesStatus | Should -Be 200
+
+      $spaces.Name | Should -Not -Contain 'TestSpaceNewline'
+      ($spaces | Where-Object { $_.Name -eq 'TestSpaceA' }).Desc | Should -Be 'Test Space A'
+    }
   }
 
   Context 'Blocks' {
@@ -1420,6 +1443,28 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       )
 
       { Set-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints' $body } | Should -Throw
+
+      $endpoints, $endpointsStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints'
+
+      $endpointsStatus | Should -Be 200
+      $endpoints.Count | Should -Be 2
+
+      ($endpoints | Select-Object -ExpandProperty Name) | Should -Contain 'EndpointA'
+      ($endpoints | Select-Object -ExpandProperty Name) | Should -Contain 'EndpointB'
+    }
+
+    # PUT /api/spaces/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints
+    It 'Reject Replacing Endpoints with an Invalid Name or Description' {
+      # A trailing newline used to pass validation, as $ in a pattern also matches before one
+      $invalidEndpoints = @(
+        @{ name = 'Endpoint Invalid'; desc = 'Endpoint Invalid'; ip = $null }
+        @{ name = "EndpointNewline`n"; desc = 'Endpoint Newline'; ip = $null }
+        @{ name = 'EndpointNewline'; desc = "Endpoint Newline`n"; ip = $null }
+      )
+
+      foreach ($invalidEndpoint in $invalidEndpoints) {
+        { Set-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints' @($invalidEndpoint) } | Should -Throw -ExpectedMessage '*400*'
+      }
 
       $endpoints, $endpointsStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA/subnets/SubnetA/endpoints'
 

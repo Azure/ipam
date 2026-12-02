@@ -162,7 +162,7 @@ async def valid_space_name_update(name, space_name, tenant_id):
     if name.lower() in space_names:
         raise HTTPException(status_code=400, detail="Updated Space name must be unique.")
 
-    if re.match(SPACE_NAME_REGEX, name):
+    if re.fullmatch(SPACE_NAME_REGEX, name):
         return True
 
     return False
@@ -190,7 +190,7 @@ async def valid_block_name_update(name, space_name, block_name, tenant_id):
     if name.lower() in other_blocks:
         raise HTTPException(status_code=400, detail="Updated Block name cannot match existing Blocks within the Space.")
 
-    if re.match(BLOCK_NAME_REGEX, name):
+    if re.fullmatch(BLOCK_NAME_REGEX, name):
         return True
 
     return False
@@ -270,7 +270,7 @@ async def valid_ext_network_name_update(name, space_name, block_name, external_n
     if name.lower() in other_networks:
         raise HTTPException(status_code=400, detail="Updated External Network name cannot match existing External Networks within the Block.")
 
-    if re.match(EXTERNAL_NAME_REGEX, name):
+    if re.fullmatch(EXTERNAL_NAME_REGEX, name):
         return True
 
     return False
@@ -361,7 +361,7 @@ async def valid_ext_subnet_name_update(name, space_name, block_name, external_na
     if name.lower() in other_subnets:
         raise HTTPException(status_code=400, detail="Updated External Subnet name cannot match existing External Subnets within the External Network.")
 
-    if re.match(EXTSUBNET_NAME_REGEX, name):
+    if re.fullmatch(EXTSUBNET_NAME_REGEX, name):
         return True
 
     return False
@@ -440,7 +440,7 @@ async def valid_ext_endpoint_name_update(name, space_name, block_name, external_
     if name.lower() in other_endpoints:
         raise HTTPException(status_code=400, detail="Updated External Endpoint name cannot match existing External Endpoints within the External Subnet.")
 
-    if re.match(EXTENDPOINT_NAME_REGEX, name):
+    if re.fullmatch(EXTENDPOINT_NAME_REGEX, name):
         return True
 
     return False
@@ -585,10 +585,10 @@ async def create_space(
     - **desc**: A description for the Space
     """
 
-    if not re.match(SPACE_NAME_REGEX, space.name, re.IGNORECASE):
+    if not re.fullmatch(SPACE_NAME_REGEX, space.name, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="Space name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods.")
 
-    if not re.match(SPACE_DESC_REGEX, space.desc, re.IGNORECASE):
+    if not re.fullmatch(SPACE_DESC_REGEX, space.desc, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="Space description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods.")
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space'", tenant_id)
@@ -1004,7 +1004,7 @@ async def create_block(
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid space name.")
 
-    if not re.match(BLOCK_NAME_REGEX, block.name, re.IGNORECASE):
+    if not re.fullmatch(BLOCK_NAME_REGEX, block.name, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="Block name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods.")
 
     try:
@@ -1680,10 +1680,10 @@ async def create_external_network(
     - **cidr**: CIDR of the external network
     """
 
-    if not re.match(EXTERNAL_NAME_REGEX, req.name, re.IGNORECASE):
+    if not re.fullmatch(EXTERNAL_NAME_REGEX, req.name, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="External network name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods.")
 
-    if not re.match(EXTERNAL_DESC_REGEX, req.desc, re.IGNORECASE):
+    if not re.fullmatch(EXTERNAL_DESC_REGEX, req.desc, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="External network description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods.")
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
@@ -1976,10 +1976,10 @@ async def create_external_subnet(
     - **cidr**: Specific CIDR of the subnet (alternative to size)
     """
 
-    if not re.match(EXTSUBNET_NAME_REGEX, req.name, re.IGNORECASE):
+    if not re.fullmatch(EXTSUBNET_NAME_REGEX, req.name, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="External subnet name can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods.")
 
-    if not re.match(EXTSUBNET_DESC_REGEX, req.desc, re.IGNORECASE):
+    if not re.fullmatch(EXTSUBNET_DESC_REGEX, req.desc, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="External subnet description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods.")
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
@@ -2313,10 +2313,10 @@ async def create_external_subnet_endpoint(
     if endpoint_name_overlap:
         raise HTTPException(status_code=400, detail="Target endpoint name overlaps existing endpoint name.")
 
-    if not re.match(EXTENDPOINT_NAME_REGEX, endpoint.name, re.IGNORECASE):
+    if not re.fullmatch(EXTENDPOINT_NAME_REGEX, endpoint.name, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="Endpoint names can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods.")
 
-    if not re.match(EXTENDPOINT_DESC_REGEX, endpoint.desc, re.IGNORECASE):
+    if not re.fullmatch(EXTENDPOINT_DESC_REGEX, endpoint.desc, re.IGNORECASE):
         raise HTTPException(status_code=400, detail="Endpoint descriptions can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hyphens, slashes and periods.")
 
     subnet_network = IPNetwork(target_ext_subnet['cidr'])
@@ -2388,11 +2388,11 @@ async def update_external_subnet_enpoints(
     invalid_descs = []
 
     for endpoint in endpoints:
-        if not re.match(EXTENDPOINT_NAME_REGEX, endpoint.name, re.IGNORECASE):
-            invalid_names.append(endpoint['name'])
+        if not re.fullmatch(EXTENDPOINT_NAME_REGEX, endpoint.name, re.IGNORECASE):
+            invalid_names.append(endpoint.name)
 
-        if not re.match(EXTENDPOINT_DESC_REGEX, endpoint.desc, re.IGNORECASE):
-            invalid_descs.append(endpoint['desc'])
+        if not re.fullmatch(EXTENDPOINT_DESC_REGEX, endpoint.desc, re.IGNORECASE):
+            invalid_descs.append(endpoint.desc)
 
     if invalid_names:
         raise HTTPException(status_code=400, detail="Endpoint names can be a maximum of 64 characters and may contain alphanumerics, underscores, hyphens and periods.")
