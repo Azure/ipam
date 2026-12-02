@@ -100,9 +100,9 @@ import ToolsTabs from "@/features/tabs/ToolsTabs";
 import AdminTabs from "@/features/tabs/AdminTabs";
 import ConfigTabs from "@/features/tabs/ConfigTabs";
 
-import Refresh from "./utils/Refresh";
-import Profile from "./utils/Profile";
-import About from "./utils/About";
+import Refresh from "./Refresh";
+import Profile from "./dialogs/Profile";
+import About from "./dialogs/About";
 
 import {
   setUserId,

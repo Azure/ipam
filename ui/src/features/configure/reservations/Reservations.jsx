@@ -46,7 +46,7 @@ import {
   deleteBlockResvsAsync
 } from "@/app/slices/ipamSlice";
 
-import AddReservation from "./utils/AddReservation";
+import AddReservation from "./dialogs/AddReservation";
 
 // Python -> Javascript
 // import time

@@ -20,9 +20,9 @@ import {
   getAdminStatus
 } from "@/app/slices/ipamSlice";
 
-import AddNetwork from "./utils/AddNetwork";
-import EditNetwork from "./utils/EditNetwork";
-import DeleteNetwork from "./utils/DeleteNetwork";
+import AddNetwork from "./dialogs/AddNetwork";
+import EditNetwork from "./dialogs/EditNetwork";
+import DeleteNetwork from "./dialogs/DeleteNetwork";
 
 import { ExternalContext } from "../externalContext";
 

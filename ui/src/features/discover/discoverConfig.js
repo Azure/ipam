@@ -7,9 +7,9 @@ import {
   selectUpdatedEndpoints
 } from '@/app/slices/ipamSlice';
 
-import InfoCellRenderer from './Utils/InfoCellRenderer';
-import ProgressCellRenderer from './Utils/ProgressCellRenderer';
-import DrillDownCellRenderer from './Utils/DrillDownCellRenderer';
+import InfoCellRenderer from './renderers/InfoCellRenderer';
+import ProgressCellRenderer from './renderers/ProgressCellRenderer';
+import DrillDownCellRenderer from './renderers/DrillDownCellRenderer';
 
 import { arrayTextMatcher, countFilterParams } from '@/components/grids';
 

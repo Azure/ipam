@@ -24,9 +24,9 @@ import {
 
 import Space from "@/img/Space";
 
-import AddSpace from "./utils/AddSpace";
-import EditSpace from "./utils/EditSpace";
-import DeleteSpace from "./utils/DeleteSpace";
+import AddSpace from "./dialogs/AddSpace";
+import EditSpace from "./dialogs/EditSpace";
+import DeleteSpace from "./dialogs/DeleteSpace";
 
 import { BasicContext } from "../basicContext";
 

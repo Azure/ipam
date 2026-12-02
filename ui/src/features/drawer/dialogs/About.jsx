@@ -38,7 +38,7 @@ import {
   getCloudLabel,
   getDiagnostics,
   getStackLabel,
-} from "./diagnostics";
+} from "../utils/diagnostics";
 
 dayjs.extend(localizedFormat);
 

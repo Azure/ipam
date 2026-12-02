@@ -5,7 +5,7 @@ import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
 
-import Admins from '@/features/admin/admin/Admins';
+import Admins from '@/features/admin/admins/Admins';
 import Exclusions from '@/features/admin/exclusions/Exclusions';
 // import Settings from '@/features/admin/settings/Settings';
 

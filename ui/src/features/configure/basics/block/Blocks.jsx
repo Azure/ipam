@@ -29,9 +29,9 @@ import {
   MapOutlined as MapOutlinedIcon
 } from "@mui/icons-material";
 
-import AddBlock from "./utils/AddBlock";
-import EditBlock from "./utils/EditBlock";
-import DeleteBlock from "./utils/DeleteBlock";
+import AddBlock from "./dialogs/AddBlock";
+import EditBlock from "./dialogs/EditBlock";
+import DeleteBlock from "./dialogs/DeleteBlock";
 
 import { BasicContext } from "../basicContext";
 

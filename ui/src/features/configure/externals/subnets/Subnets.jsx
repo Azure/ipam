@@ -21,10 +21,10 @@ import {
   getAdminStatus
 } from "@/app/slices/ipamSlice";
 
-import AddSubnet from "./utils/AddSubnet";
-import EditSubnet from "./utils/EditSubnet";
-import DeleteSubnet from "./utils/DeleteSubnet";
-import ManageEndpoints from "./utils/ManageEndpoints";
+import AddSubnet from "./dialogs/AddSubnet";
+import EditSubnet from "./dialogs/EditSubnet";
+import DeleteSubnet from "./dialogs/DeleteSubnet";
+import ManageEndpoints from "./dialogs/ManageEndpoints";
 
 import { ExternalContext } from "../externalContext";
 

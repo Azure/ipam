@@ -5,7 +5,7 @@ import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
 import Box from '@mui/material/Box';
 
-import DiscoverTable from '@/features/DiscoverTable/DiscoverTable';
+import DiscoverTable from '@/features/discover/DiscoverTable';
 
 import {
   spaces,
@@ -14,7 +14,7 @@ import {
   vhubs,
   subnets,
   endpoints
-} from '@/features/DiscoverTable/discoverConfig';
+} from '@/features/discover/discoverConfig';
 
 function TabPanel(props) {
   const { children, value, index, ...other } = props;
