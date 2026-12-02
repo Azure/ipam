@@ -204,6 +204,47 @@ There's no need to check the images on a schedule. Revisit them when the Python 
 
 Before you change a tag, confirm the new one exists for every image, because they don't all follow the same naming. Microsoft publishes the Python 3.11 Function App image with a `-bookworm` suffix, for example, but there's no such tag for 3.12. `docker buildx imagetools inspect <image>` checks a tag without pulling it.
 
+## UI Folders, Imports and Naming
+
+Put code that only one feature uses in that feature's folder, and code that more than one feature uses in a top-level folder under `ui/src`. Import across folders with `@/`, and name files after what they contain.
+
+Each top-level folder holds one kind of code:
+
+- **`api/`:** The client for the Engine API
+- **`app/`:** The Redux store, with the shared state in `app/slices`
+- **`components/`:** UI shared by more than one feature, such as `DraggablePaper` and the AG Grid components in `components/grids`
+- **`config/`:** The settings the interface reads when it starts, and the endpoints for each Azure cloud
+- **`features/`:** One folder for each area of the interface, such as `features/discover` or `features/configure/basics`
+- **`img/`:** The logo, and the icons, each a component
+- **`msal/`:** Sign-in and access tokens
+- **`utils/`:** Helpers shared by more than one feature, such as the CIDR helpers in `ip.js` and the name and description patterns in `validation.js`
+
+Inside a feature, put its dialogs in `dialogs` and its helpers in `utils`, and give any other group of files a folder named for what it holds, such as `features/discover/renderers` for the Discover grids' cell renderers. When a second feature needs something from inside a feature, move it to a top-level folder rather than importing it from the first feature. Code that every feature imports from inside one of them looks as if it belongs to that feature, so it's the first thing broken when that feature is reorganized.
+
+### Imports
+
+Use `@/` for an import that leaves its own feature or top-level folder, such as `import { DataGrid } from "@/components/grids"`, and a relative path for one that stays inside it. `App.jsx` and `index.jsx`, which sit at the root of `ui/src`, use relative paths. Leave the file extension off.
+
+`@/` is `ui/src`, set in `vite.config.js` and in `jsconfig.json`, which lets VS Code follow it. A relative path that climbs out of its folder, such as `../../../../../components/DraggablePaper`, breaks whenever either file moves, and it's hard to tell where it leads. A relative path inside a feature keeps working when the whole feature moves.
+
+Never import from `index.jsx`. It's the entry point, so it imports `App` and through it almost every module, and any module that imports it joins an import cycle with most of the interface. Code that two modules both need, such as the MSAL instance in `msal/msalInstance.js`, belongs in a module of its own.
+
+### Naming
+
+- **Components:** A PascalCase `.jsx` file named after the component it exports, such as `AddBlock.jsx` for `AddBlock`. This includes components that render nothing, such as `Refresh` and `AuthHandler`.
+- **Everything else:** A camelCase `.js` file, including hooks, slices, contexts, constants and helpers, such as `useSavedView.js`, `ipamSlice.js` and `tableContext.js`. ESLint doesn't parse JSX in a `.js` file, so JSX there fails lint. It does apply the React and Rules of Hooks checks to `.js` files, so custom hooks are checked like components.
+- **Folders:** camelCase, such as `dialogs` or `externals`. A folder holding a single component and its `index.js` can share the component's PascalCase name, as `components/grids/DataGrid` does.
+
+Give every component a name that's unique across the interface and says what it is. A grid or page listing things is the plural noun, such as `Spaces` or `Exclusions`. A dialog is a verb and a noun, such as `AddSpace`, `DeleteBlock` or `ManageEndpoints`, with *Add*, *Edit* and *Delete* for a single item and *Manage* for several. Leave out context the folder already gives, so the dialogs in `features/configure/externals` are `AddNetwork` and `AddSubnet`, not `AddExtNetwork`. Don't reuse the name of a library component the file imports, which is why the drawer is `NavDrawer` alongside MUI's `Drawer`. Two components with the same name can't be told apart in React DevTools or in a search.
+
+Match the case of a file exactly in every import. Windows and macOS ignore case in file names and Linux doesn't, so an import of `./dialogs/addBlock` for `AddBlock.jsx` works under `npm start` on Windows and then fails the build in the Linux containers and in the **Lint & Build Checks** CI job.
+
+Rename a file with `git mv` when only the case changes, rather than in File Explorer or your editor. Git on Windows ignores case by default, so it doesn't notice a rename made outside it. `git status` shows no change, and Git keeps the old name, which is the name a Linux checkout gets:
+
+```powershell
+git mv ./dialogs/addBlock.jsx ./dialogs/AddBlock.jsx
+```
+
 ## AG Grid Tables
 
 Set up every grid through `ui/src/components/grids/agGridSetup.js`, and use only what AG Grid Community provides. Import the module from any component that renders `AgGridReact`, as `DataGrid.jsx`, `ConfigureGrid.jsx` and `ManageEndpoints.jsx` do. Never register AG Grid modules anywhere else.
