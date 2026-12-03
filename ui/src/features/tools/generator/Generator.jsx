@@ -389,12 +389,8 @@ const Generator = () => {
                 </li>
               );
             }}
-            slotProps={{
-              paper: {
-                sx: {
-                  width: 'fit-content'
-                }
-              }
+            slots={{
+              popper: AutocompleteWidePopper
             }}
           />
           <Tooltip

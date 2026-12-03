@@ -8,6 +8,7 @@ import { isEmpty, isEqual, sortBy, pick } from "lodash-es";
 import { useSnackbar } from "notistack";
 
 import { DataGrid } from "@/components/grids";
+import AutocompleteWidePopper from "@/components/AutocompleteWidePopper";
 
 import {
   Box,
@@ -484,12 +485,8 @@ const Associations = () => {
                 </li>
               );
             }}
-            slotProps={{
-              paper: {
-                sx: {
-                  width: 'fit-content'
-                }
-              }
+            slots={{
+              popper: AutocompleteWidePopper
             }}
           />
           <Autocomplete
@@ -535,12 +532,8 @@ const Associations = () => {
                 </li>
               );
             }}
-            slotProps={{
-              paper: {
-                sx: {
-                  width: 'fit-content'
-                }
-              }
+            slots={{
+              popper: AutocompleteWidePopper
             }}
           />
           <TextField

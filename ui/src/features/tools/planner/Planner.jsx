@@ -25,6 +25,8 @@ import {
   FilterListOff as FilterListOffIcon
 } from "@mui/icons-material";
 
+import AutocompleteWidePopper from "@/components/AutocompleteWidePopper";
+
 import {
   selectBlocks,
   selectUpdatedVNets
@@ -282,12 +284,8 @@ const Planner = () => {
                 </li>
               );
             }}
-            slotProps={{
-              paper: {
-                sx: {
-                  width: 'fit-content'
-                }
-              }
+            slots={{
+              popper: AutocompleteWidePopper
             }}
           />
           <FormControl size="small">

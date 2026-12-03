@@ -20,6 +20,8 @@ import {
   Refresh
 } from "@mui/icons-material";
 
+import AutocompleteWidePopper from "@/components/AutocompleteWidePopper";
+
 import { ExternalContext } from "./externalContext";
 
 import {
@@ -250,12 +252,8 @@ export default function Externals() {
                     </li>
                   );
                 }}
-                slotProps={{
-                  paper: {
-                    sx: {
-                      width: 'fit-content'
-                    }
-                  }
+                slots={{
+                  popper: AutocompleteWidePopper
                 }}
               />
               <Autocomplete
@@ -301,12 +299,8 @@ export default function Externals() {
                     </li>
                   );
                 }}
-                slotProps={{
-                  paper: {
-                    sx: {
-                      width: 'fit-content'
-                    }
-                  }
+                slots={{
+                  popper: AutocompleteWidePopper
                 }}
               />
               <TextField

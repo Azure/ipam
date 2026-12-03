@@ -12,6 +12,7 @@ import localizedFormat from "dayjs/plugin/localizedFormat";
 dayjs.extend(localizedFormat);
 
 import { DataGrid } from "@/components/grids/DataGrid";
+import AutocompleteWidePopper from "@/components/AutocompleteWidePopper";
 
 import {
   Box,
@@ -540,12 +541,8 @@ const Reservations = () => {
                   </li>
                 );
               }}
-              slotProps={{
-                paper: {
-                  sx: {
-                    width: 'fit-content'
-                  }
-                }
+              slots={{
+                popper: AutocompleteWidePopper
               }}
             />
             <Autocomplete
@@ -591,12 +588,8 @@ const Reservations = () => {
                   </li>
                 );
               }}
-              slotProps={{
-                paper: {
-                  sx: {
-                    width: 'fit-content'
-                  }
-                }
+              slots={{
+                popper: AutocompleteWidePopper
               }}
             />
             <TextField
