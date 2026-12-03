@@ -7,6 +7,7 @@ import { useSnackbar } from 'notistack';
 import { isEqual, throttle } from 'lodash-es';
 
 import { DataGrid } from "@/components/grids";
+import AutocompleteWidePopper from "@/components/AutocompleteWidePopper";
 
 import {
   Box,
@@ -15,7 +16,6 @@ import {
   Autocomplete,
   TextField,
   CircularProgress,
-  Popper,
   Typography,
   Button
 }  from "@mui/material";
@@ -161,16 +161,6 @@ function TypeHeaderComponent() {
       <PersonSearch />
     </span>
   );
-}
-
-const popperStyle = {
-  popper: {
-    width: "fit-content"
-  }
-};
-
-function MyPopper(props) {
-  return <Popper {...props} style={{ popperStyle }} placement="bottom-start" />;
 }
 
 export default function Admins() {
@@ -400,8 +390,6 @@ export default function Admins() {
                 />
               </Tooltip>
               <Autocomplete
-                key="12345"
-                id="asynchronous-demo"
                 size="small"
                 autoHighlight
                 blurOnSelect={true}
@@ -451,7 +439,7 @@ export default function Admins() {
                   />
                 )}
                 slots={{
-                  popper: MyPopper
+                  popper: AutocompleteWidePopper
                 }}
               />
             </Box>

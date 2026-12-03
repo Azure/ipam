@@ -25,7 +25,6 @@ import {
   ToggleButton,
   ToggleButtonGroup,
   Typography,
-  Popper,
   CircularProgress
 } from "@mui/material";
 
@@ -34,6 +33,8 @@ import {
   ContentCopyOutlined,
   PieChartOutlined
 } from "@mui/icons-material";
+
+import AutocompleteWidePopper from "@/components/AutocompleteWidePopper";
 
 import {
   selectSubscriptions,
@@ -53,16 +54,6 @@ import {
   cidrMasks,
   getCidrMask
 } from "@/utils/ip";
-
-const popperStyle = {
-  popper: {
-    width: "fit-content"
-  }
-};
-
-const MyPopper = function (props) {
-  return <Popper {...props} style={{ popperStyle }} placement="bottom-start" />;
-};
 
 const Generator = () => {
   const { enqueueSnackbar } = useSnackbar();
@@ -352,7 +343,7 @@ const Generator = () => {
               );
             }}
             slots={{
-              popper: MyPopper
+              popper: AutocompleteWidePopper
             }}
           />
           <Autocomplete
