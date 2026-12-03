@@ -1,0 +1,120 @@
+import { useState } from "react";
+import { useDispatch } from "react-redux";
+import { styled } from "@mui/material/styles";
+
+import { useSnackbar } from "notistack";
+
+import DraggablePaper from "@/components/DraggablePaper";
+
+import {
+  Box,
+  Button,
+  Checkbox,
+  FormGroup,
+  FormControlLabel,
+  Dialog,
+  DialogTitle,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+} from "@mui/material";
+
+
+
+import { deleteBlockExternalAsync } from "@/app/slices/ipamSlice";
+
+const Spotlight = styled("span")(({ theme }) => ({
+  fontWeight: 'bold',
+  color: theme.palette.mode === 'dark' ? 'cornflowerblue' : 'mediumblue'
+}));
+
+export default function DeleteNetwork(props) {
+  const { open, handleClose, space, block, external } = props;
+
+  const { enqueueSnackbar } = useSnackbar();
+
+  const [force, setForce] = useState(false);
+  const [verify, setVerify] = useState(false);
+  const [sending, setSending] = useState(false);
+
+  const dispatch = useDispatch();
+
+  const handleForce = (event) => {
+    setForce(event.target.checked);
+  };
+
+  const checkForce = () => {
+    if(force & !verify) {
+      setVerify(true);
+    } else {
+      (async () => {
+        try {
+          setSending(true);
+          await dispatch(deleteBlockExternalAsync({ space: space, block: block, external: external, force: force }));
+          enqueueSnackbar("Successfully removed External Network", { variant: "success" });
+          handleCancel();
+        } catch (e) {
+          console.log("ERROR");
+          console.log("------------------");
+          console.log(e);
+          console.log("------------------");
+          enqueueSnackbar(e.message, { variant: "error" });
+        } finally {
+          setSending(false);
+        }
+      })();
+    }
+  };
+
+  const handleCancel = () => {
+    setForce(false);
+    setVerify(false);
+    handleClose();
+  };
+
+  return (
+    <div>
+      <Dialog
+        open={open}
+        onClose={handleCancel}
+        PaperComponent={DraggablePaper}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle style={{ cursor: 'move' }}>
+          Delete External Network
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            Please confirm you want to delete External Network <Spotlight>{`'${external}'`}</Spotlight>
+          </DialogContentText>
+          <Box sx={{ display: "flex", justifyContent: "center", width: "100%", pt: 3 }}>
+            <FormGroup sx={{ pl: 2.5, pr: 1, border: 1, borderColor: "divider", borderRadius: "4px" }}>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={force}
+                    disabled={verify || sending}
+                    onChange={handleForce}
+                  />
+                }
+                label="Force Delete"
+                sx={{ color: "red" }}
+              />
+            </FormGroup>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleCancel}>Cancel</Button>
+          <Button
+            onClick={checkForce}
+            color={verify ? "error" : "primary" }
+            loading={sending}
+          >
+            Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </div>
+  );
+}

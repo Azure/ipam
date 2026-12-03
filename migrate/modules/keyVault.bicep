@@ -20,10 +20,11 @@ var keyVaultUser = '4633458b-17de-408a-b874-0445c86b69e6'
 var keyVaultUserId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultUser)
 var keyVaultUserRoleAssignmentId = guid(keyVaultUser, identityPrincipalId, keyVault.id)
 
-resource keyVault 'Microsoft.KeyVault/vaults@2021-11-01-preview' = {
+resource keyVault 'Microsoft.KeyVault/vaults@2025-05-01' = {
   name: keyVaultName
   location: location
   properties: {
+    enableSoftDelete: true
     enablePurgeProtection: true
     enableRbacAuthorization: true
     tenantId: tenantId
@@ -38,7 +39,7 @@ resource keyVault 'Microsoft.KeyVault/vaults@2021-11-01-preview' = {
   }
 }
 
-resource identityId 'Microsoft.KeyVault/vaults/secrets@2021-11-01-preview' = {
+resource identityId 'Microsoft.KeyVault/vaults/secrets@2025-05-01' = {
   parent: keyVault
   name: 'IDENTITY-ID'
   properties: {
@@ -74,7 +75,7 @@ resource diagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-pr
   }
 }
 
-resource keyVaultUserAssignment 'Microsoft.Authorization/roleAssignments@2020-04-01-preview' = {
+resource keyVaultUserAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: keyVaultUserRoleAssignmentId
   scope: keyVault
   properties: {

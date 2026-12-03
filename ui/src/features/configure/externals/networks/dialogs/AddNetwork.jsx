@@ -1,0 +1,393 @@
+import { useEffect, useMemo, useState } from "react";
+import { useSelector, useDispatch } from "react-redux";
+
+import { useSnackbar } from "notistack";
+
+import DraggablePaper from "@/components/DraggablePaper";
+import MaskPicker from "@/components/MaskPicker";
+
+import {
+  Box,
+  Button,
+  Divider,
+  Tooltip,
+  TextField,
+  Dialog,
+  DialogTitle,
+  DialogActions,
+  DialogContent,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from "@mui/material";
+
+
+
+import {
+  selectNetworks,
+  createBlockExternalAsync
+} from "@/app/slices/ipamSlice";
+
+import {
+  isSubnetOf,
+  isSubnetOverlap,
+  CIDR_REGEX,
+  cidrMasks,
+  getCidrMask
+} from "@/utils/ip";
+
+import {
+  EXTERNAL_NAME_REGEX,
+  EXTERNAL_DESC_REGEX
+} from "@/utils/validation";
+
+// The second-largest size, so a new External Network doesn't take the whole Block by default, or the only one
+const defaultMask = (masks) => masks[1] ?? masks[0] ?? null;
+
+export default function AddNetwork(props) {
+  const { open, handleClose, space, block, externals } = props;
+
+  const { enqueueSnackbar } = useSnackbar();
+
+  const [mode, setMode] = useState("auto");
+  const addBySize = mode === "auto";
+
+  const [maskOptions, setMaskOptions] = useState(null);
+  const [maskInput, setMaskInput] = useState('');
+  const [selectedMask, setSelectedMask] = useState(null);
+
+  const [extName, setExtName] = useState({ value: "", error: false });
+  const [extDesc, setExtDesc] = useState({ value: "", error: false });
+  const [extCidr, setExtCidr] = useState({ value: "", error: false });
+
+  const [sending, setSending] = useState(false);
+
+  const dispatch = useDispatch();
+
+  const networks = useSelector(selectNetworks);
+
+  function onModeChange(_, newMode) {
+    if (newMode !== null) setMode(newMode);
+  }
+
+  function onCancel() {
+    handleClose();
+
+    setExtName({ value: "", error: false });
+    setExtDesc({ value: "", error: false });
+    setExtCidr({ value: "", error: false });
+
+    setSelectedMask(defaultMask(maskOptions));
+
+    setMode("auto");
+  }
+
+  function onSubmit() {
+    var body = {
+      name: extName.value,
+      desc: extDesc.value,
+      ...(!addBySize && {cidr : extCidr.value}),
+      ...(addBySize && {size : selectedMask.value})
+    };
+
+    (async () => {
+      try {
+        setSending(true);
+        await dispatch(createBlockExternalAsync({ space: space, block: block.name, body: body }));
+        enqueueSnackbar("Successfully created new External Network", { variant: "success" });
+        onCancel();
+      } catch (e) {
+        console.log("ERROR");
+        console.log("------------------");
+        console.log(e);
+        console.log("------------------");
+        enqueueSnackbar(e.message, { variant: "error" });
+      } finally {
+        setSending(false);
+      }
+    })();
+  }
+
+  function onNameChange(event) {
+    const newName = event.target.value;
+
+    if(externals) {
+      const regex = new RegExp(
+        EXTERNAL_NAME_REGEX
+      );
+
+      const nameError = newName ? !regex.test(newName) : false;
+      const nameExists = externals.map(e => e.name.toLowerCase()).includes(newName.toLowerCase());
+
+      setExtName({
+          value: newName,
+          error: (nameError || nameExists)
+      });
+    }
+  }
+
+  function onDescChange(event) {
+    const newDesc = event.target.value;
+
+    const regex = new RegExp(
+      EXTERNAL_DESC_REGEX
+    );
+
+    setExtDesc({
+      value: newDesc,
+      error: (newDesc ? !regex.test(newDesc) : false)
+    });
+  }
+
+  function onCidrChange(event) {
+    const newCidr = event.target.value;
+
+    const regex = new RegExp(
+      CIDR_REGEX
+    );
+
+    const cidrError = newCidr ? !regex.test(newCidr) : false;
+
+    var blockNetworks= [];
+    var extNetworks = [];
+
+    var cidrInBlock = false;
+    var resvOverlap = true;
+    var vnetOverlap = true;
+    var extOverlap = true;
+
+    if(!cidrError && newCidr.length > 0) {
+      cidrInBlock = isSubnetOf(newCidr, block.cidr);
+
+      const openResv = block?.resv.reduce((acc, curr) => {
+        if(!curr['settledOn']) {
+          acc.push(curr['cidr']);
+        }
+
+        return acc;
+      }, []);
+
+      if(space && block && networks) {
+        blockNetworks = networks?.reduce((acc, curr) => {
+          const inBlock = curr['parent_containers']?.some((container) => (
+            container.space === space && container.block === block.name
+          ));
+
+          if(inBlock) {
+            acc = acc.concat(curr['prefixes']);
+          }
+
+          return acc;
+        }, []);
+      }
+
+      if(externals) {
+        extNetworks = externals?.reduce((acc, curr) => {
+          acc.push(curr['cidr']);
+
+          return acc;
+        }, []);
+      }
+
+      resvOverlap = isSubnetOverlap(newCidr, openResv);
+      vnetOverlap = isSubnetOverlap(newCidr, blockNetworks);
+      extOverlap = isSubnetOverlap(newCidr, extNetworks);
+    }
+
+    setExtCidr({
+      value: newCidr,
+      error: (cidrError || !cidrInBlock || resvOverlap || vnetOverlap || extOverlap)
+    });
+  }
+
+  const hasError = useMemo(() => {
+    let emptyCheck, errorCheck;
+
+    if (addBySize) {
+      errorCheck = (extName.error || extDesc.error);
+      emptyCheck = (extName.value.length === 0 || extDesc.value.length === 0 || selectedMask === null || maskInput !== selectedMask.name);
+    } else {
+      errorCheck = (extName.error || extDesc.error || extCidr.error);
+      emptyCheck = (extName.value.length === 0 || extDesc.value.length === 0 || extCidr.value.length === 0);
+    }
+
+    return (errorCheck || emptyCheck);
+  }, [addBySize, selectedMask, maskInput, extName, extDesc, extCidr]);
+
+  useEffect(() => {
+    if (block) {
+      let currentMask = getCidrMask(block.cidr);
+      let availableMasks = cidrMasks.filter((opt) => opt.value >= currentMask && opt.value <= 29);
+
+      setMaskOptions(availableMasks);
+      setSelectedMask(defaultMask(availableMasks));
+    } else {
+      setSelectedMask(null);
+      setMaskInput("");
+      setMaskOptions(null);
+    }
+  }, [block]);
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onCancel}
+      PaperComponent={DraggablePaper}
+      maxWidth="xs"
+      fullWidth
+    >
+      <DialogTitle style={{ cursor: 'move' }}>
+        Add External Network
+      </DialogTitle>
+      <DialogContent>
+        <Box
+          sx={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center"
+          }}>
+          <Tooltip
+            arrow
+            disableFocusListener
+            placement="right"
+            title={
+              <>
+                - Network name must be unique
+                <br />- Max of 64 characters
+                <br />- Can contain alphanumerics
+                <br />- Can contain underscore, hyphen and period
+                <br />- Cannot start/end with underscore, hyphen or period
+              </>
+            }
+          >
+            <TextField
+              autoFocus
+              error={extName.error}
+              margin="dense"
+              label="Name"
+              variant="standard"
+              value={extName.value}
+              onChange={(event) => onNameChange(event)}
+              sx={{ width: "80%" }}
+              slotProps={{
+                htmlInput: { spellCheck: false }
+              }}
+            />
+          </Tooltip>
+          <Tooltip
+            arrow
+            disableFocusListener
+            placement="right"
+            title={
+              <>
+                - Max of 128 characters
+                <br />- Can contain alphanumerics
+                <br />- Can contain spaces
+                <br />- Can contain underscore, hyphen, slash and period
+                <br />- Cannot start/end with underscore, hyphen, slash or period
+              </>
+            }
+          >
+            <TextField
+              error={extDesc.error}
+              margin="dense"
+              label="Description"
+              variant="standard"
+              value={extDesc.value}
+              onChange={(event) => onDescChange(event)}
+              sx={{ width: "80%" }}
+              slotProps={{
+                htmlInput: { spellCheck: false }
+              }}
+            />
+          </Tooltip>
+          <Box sx={{ width: "80%", mt: 2, mb: 0.5, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+            <Typography
+              variant="caption"
+              sx={{
+                color: "text.secondary",
+                display: 'block',
+                mb: 0.75,
+                width: '100%',
+                textAlign: 'center'
+              }}>
+              Allocation Mode
+            </Typography>
+            <ToggleButtonGroup
+              color="primary"
+              value={mode}
+              exclusive
+              onChange={onModeChange}
+              size="small"
+            >
+              <ToggleButton value="auto" sx={{ px: 4 }}>Auto</ToggleButton>
+              <ToggleButton value="manual" sx={{ px: 4 }}>Manual</ToggleButton>
+            </ToggleButtonGroup>
+          </Box>
+          <Divider sx={{ width: "80%", my: 1.5 }} />
+          <Box sx={{ width: "80%", minHeight: 64 }}>
+            {mode === "auto" ? (
+              <Box sx={{ display: "flex", justifyContent: "center" }}>
+                <MaskPicker
+                  id="cidr-mask-max"
+                  label="Size"
+                  options={maskOptions || []}
+                  value={selectedMask}
+                  onChange={setSelectedMask}
+                  inputValue={maskInput}
+                  onInputChange={setMaskInput}
+                  sx={{ width: '7ch' }}
+                />
+              </Box>
+            ) : (
+              <Box sx={{ display: "flex", justifyContent: "center" }}>
+                <Tooltip
+                  arrow
+                  disableFocusListener
+                  placement="right"
+                  title={
+                    <>
+                      - Must be in valid CIDR notation format
+                      <br />- Example: 10.1.5.0/24
+                      <br />- Cannot overlap existing subnets
+                    </>
+                  }
+                >
+                  <TextField
+                    autoFocus
+                    error={extCidr.value.length > 0 && extCidr.error}
+                    size="small"
+                    label="CIDR"
+                    placeholder="x.x.x.x/x"
+                    variant="standard"
+                    value={extCidr.value}
+                    onChange={(event) => onCidrChange(event)}
+                    sx={{ width: "20ch" }}
+                    slotProps={{
+                      htmlInput: { spellCheck: false }
+                    }}
+                  />
+                </Tooltip>
+              </Box>
+            )}
+          </Box>
+        </Box>
+      </DialogContent>
+      <DialogActions>
+        <Button
+          onClick={onCancel}
+          disabled={sending}
+        >
+          Cancel
+        </Button>
+        <Button
+          onClick={onSubmit}
+          loading={sending}
+          disabled={hasError}
+        >
+          Add
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

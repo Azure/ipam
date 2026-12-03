@@ -1,4 +1,4 @@
-import React from 'react';
+import { useEffect } from "react";
 import { BrowserRouter as Router} from "react-router";
 import { useSelector } from 'react-redux';
 
@@ -13,24 +13,36 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 
 import { SnackbarProvider } from 'notistack';
-import { SnackbarUtilsConfigurator } from './utils/snackbar';
 
 import Slide from '@mui/material/Slide';
 
-import Login from "./features/login/login";
+import Login from "./features/login/Login";
 
-import NavDrawer from './features/drawer/drawer';
+import NavDrawer from './features/drawer/NavDrawer';
+import AuthHandler from './msal/AuthHandler';
 
 import {
-  getDarkMode
-} from "./features/ipam/ipamSlice";
+  getThemeMode
+} from "./app/slices/ipamSlice";
+
+import { GRID_BORDER_COLORS } from "./components/grids/gridTheme";
 
 function App() {
-  const darkModeSetting = useSelector(getDarkMode);
+  const themeMode = useSelector(getThemeMode);
+
+  // Every AG Grid theme uses light and dark theme modes, which AG Grid selects from this attribute
+  // on <body>. The CSS for AG Grid rows in index.css reads it too.
+  useEffect(() => {
+    document.body.dataset.agThemeMode = themeMode;
+  }, [themeMode]);
 
   const ipamTheme = createTheme({
     palette: {
-      mode: darkModeSetting ? 'dark' : 'light',
+      mode: themeMode,
+      // Title bars and frames around grids use this to match the grids' own borders
+      border: {
+        grid: GRID_BORDER_COLORS[themeMode],
+      },
     },
     components: {
       MuiButtonBase: {
@@ -43,6 +55,7 @@ function App() {
 
   return (
     <div className="App">
+      <AuthHandler />
       <AuthenticatedTemplate>
         <SnackbarProvider
           anchorOrigin={{
@@ -51,7 +64,6 @@ function App() {
           }}
           TransitionComponent={Slide}
         >
-          <SnackbarUtilsConfigurator />
           <Router>
             <ThemeProvider theme={ipamTheme}>
               <CssBaseline />
