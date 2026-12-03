@@ -1,12 +1,11 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
-import { styled } from "@mui/material/styles";
+import { alpha, getOverlayAlpha, styled } from "@mui/material/styles";
 
 import { find,isEqual, orderBy } from "lodash-es";
 
 import {
   Box,
-  Paper,
   TextField,
   FormControl,
   InputLabel,
@@ -40,25 +39,38 @@ import {
 } from "@/utils/ip";
 
 // Wide enough to fit the longest possible CIDR (255.255.255.255/32) plus padding.
-// Kept in px to stay in sync with the px-based font clamp on Item, which does not
+// Kept in px to stay in sync with the px-based font clamp on each tile, which does not
 // scale with the browser's root font size.
 const TILE_MIN_WIDTH = '160px';
 
-const Item = styled(Paper)(({ theme, overlap }) => ({
-  padding: theme.spacing(1, 1.5),
-  textAlign: 'center',
-  color: theme.palette.text.secondary,
-  fontSize: 'clamp(12px, 0.9vw, 14px)',
-  whiteSpace: 'nowrap',
-  textOverflow: 'ellipsis',
-  overflow: 'hidden',
-  backgroundColor: overlap ? (theme.palette.mode === 'dark' ? 'darkred' : 'orangered') : (theme.palette.mode === 'dark' ? 'darkgreen' : 'lawngreen')
-}));
-
+// A split can show 2,047 tiles, so each is a plain div styled from here rather than its own
+// styled Paper. The tiles keep the look of an elevation 1 Paper, including its dark mode overlay.
 const TileGrid = styled(Box)(({ theme }) => ({
   display: 'grid',
   gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${TILE_MIN_WIDTH}), 1fr))`,
-  gap: theme.spacing(2)
+  gap: theme.spacing(2),
+  '& > div': {
+    padding: theme.spacing(1, 1.5),
+    textAlign: 'center',
+    color: theme.palette.text.secondary,
+    fontSize: 'clamp(12px, 0.9vw, 14px)',
+    whiteSpace: 'nowrap',
+    textOverflow: 'ellipsis',
+    overflow: 'hidden',
+    borderRadius: theme.shape.borderRadius,
+    boxShadow: theme.shadows[1],
+    backgroundColor: 'lawngreen',
+    ...theme.applyStyles('dark', {
+      backgroundColor: 'darkgreen',
+      backgroundImage: `linear-gradient(${alpha('#fff', getOverlayAlpha(1))}, ${alpha('#fff', getOverlayAlpha(1))})`
+    })
+  },
+  '& > div[data-overlap]': {
+    backgroundColor: 'orangered',
+    ...theme.applyStyles('dark', {
+      backgroundColor: 'darkred'
+    })
+  }
 }));
 
 const Separator = (props) => {
@@ -79,9 +91,34 @@ const Separator = (props) => {
   );
 };
 
+// Only re-renders when the subnets change, so typing in the fields above doesn't redraw every tile
+const SubnetTiles = memo(function SubnetTiles({ subnets }) {
+  const groups = new Map();
+
+  for (const subnet of subnets) {
+    if (!groups.has(subnet.mask)) {
+      groups.set(subnet.mask, []);
+    }
+
+    groups.get(subnet.mask).push(subnet);
+  }
+
+  return [...groups].map(([mask, items]) => (
+    <Fragment key={`fragment-${mask}`}>
+      <Separator name={mask} total={items.length} used={items.filter((x) => x.overlap).length} />
+      <TileGrid>
+        {items.map((item) => (
+          <div key={item.cidr} data-overlap={item.overlap || undefined}>
+            {item.cidr}
+          </div>
+        ))}
+      </TileGrid>
+    </Fragment>
+  ));
+});
+
 const Planner = () => {
   const [vNetData, setVNetData] = useState(null);
-  const [subnetData, setSubnetData] = useState(null);
 
   const [vNetInput, setVNetInput] = useState('');
   const [maskInput, setMaskInput] = useState('');
@@ -216,15 +253,11 @@ const Planner = () => {
     }
   }, [selectedPrefix]);
 
-  useEffect(() => {
-    if (selectedVNet && selectedPrefix && selectedMask) {
-      let subnetsObj = availableSubnets(selectedPrefix, selectedMask.value, exclusions);
-
-      setSubnetData(subnetsObj);
-    } else {
-      setSubnetData(null);
-    }
-  }, [selectedVNet, selectedPrefix, selectedMask, exclusions]);
+  const subnetData = useMemo(() => (
+    (selectedVNet && selectedPrefix && selectedMask)
+      ? availableSubnets(selectedPrefix, selectedMask.value, exclusions)
+      : null
+  ), [selectedVNet, selectedPrefix, selectedMask, exclusions]);
 
   const handleShowAll = (event, newFilter) => {
     if (newFilter !== null) {
@@ -368,29 +401,7 @@ const Planner = () => {
         </Box>
       </Box>
       <Box sx={{ flexGrow: 1, pb: 3, pr: 3, pl: 3, overflowY: 'auto', overflowX: 'hidden' }}>
-        {
-          subnetData &&
-          [...new Set(subnetData.map((x) => x.mask))].map((mask) => {
-          return (
-            <Fragment key={`fragment-${mask}`}>
-              <Separator key={`sep-${mask}`} name={mask} total={subnetData.filter((x) => x.mask === mask).length} used={subnetData.filter((x) => x.mask === mask && x.overlap).length} />
-              <TileGrid key={`grid-container-${mask}`}>
-                {
-                  subnetData?.filter((x) => x.mask === mask).map((item) => {
-                    return (
-                      <Item
-                        key={`grid-item-${item.network}-${mask}`}
-                        overlap={+item.overlap}
-                      >
-                        {item.network}/{mask}
-                      </Item>
-                    );
-                  })
-                }
-              </TileGrid>
-            </Fragment>
-          );
-        })}
+        {subnetData && <SubnetTiles subnets={subnetData} />}
       </Box>
     </Box>
   );
