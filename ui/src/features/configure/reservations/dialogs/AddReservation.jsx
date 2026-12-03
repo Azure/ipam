@@ -166,7 +166,7 @@ export default function AddReservation(props) {
       maxWidth="xs"
       fullWidth
     >
-      <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+      <DialogTitle style={{ cursor: 'move' }}>
         Create Reservation
       </DialogTitle>
       <DialogContent>
@@ -194,9 +194,7 @@ export default function AddReservation(props) {
             <TextField
               error={description.error}
               margin="dense"
-              id="description"
               label="Description"
-              type="description"
               variant="standard"
               value={description.value}
               onChange={(event) => onDescriptionChange(event)}
@@ -285,7 +283,6 @@ export default function AddReservation(props) {
                   autoFocus
                   error={cidr.value ? cidr.error : false}
                   size="small"
-                  id="cidr"
                   label="CIDR"
                   placeholder="x.x.x.x/x"
                   variant="standard"

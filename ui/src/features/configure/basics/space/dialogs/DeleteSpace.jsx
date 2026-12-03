@@ -80,7 +80,7 @@ export default function DeleteSpace(props) {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           Delete Space
         </DialogTitle>
         <DialogContent>

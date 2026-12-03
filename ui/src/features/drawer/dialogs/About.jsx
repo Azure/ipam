@@ -179,11 +179,10 @@ export default function About(props) {
         open={open}
         onClose={handleClose}
         PaperComponent={DraggablePaper}
-        aria-labelledby="draggable-dialog-title"
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           About Azure IPAM
         </DialogTitle>
         <DialogContent>

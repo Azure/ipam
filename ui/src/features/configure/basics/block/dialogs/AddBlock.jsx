@@ -111,7 +111,7 @@ export default function AddBlock(props) {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           Add Block
         </DialogTitle>
         <DialogContent>
@@ -139,9 +139,7 @@ export default function AddBlock(props) {
                 autoFocus
                 error={blockName.error}
                 margin="dense"
-                id="name"
                 label="Block Name"
-                type="name"
                 variant="standard"
                 value={blockName.value}
                 onChange={(event) => {
@@ -167,9 +165,7 @@ export default function AddBlock(props) {
               <TextField
                 error={cidr.error}
                 margin="dense"
-                id="name"
                 label="Block CIDR"
-                type="cidr"
                 variant="standard"
                 value={cidr.value}
                 onChange={(event) => onCidrChange(event)}

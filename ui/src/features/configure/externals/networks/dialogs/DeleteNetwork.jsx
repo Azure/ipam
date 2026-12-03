@@ -81,7 +81,7 @@ export default function DeleteNetwork(props) {
         maxWidth="sm"
         fullWidth
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           Delete External Network
         </DialogTitle>
         <DialogContent>

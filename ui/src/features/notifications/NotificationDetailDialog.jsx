@@ -171,11 +171,10 @@ function NotificationDetailDialog({ notification, open, onClose, onDismiss }) {
       open={open}
       onClose={onClose}
       PaperComponent={DraggablePaper}
-      aria-labelledby="draggable-dialog-title"
       fullWidth
       maxWidth="sm"
     >
-      <DialogTitle id="draggable-dialog-title" sx={{ cursor: 'move', pr: 6 }}>
+      <DialogTitle sx={{ cursor: 'move', pr: 6 }}>
         <Box component="span" sx={{ display: 'block', lineHeight: 1.3 }}>
           {notification.title}
         </Box>

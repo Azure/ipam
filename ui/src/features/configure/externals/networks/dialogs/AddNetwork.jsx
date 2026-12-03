@@ -236,7 +236,7 @@ export default function AddNetwork(props) {
       maxWidth="xs"
       fullWidth
     >
-      <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+      <DialogTitle style={{ cursor: 'move' }}>
         Add External Network
       </DialogTitle>
       <DialogContent>
@@ -264,9 +264,7 @@ export default function AddNetwork(props) {
               autoFocus
               error={extName.error}
               margin="dense"
-              id="name"
               label="Name"
-              type="name"
               variant="standard"
               value={extName.value}
               onChange={(event) => onNameChange(event)}
@@ -293,9 +291,7 @@ export default function AddNetwork(props) {
             <TextField
               error={extDesc.error}
               margin="dense"
-              id="description"
               label="Description"
-              type="description"
               variant="standard"
               value={extDesc.value}
               onChange={(event) => onDescChange(event)}
@@ -361,7 +357,6 @@ export default function AddNetwork(props) {
                     autoFocus
                     error={extCidr.value.length > 0 && extCidr.error}
                     size="small"
-                    id="cidr"
                     label="CIDR"
                     placeholder="x.x.x.x/x"
                     variant="standard"

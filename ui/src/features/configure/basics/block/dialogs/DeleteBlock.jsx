@@ -79,7 +79,7 @@ export default function DeleteBlock(props) {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           Delete Block
         </DialogTitle>
         <DialogContent>

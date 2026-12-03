@@ -236,7 +236,6 @@ const Planner = () => {
         <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px' }}>
           <Autocomplete
             forcePopupIcon={false}
-            id="grouped-demo"
             size="small"
             options={vNetOptions}
             groupBy={(option) => showAll ? option.subscription_name : `${option.parent_space} ➜ ${option.parent_block}`}

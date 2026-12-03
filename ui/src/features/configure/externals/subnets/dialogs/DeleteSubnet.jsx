@@ -81,7 +81,7 @@ export default function DeleteSubnet(props) {
         maxWidth="sm"
         fullWidth
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           Delete External Subnet
         </DialogTitle>
         <DialogContent>

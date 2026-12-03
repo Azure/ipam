@@ -436,11 +436,10 @@ export default function Profile(props) {
         open={open}
         onClose={handleCancel}
         PaperComponent={DraggablePaper}
-        aria-labelledby="draggable-dialog-title"
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           Azure IPAM Profile
         </DialogTitle>
         <DialogContent>

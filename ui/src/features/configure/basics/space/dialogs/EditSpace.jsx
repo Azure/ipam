@@ -142,7 +142,7 @@ export default function EditSpace(props) {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           Edit Space
         </DialogTitle>
         <DialogContent>
@@ -170,9 +170,7 @@ export default function EditSpace(props) {
                 autoFocus
                 error={spaceName.error}
                 margin="dense"
-                id="name"
                 label="Space Name"
-                type="name"
                 variant="standard"
                 value={spaceName.value}
                 onChange={(event) => {
@@ -201,9 +199,7 @@ export default function EditSpace(props) {
               <TextField
                 error={description.error}
                 margin="dense"
-                id="name"
                 label="Space Description"
-                type="description"
                 variant="standard"
                 value={description.value}
                 onChange={(event) => onDescriptionChange(event)}

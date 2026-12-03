@@ -221,7 +221,7 @@ export default function EditSubnet(props) {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           Edit External Subnet
         </DialogTitle>
         <DialogContent>
@@ -249,9 +249,7 @@ export default function EditSubnet(props) {
                 autoFocus
                 error={subName.error}
                 margin="dense"
-                id="name"
                 label="Name"
-                type="name"
                 variant="standard"
                 value={subName.value}
                 onChange={(event) => onNameChange(event)}
@@ -278,9 +276,7 @@ export default function EditSubnet(props) {
               <TextField
                 error={subDesc.error}
                 margin="dense"
-                id="name"
                 label="Description"
-                type="description"
                 variant="standard"
                 value={subDesc.value}
                 onChange={(event) => onDescChange(event)}
@@ -305,9 +301,7 @@ export default function EditSubnet(props) {
               <TextField
                 error={(subCidr.value.length > 0 && subCidr.error)}
                 margin="dense"
-                id="name"
                 label="CIDR"
-                type="cidr"
                 variant="standard"
                 value={subCidr.value}
                 onChange={(event) => onCidrChange(event)}

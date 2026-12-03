@@ -203,7 +203,6 @@ export default function Externals() {
             <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px' }}>
               <Autocomplete
                 forcePopupIcon={false}
-                id="grouped-demo"
                 size="small"
                 options={spaces ? sortBy(spaces, 'name') : []}
                 getOptionLabel={(option) => option.name}
@@ -262,7 +261,6 @@ export default function Externals() {
               <Autocomplete
                 disabled={selectedSpace === null}
                 forcePopupIcon={false}
-                id="grouped-demo"
                 size="small"
                 options={(blocks && selectedSpace) ? sortBy(blocks.filter((block) => block.parent_space === selectedSpace.name), 'name') : []}
                 getOptionLabel={(option) => option.name}

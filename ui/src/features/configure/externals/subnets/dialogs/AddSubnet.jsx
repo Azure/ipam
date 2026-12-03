@@ -211,7 +211,7 @@ export default function AddSubnet(props) {
       maxWidth="xs"
       fullWidth
     >
-      <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+      <DialogTitle style={{ cursor: 'move' }}>
         Add External Subnet
       </DialogTitle>
       <DialogContent>
@@ -239,9 +239,7 @@ export default function AddSubnet(props) {
               autoFocus
               error={subName.error}
               margin="dense"
-              id="name"
               label="Name"
-              type="name"
               variant="standard"
               value={subName.value}
               onChange={(event) => onNameChange(event)}
@@ -268,9 +266,7 @@ export default function AddSubnet(props) {
             <TextField
               error={subDesc.error}
               margin="dense"
-              id="description"
               label="Description"
-              type="description"
               variant="standard"
               value={subDesc.value}
               onChange={(event) => onDescChange(event)}
@@ -336,7 +332,6 @@ export default function AddSubnet(props) {
                     autoFocus
                     error={subCidr.value.length > 0 && subCidr.error}
                     size="small"
-                    id="cidr"
                     label="CIDR"
                     placeholder="x.x.x.x/x"
                     variant="standard"

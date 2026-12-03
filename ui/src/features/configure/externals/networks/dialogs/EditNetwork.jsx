@@ -238,7 +238,7 @@ export default function EditNetwork(props) {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           Edit External Network
         </DialogTitle>
         <DialogContent>
@@ -266,9 +266,7 @@ export default function EditNetwork(props) {
                 autoFocus
                 error={extName.error}
                 margin="dense"
-                id="name"
                 label="Name"
-                type="name"
                 variant="standard"
                 value={extName.value}
                 onChange={(event) => onNameChange(event)}
@@ -295,9 +293,7 @@ export default function EditNetwork(props) {
               <TextField
                 error={extDesc.error}
                 margin="dense"
-                id="name"
                 label="Description"
-                type="description"
                 variant="standard"
                 value={extDesc.value}
                 onChange={(event) => onDescChange(event)}
@@ -322,9 +318,7 @@ export default function EditNetwork(props) {
               <TextField
                 error={(extCidr.value.length > 0 && extCidr.error)}
                 margin="dense"
-                id="name"
                 label="CIDR"
-                type="cidr"
                 variant="standard"
                 value={extCidr.value}
                 onChange={(event) => onCidrChange(event)}

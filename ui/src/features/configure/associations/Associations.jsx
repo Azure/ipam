@@ -437,7 +437,6 @@ const Associations = () => {
           <Autocomplete
             disabled={refreshing}
             forcePopupIcon={false}
-            id="grouped-demo"
             size="small"
             options={sortBy(spaces, 'name')}
             getOptionLabel={(option) => option.name}
@@ -496,7 +495,6 @@ const Associations = () => {
           <Autocomplete
             disabled={selectedSpace === null || refreshing}
             forcePopupIcon={false}
-            id="grouped-demo"
             size="small"
             options={(blocks && selectedSpace) ? sortBy(blocks.filter((x) => x.parent_space === selectedSpace.name), 'name') : []}
             getOptionLabel={(option) => option.name}

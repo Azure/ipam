@@ -702,7 +702,7 @@ export default function ManageEndpoints(props) {
           }
         }}
       >
-        <DialogTitle style={{ cursor: 'move' }} id="draggable-dialog-title">
+        <DialogTitle style={{ cursor: 'move' }}>
           <Box sx={{ display: "flex", flexDirection: "row" }}>
             <Box>
               Manage External Subnet Endpoints
@@ -912,7 +912,6 @@ export default function ManageEndpoints(props) {
                 disabled={false}
                 openOnFocus={true}
                 forcePopupIcon={false}
-                id="grouped-demo"
                 size="small"
                 options={addressOptions}
                 filterOptions={() => addressChoices}

@@ -1,8 +1,11 @@
 import { useCallback, useRef } from "react";
 import Paper from "@mui/material/Paper";
+import { dialogContentClasses } from "@mui/material/DialogContent";
+import { dialogTitleClasses } from "@mui/material/DialogTitle";
 
-const HANDLE_SELECTOR = "#draggable-dialog-title";
-const CANCEL_SELECTOR = '[class*="MuiDialogContent-root"]';
+// Found by class rather than an id, so the title keeps the id MUI gives it, which names the dialog
+const HANDLE_SELECTOR = `.${dialogTitleClasses.root}`;
+const CANCEL_SELECTOR = `.${dialogContentClasses.root}`;
 
 export default function DraggablePaper(props) {
   const paperRef = useRef(null);

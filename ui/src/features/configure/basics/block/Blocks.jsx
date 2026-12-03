@@ -221,8 +221,6 @@ export default function Blocks(props) {
               </IconButton>
             </Tooltip>
             <Menu
-              id="demo-positioned-menu"
-              aria-labelledby="demo-positioned-button"
               anchorEl={anchorEl}
               open={menuOpen}
               onClose={handleMenuClose}

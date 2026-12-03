@@ -304,7 +304,6 @@ const Generator = () => {
         <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px' }}>
           <Autocomplete
             forcePopupIcon={false}
-            id="grouped-demo"
             size="small"
             options={ showSubnets ? sortBy(subscriptions, 'name') : sortBy(spaces, 'name') }
             getOptionLabel={(option) => option.name}
@@ -359,7 +358,6 @@ const Generator = () => {
           <Autocomplete
             disabled={ showSubnets ? (selectedSubscription === null) : (selectedSpace === null) }
             forcePopupIcon={false}
-            id="grouped-demo"
             size="small"
             options={ showSubnets ? (networks ? sortBy(networks, 'name') : []) : (blocks ? sortBy(blocks, 'name') : []) }
             getOptionLabel={(option) => option.name}
