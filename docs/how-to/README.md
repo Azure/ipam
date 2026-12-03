@@ -624,7 +624,7 @@ External Subnets represent the network segments in an External Network, such as 
 
 #### Viewing External Subnets
 
-When you select an External Network in the upper table, the lower table lists its subnets, with their **Name**, **Description** and **Address Range**.
+When you select an External Network in the upper table, the lower table lists its subnets, with their **Name**, **Description**, **Pool**, **Endpoints** and **Address Range**. **Pool** is checked for a subnet whose every address can be assigned to an endpoint, and **Endpoints** is how many endpoints it has.
 
 ![External Subnets Grid](./images/ext_subnets_grid.png)
 
@@ -639,12 +639,13 @@ Enter the subnet's details:
 - **Name:** a name that's unique within the External Network, up to 64 characters
 - **Description:** a description of the subnet, up to 128 characters
 - **CIDR:** use the **Allocation Mode** toggle to choose **Auto**, for the next available range, or **Manual**, for a range that must be within the External Network and can't overlap its other subnets
+- **Pool:** select for a subnet whose every address can be assigned to an endpoint, including its first and last, such as a NAT pool or a range that's part of a larger network
 
 ![Add External Subnet Dialog](./images/ext_add_subnet_dialog.png)
 
 #### Editing an External Subnet
 
-Select a Subnet in the lower table, open the **Actions** menu, and select **Edit Subnet** to change its name, description or CIDR range. The new range must stay within the External Network, can't overlap its other subnets and must contain all of the subnet's endpoints.
+Select a Subnet in the lower table, open the **Actions** menu, and select **Edit Subnet** to change its name, description, CIDR range or **Pool** setting. The new range must stay within the External Network, can't overlap its other subnets and must contain all of the subnet's endpoints. **Pool** can't be turned off while an endpoint uses the subnet's network or broadcast address, and a subnet that isn't a pool can't be given a range that puts an endpoint on one of them. Move those endpoints first.
 
 ![Edit External Subnet Dialog](./images/ext_edit_subnet_dialog.png)
 
@@ -685,7 +686,7 @@ Fill in the endpoint's details in the form at the top of the dialog:
 - **Description:** a description of the endpoint, up to 128 characters
 - **IP Address:** a free IP address in the subnet, or **\<auto\>** for Azure IPAM to assign the next available address
 
-Select **Add Endpoint** at the end of the form to stage the endpoint. You can add multiple endpoints before applying your changes.
+Select **Add Endpoint** at the end of the form to stage the endpoint. You can add multiple endpoints before applying your changes. An endpoint isn't staged if the subnet wouldn't have a free address left for every **\<auto\>** endpoint, and you see *External Subnet doesn't have a free address for every \<auto\> endpoint*.
 
 ![Add Endpoint Dialog](./images/ext_add_endpoint_dialog.png)
 
@@ -695,7 +696,7 @@ You can review all staged additions before selecting **Apply** to commit them.
 
 > **TIP:** The **IP Address** list only shows addresses in the subnet that aren't assigned yet, in order, up to 128 at a time. To find a particular address, type the start of it, such as `10.1.4.`, and the list narrows to the free addresses that begin with it.
 
-> **NOTE:** **\<auto\>** and the **IP Address** list skip the subnet's first address (its network address) and last address (its broadcast address), because a host on a network can't use them ([RFC 1122](https://datatracker.ietf.org/doc/html/rfc1122), section 3.2.1.3). The exceptions are a `/31`, where both addresses are usable on a point-to-point link ([RFC 3021](https://datatracker.ietf.org/doc/html/rfc3021)), and a `/32`, which is a single address. Only a subnet set as a pool through the API can use either address, for when it only records part of a larger network, or a pool such as a NAT pool. For details, see the [API](/api/README.md#create-an-external-subnet) documentation.
+> **NOTE:** **\<auto\>** and the **IP Address** list skip the subnet's first address (its network address) and last address (its broadcast address), because a host on a network can't use them ([RFC 1122](https://datatracker.ietf.org/doc/html/rfc1122), section 3.2.1.3). The exceptions are a `/31`, where both addresses are usable on a point-to-point link ([RFC 3021](https://datatracker.ietf.org/doc/html/rfc3021)), and a `/32`, which is a single address. In a subnet set as a [pool](#adding-an-external-subnet), such as a NAT pool or a range that's part of a larger network, both addresses can be assigned too.
 
 #### Editing an Endpoint
 

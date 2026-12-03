@@ -147,25 +147,6 @@ export function getSubnetSize(cidr) {
 }
 
 /**
- * Returns how many addresses in a CIDR can be assigned to a host. The first address (the network
- * address) and the last (the broadcast address) are reserved, except in a /31, where both addresses
- * are usable point-to-point, and a /32, which is a single host. This matches netaddr's iter_hosts(),
- * which the Engine uses.
- *
- * @example
- * getHostCount("10.0.0.0/24") // 254
- * getHostCount("10.0.0.0/31") // 2
- *
- * @param {string} cidr - CIDR such as "10.0.0.0/24"
- * @returns {number} - Number of usable host addresses
- */
-export function getHostCount(cidr) {
-  const size = getSubnetSize(cidr);
-
-  return getCidrMask(cidr) >= 31 ? size : size - 2;
-}
-
-/**
  * Checks whether a CIDR shares any addresses with at least one CIDR in a list, such as when a new
  * network must not clash with existing ones.
  *
@@ -208,12 +189,17 @@ export function expandCIDR(cidr) {
 }
 
 /**
- * Finds the first free host addresses in a CIDR that start with some typed text, for an address
- * picker that narrows its options as the user types.
+ * Finds the first free addresses in a CIDR that can be assigned to an endpoint and start with some
+ * typed text, for an address picker that narrows its options as the user types.
+ *
+ * Normally these are the host addresses. The first address (the network address) and the last (the
+ * broadcast address) are reserved, except in a /31, where both addresses are usable point-to-point,
+ * and a /32, which is a single host. This matches netaddr's iter_hosts(), which the Engine uses. In a
+ * pool, every address can be assigned.
  *
  * Only the addresses it returns are ever built, so the cost doesn't depend on the size of the CIDR.
  * It fills in the address one octet at a time, in numeric order, and skips any octet value that
- * doesn't match the text or would fall outside the CIDR's host addresses (see getHostCount).
+ * doesn't match the text or would fall outside the addresses that can be assigned.
  *
  * Text that no address can start with, such as "abc", "300" or "10.0.0.01", finds nothing.
  *
@@ -230,16 +216,18 @@ export function expandCIDR(cidr) {
  * @param {string} cidr - CIDR to search, such as "10.0.0.0/16"
  * @param {Object} [options]
  * @param {string} [options.search=""] - Text each address must start with. Empty matches every address
- * @param {string} [options.from] - Lowest address to return. Omit it to start at the CIDR's first host address
+ * @param {string} [options.from] - Lowest address to return. Omit it to start at the CIDR's first address that can be assigned
  * @param {Iterable<string>} [options.used=[]] - Addresses that are already taken
+ * @param {boolean} [options.pool=false] - Whether every address can be assigned, including the network and broadcast addresses
  * @param {number} [options.limit=128] - Most addresses to return
  * @returns {{addresses: string[], more: boolean}} - Matching free addresses in numeric order, and whether more matched than the limit allowed
  */
-export function findFreeAddresses(cidr, { search = '', from, used = [], limit = 128 } = {}) {
+export function findFreeAddresses(cidr, { search = '', from, used = [], pool = false, limit = 128 } = {}) {
   const { prefix, network, broadcast } = parseCidr(cidr);
-  const firstHost = prefix >= 31 ? network : network + 1;
-  const first = from === undefined ? firstHost : Math.max(firstHost, ip2int(from));
-  const last = prefix >= 31 ? broadcast : broadcast - 1;
+  const everyAddress = pool || prefix >= 31;
+  const firstAssignable = everyAddress ? network : network + 1;
+  const first = from === undefined ? firstAssignable : Math.max(firstAssignable, ip2int(from));
+  const last = everyAddress ? broadcast : broadcast - 1;
   const usedSet = used instanceof Set ? used : new Set(used);
 
   // Every typed octet but the last must be complete, and the last may be partly typed

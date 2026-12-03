@@ -52,6 +52,13 @@ const Subnets = (props) => {
     { field: "name", headerName: "Name", flex: 0.5 },
     { field: "desc", headerName: "Description", flex: 1 },
     {
+      field: "pool",
+      headerName: "Pool",
+      minWidth: 90,
+      maxWidth: 90,
+      cellDataType: 'boolean'
+    },
+    {
       field: "endpoints",
       headerName: "Endpoints",
       // Flex respects min and max widths, so this holds at 120 however the grid's widths are reset or restored.

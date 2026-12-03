@@ -40,6 +40,8 @@ import {
   EXTSUBNET_DESC_REGEX
 } from "@/utils/validation";
 
+import PoolSetting from "./PoolSetting";
+
 export default function AddSubnet(props) {
   const { open, handleClose, space, block, external, subnets } = props;
 
@@ -55,6 +57,7 @@ export default function AddSubnet(props) {
   const [subName, setSubName] = useState({ value: "", error: false });
   const [subDesc, setSubDesc] = useState({ value: "", error: false });
   const [subCidr, setSubCidr] = useState({ value: "", error: false });
+  const [subPool, setSubPool] = useState(false);
 
   const [sending, setSending] = useState(false);
 
@@ -70,6 +73,7 @@ export default function AddSubnet(props) {
     setSubName({ value: "", error: false });
     setSubDesc({ value: "", error: false });
     setSubCidr({ value: "", error: false });
+    setSubPool(false);
 
     setSelectedMask(maskOptions.length >= 1 ? maskOptions[1] : maskOptions[0]);
 
@@ -81,7 +85,8 @@ export default function AddSubnet(props) {
       name: subName.value,
       desc: subDesc.value,
       ...(!addBySize && {cidr : subCidr.value}),
-      ...(addBySize && {size : selectedMask.value})
+      ...(addBySize && {size : selectedMask.value}),
+      pool: subPool
     };
 
     (async () => {
@@ -359,6 +364,7 @@ export default function AddSubnet(props) {
               </Box>
             )}
           </Box>
+          <PoolSetting checked={subPool} onChange={setSubPool} sx={{ mt: 1.5 }} />
         </Box>
       </DialogContent>
       <DialogActions>

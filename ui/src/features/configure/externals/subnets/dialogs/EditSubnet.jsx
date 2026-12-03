@@ -33,6 +33,8 @@ import {
   EXTSUBNET_DESC_REGEX
 } from "@/utils/validation";
 
+import PoolSetting from "./PoolSetting";
+
 export default function EditSubnet(props) {
   const { open, handleClose, space, block, external, subnets, selectedSubnet } = props;
 
@@ -41,6 +43,7 @@ export default function EditSubnet(props) {
   const [subName, setSubName] = useState({ value: "", error: false });
   const [subDesc, setSubDesc] = useState({ value: "", error: false });
   const [subCidr, setSubCidr] = useState({ value: "", error: false });
+  const [subPool, setSubPool] = useState(false);
 
   const [sending, setSending] = useState(false);
 
@@ -53,10 +56,12 @@ export default function EditSubnet(props) {
       setSubName({ value: selectedSubnet.name, error: false });
       setSubDesc({ value: selectedSubnet.desc, error: false });
       setSubCidr({ value: selectedSubnet.cidr, error: false });
+      setSubPool(selectedSubnet.pool);
     } else {
       setSubName({ value: "", error: false });
       setSubDesc({ value: "", error: false });
       setSubCidr({ value: "", error: false });
+      setSubPool(false);
     }
   }
 
@@ -76,7 +81,12 @@ export default function EditSubnet(props) {
         op: "replace",
         path: "/cidr",
         value: subCidr.value
-      }
+      },
+      ...(subPool !== selectedSubnet.pool ? [{
+        op: "replace",
+        path: "/pool",
+        value: subPool
+      }] : [])
     ];
 
     (async () => {
@@ -171,12 +181,13 @@ export default function EditSubnet(props) {
       return (
         subName.value === selectedSubnet.name &&
         subDesc.value === selectedSubnet.desc &&
-        subCidr.value === selectedSubnet.cidr
+        subCidr.value === selectedSubnet.cidr &&
+        subPool === selectedSubnet.pool
       );
     } else {
       return true;
     }
-  }, [selectedSubnet, subName, subDesc, subCidr]);
+  }, [selectedSubnet, subName, subDesc, subCidr, subPool]);
 
   const hasError = useMemo(() => {
     const errorCheck = (subName.error || subDesc.error || subCidr.error);
@@ -190,12 +201,14 @@ export default function EditSubnet(props) {
       setSubName({ value: selectedSubnet.name, error: false });
       setSubDesc({ value: selectedSubnet.desc, error: false });
       setSubCidr({ value: selectedSubnet.cidr, error: false });
+      setSubPool(selectedSubnet.pool);
     } else {
       handleClose();
 
       setSubName({ value: "", error: false });
       setSubDesc({ value: "", error: false });
       setSubCidr({ value: "", error: false });
+      setSubPool(false);
     }
   }, [selectedSubnet, handleClose]);
 
@@ -304,6 +317,7 @@ export default function EditSubnet(props) {
                 }}
               />
             </Tooltip>
+            <PoolSetting checked={subPool} onChange={setSubPool} sx={{ mt: 1.5 }} />
           </Box>
         </DialogContent>
         <DialogActions>

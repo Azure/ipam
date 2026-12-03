@@ -60,8 +60,7 @@ import {
 import { gridTheme, useSavedView } from "@/components/grids";
 
 import {
-  findFreeAddresses,
-  getHostCount
+  findFreeAddresses
 } from "@/utils/ip";
 
 import {
@@ -461,6 +460,19 @@ export default function ManageEndpoints(props) {
     onGridPreDestroyed,
   } = useSavedView({ gridRef, viewSettingKey: 'extendpoints', columnDefs: columns });
 
+  // Whether the subnet still has a free address for every <auto> endpoint in the list, as the Engine
+  // assigns them when the list is saved
+  function hasRoomForAuto(list) {
+    const autoCount = list.filter(e => e.ip === AUTO_ADDRESS).length;
+
+    if (autoCount === 0) return true;
+
+    const used = list.filter(e => e.ip !== AUTO_ADDRESS).map(e => e.ip);
+    const { addresses } = findFreeAddresses(subnet.cidr, { used, pool: subnet.pool, limit: autoCount });
+
+    return addresses.length === autoCount;
+  }
+
   function onAddExternal() {
     if(!hasError) {
       var endpointDetails =         {
@@ -470,6 +482,15 @@ export default function ManageEndpoints(props) {
       };
 
       endpointDetails['id'] = md5(JSON.stringify(endpointDetails));
+
+      const updated = selectedRow
+        ? endpoints.map(e => e.name === selectedRow.name ? endpointDetails : e)
+        : [...endpoints, endpointDetails];
+
+      if (!hasRoomForAuto(updated)) {
+        enqueueSnackbar("External Subnet doesn't have a free address for every <auto> endpoint", { variant: "error" });
+        return;
+      }
 
       if (selectedRow) {
         const updates = {
@@ -483,16 +504,6 @@ export default function ManageEndpoints(props) {
           updates
         ]);
       } else {
-        const numEndpoints = endpoints.length;
-        const numAdditions = changes.filter(change => change.op === "add").length;
-        const numDeletions = changes.filter(change => change.op === "delete").length;
-        const subnetSize = getHostCount(subnet.cidr);
-
-        if (((numEndpoints + numAdditions) - numDeletions) >= subnetSize) {
-          enqueueSnackbar(`Number of endpoints cannot exceed subnet size of ${subnetSize}`, { variant: "error" });
-          return;
-        }
-
         endpointDetails['op'] = "add";
 
         setChanges(prev => [
@@ -614,7 +625,7 @@ export default function ManageEndpoints(props) {
     const showingPicked = endAddr !== null && endAddr !== AUTO_ADDRESS && endAddrInput === endAddr;
     const search = (showingPicked || endAddrInput === AUTO_ADDRESS) ? "" : endAddrInput;
     const from = showingPicked ? endAddr : undefined;
-    const { addresses, more } = findFreeAddresses(subnet.cidr, { search, from, used: usedAddresses, limit: ADDRESS_OPTION_LIMIT });
+    const { addresses, more } = findFreeAddresses(subnet.cidr, { search, from, used: usedAddresses, pool: subnet.pool, limit: ADDRESS_OPTION_LIMIT });
 
     return [
       AUTO_ADDRESS,
