@@ -134,11 +134,12 @@ async def _baseline_v4():
         for user in user_fixup_query:
             user_data = copy.deepcopy(user)
 
-            if 'darkMode' not in user_data['data']:
-                user_data['data']['darkMode'] = False
-
-            if 'views' not in user_data['data']:
-                user_data['data']['views'] = {}
+            user_data['data'] = {
+                "id": user['data']['id'],
+                "darkMode": user['data'].get('darkMode', False),
+                "apiRefresh": user['data']['apiRefresh'],
+                "views": user['data'].get('views', {})
+            }
 
             await cosmos_replace(user, user_data)
 
@@ -346,16 +347,13 @@ async def _baseline_v4():
                     assignable = assignable_addresses(IPNetwork(subnet['cidr']))
                     pool = any(IPAddress(endpoint['ip']) not in assignable for endpoint in subnet['endpoints'])
 
-                    # Insert the setting before the endpoints, where a newly created subnet has it
-                    ordered = {}
-
-                    for key, value in subnet.items():
-                        if key == 'endpoints':
-                            ordered['pool'] = pool
-
-                        ordered[key] = value
-
-                    external['subnets'][index] = ordered
+                    external['subnets'][index] = {
+                        "name": subnet['name'],
+                        "desc": subnet['desc'],
+                        "cidr": subnet['cidr'],
+                        "pool": pool,
+                        "endpoints": subnet['endpoints']
+                    }
 
                     updated += 1
 
