@@ -4,6 +4,7 @@ import { useSelector, useDispatch } from "react-redux";
 import { useSnackbar } from "notistack";
 
 import DraggablePaper from "@/components/DraggablePaper";
+import MaskPicker from "@/components/MaskPicker";
 
 import {
   Box,
@@ -11,7 +12,6 @@ import {
   Divider,
   Tooltip,
   TextField,
-  Autocomplete,
   Dialog,
   DialogTitle,
   DialogActions,
@@ -40,6 +40,9 @@ import {
   EXTERNAL_NAME_REGEX,
   EXTERNAL_DESC_REGEX
 } from "@/utils/validation";
+
+// The second-largest size, so a new External Network doesn't take the whole Block by default, or the only one
+const defaultMask = (masks) => masks[1] ?? masks[0] ?? null;
 
 export default function AddNetwork(props) {
   const { open, handleClose, space, block, externals } = props;
@@ -74,7 +77,7 @@ export default function AddNetwork(props) {
     setExtDesc({ value: "", error: false });
     setExtCidr({ value: "", error: false });
 
-    setSelectedMask(maskOptions.length >= 1 ? maskOptions[1] : maskOptions[0]);
+    setSelectedMask(defaultMask(maskOptions));
 
     setMode("auto");
   }
@@ -202,14 +205,14 @@ export default function AddNetwork(props) {
 
     if (addBySize) {
       errorCheck = (extName.error || extDesc.error);
-      emptyCheck = (extName.value.length === 0 || extDesc.value.length === 0 || selectedMask === null);
+      emptyCheck = (extName.value.length === 0 || extDesc.value.length === 0 || selectedMask === null || maskInput !== selectedMask.name);
     } else {
       errorCheck = (extName.error || extDesc.error || extCidr.error);
       emptyCheck = (extName.value.length === 0 || extDesc.value.length === 0 || extCidr.value.length === 0);
     }
 
     return (errorCheck || emptyCheck);
-  }, [addBySize, selectedMask, extName, extDesc, extCidr]);
+  }, [addBySize, selectedMask, maskInput, extName, extDesc, extCidr]);
 
   useEffect(() => {
     if (block) {
@@ -217,7 +220,7 @@ export default function AddNetwork(props) {
       let availableMasks = cidrMasks.filter((opt) => opt.value >= currentMask && opt.value <= 29);
 
       setMaskOptions(availableMasks);
-      setSelectedMask(availableMasks.length >= 1 ? availableMasks[1] : availableMasks[0]);
+      setSelectedMask(defaultMask(availableMasks));
     } else {
       setSelectedMask(null);
       setMaskInput("");
@@ -329,31 +332,15 @@ export default function AddNetwork(props) {
           <Box sx={{ width: "80%", minHeight: 64 }}>
             {mode === "auto" ? (
               <Box sx={{ display: "flex", justifyContent: "center" }}>
-                <Autocomplete
-                  forcePopupIcon={false}
+                <MaskPicker
                   id="cidr-mask-max"
-                  size="small"
+                  label="Size"
                   options={maskOptions || []}
-                  getOptionLabel={(option) => option.name}
-                  inputValue={maskInput}
-                  onInputChange={(_, newInputValue) => setMaskInput(newInputValue)}
                   value={selectedMask}
-                  onChange={(_, newValue) => setSelectedMask(newValue)}
+                  onChange={setSelectedMask}
+                  inputValue={maskInput}
+                  onInputChange={setMaskInput}
                   sx={{ width: '7ch' }}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Size"
-                      placeholder="Size"
-                      variant="standard"
-                    />
-                  )}
-                  slotProps={{
-                    listbox: {
-                      style: { maxHeight: "15rem" },
-                      position: "bottom-start"
-                    }
-                  }}
                 />
               </Box>
             ) : (
@@ -373,7 +360,7 @@ export default function AddNetwork(props) {
                   <TextField
                     autoFocus
                     error={extCidr.value.length > 0 && extCidr.error}
-                    margin="dense"
+                    size="small"
                     id="cidr"
                     label="CIDR"
                     placeholder="x.x.x.x/x"

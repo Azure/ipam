@@ -4,6 +4,7 @@ import { useDispatch } from "react-redux";
 import { useSnackbar } from "notistack";
 
 import DraggablePaper from "@/components/DraggablePaper";
+import MaskPicker from "@/components/MaskPicker";
 
 import {
   Box,
@@ -11,7 +12,6 @@ import {
   Divider,
   Tooltip,
   TextField,
-  Autocomplete,
   Dialog,
   DialogTitle,
   DialogActions,
@@ -41,6 +41,9 @@ import {
 } from "@/utils/validation";
 
 import PoolSetting from "./PoolSetting";
+
+// The second-largest size, so a new subnet doesn't take the whole External Network by default, or the only one
+const defaultMask = (masks) => masks[1] ?? masks[0] ?? null;
 
 export default function AddSubnet(props) {
   const { open, handleClose, space, block, external, subnets } = props;
@@ -75,7 +78,7 @@ export default function AddSubnet(props) {
     setSubCidr({ value: "", error: false });
     setSubPool(false);
 
-    setSelectedMask(maskOptions.length >= 1 ? maskOptions[1] : maskOptions[0]);
+    setSelectedMask(defaultMask(maskOptions));
 
     setMode("auto");
   }
@@ -177,14 +180,14 @@ export default function AddSubnet(props) {
 
     if (addBySize) {
       errorCheck = (subName.error || subDesc.error);
-      emptyCheck = (subName.value.length === 0 || subDesc.value.length === 0 || selectedMask === null);
+      emptyCheck = (subName.value.length === 0 || subDesc.value.length === 0 || selectedMask === null || maskInput !== selectedMask.name);
     } else {
       errorCheck = (subName.error || subDesc.error || subCidr.error);
       emptyCheck = (subName.value.length === 0 || subDesc.value.length === 0 || subCidr.value.length === 0);
     }
 
     return (errorCheck || emptyCheck);
-  }, [addBySize, selectedMask, subName, subDesc, subCidr]);
+  }, [addBySize, selectedMask, maskInput, subName, subDesc, subCidr]);
 
   useEffect(() => {
     if (external) {
@@ -192,7 +195,7 @@ export default function AddSubnet(props) {
       let availableMasks = cidrMasks.filter((opt) => opt.value >= currentMask && opt.value <= 29);
 
       setMaskOptions(availableMasks);
-      setSelectedMask(availableMasks.length >= 1 ? availableMasks[1] : availableMasks[0]);
+      setSelectedMask(defaultMask(availableMasks));
     } else {
       setSelectedMask(null);
       setMaskInput("");
@@ -304,31 +307,15 @@ export default function AddSubnet(props) {
           <Box sx={{ width: "80%", minHeight: 64 }}>
             {mode === "auto" ? (
               <Box sx={{ display: "flex", justifyContent: "center" }}>
-                <Autocomplete
-                  forcePopupIcon={false}
+                <MaskPicker
                   id="cidr-mask-max"
-                  size="small"
+                  label="Size"
                   options={maskOptions || []}
-                  getOptionLabel={(option) => option.name}
-                  inputValue={maskInput}
-                  onInputChange={(_, newInputValue) => setMaskInput(newInputValue)}
                   value={selectedMask}
-                  onChange={(_, newValue) => setSelectedMask(newValue)}
+                  onChange={setSelectedMask}
+                  inputValue={maskInput}
+                  onInputChange={setMaskInput}
                   sx={{ width: '7ch' }}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Size"
-                      placeholder="Size"
-                      variant="standard"
-                    />
-                  )}
-                  slotProps={{
-                    listbox: {
-                      style: { maxHeight: "15rem" },
-                      position: "bottom-start"
-                    }
-                  }}
                 />
               </Box>
             ) : (
@@ -348,7 +335,7 @@ export default function AddSubnet(props) {
                   <TextField
                     autoFocus
                     error={subCidr.value.length > 0 && subCidr.error}
-                    margin="dense"
+                    size="small"
                     id="cidr"
                     label="CIDR"
                     placeholder="x.x.x.x/x"

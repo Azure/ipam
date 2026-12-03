@@ -5,6 +5,7 @@ import { useLocation } from "react-router";
 import { useSnackbar } from "notistack";
 
 import DraggablePaper from "@/components/DraggablePaper";
+import MaskPicker from "@/components/MaskPicker";
 
 import {
   Box,
@@ -18,7 +19,6 @@ import {
   DialogContent,
   FormGroup,
   FormControlLabel,
-  Autocomplete,
   Switch,
   ToggleButton,
   ToggleButtonGroup,
@@ -139,11 +139,11 @@ export default function AddReservation(props) {
 
   useEffect(() => {
     const descError = description.error;
-    const maskError = checked ? !mask : false;
+    const maskError = checked ? (!mask || maskInput !== mask.name) : false;
     const cidrError = !checked ? cidr.error : false;
 
     setInvalidForm(descError || maskError || cidrError);
-  }, [checked, description, mask, cidr]);
+  }, [checked, description, mask, maskInput, cidr]);
 
   useEffect(() => {
     if (selectedBlock) {
@@ -233,31 +233,15 @@ export default function AddReservation(props) {
           <Box sx={{ width: "80%", minHeight: 80 }}>
           {mode === "auto" ? (
             <Box sx={{ display: "flex", flexDirection: "row", alignItems: "flex-end", justifyContent: "center", gap: 3 }}>
-              <Autocomplete
-                forcePopupIcon={false}
+              <MaskPicker
                 id="cidr-mask-max"
-                size="small"
+                label="Mask"
                 options={maskOptions || []}
-                getOptionLabel={(option) => option.name}
-                inputValue={maskInput}
-                onInputChange={(_, newInputValue) => setMaskInput(newInputValue)}
                 value={mask}
-                onChange={(_, newValue) => setMask(newValue)}
+                onChange={setMask}
+                inputValue={maskInput}
+                onInputChange={setMaskInput}
                 sx={{ width: '7ch', flexShrink: 0 }}
-                renderInput={(params) => (
-                  <TextField
-                    {...params}
-                    label="Mask"
-                    placeholder="Mask"
-                    variant="standard"
-                  />
-                )}
-                slotProps={{
-                  listbox: {
-                    style: { maxHeight: "15rem" },
-                    position: "bottom-start"
-                  }
-                }}
               />
               <FormGroup>
                 <FormControlLabel
@@ -284,7 +268,8 @@ export default function AddReservation(props) {
               </FormGroup>
             </Box>
           ) : (
-            <Box sx={{ display: "flex", justifyContent: "center" }}>
+            // As tall as the Auto row, which its two switches set, so CIDR sits where Mask does
+            <Box sx={{ display: "flex", alignItems: "flex-end", justifyContent: "center", minHeight: 52 }}>
               <Tooltip
                 arrow
                 disableFocusListener
@@ -299,7 +284,7 @@ export default function AddReservation(props) {
                 <TextField
                   autoFocus
                   error={cidr.value ? cidr.error : false}
-                  margin="dense"
+                  size="small"
                   id="cidr"
                   label="CIDR"
                   placeholder="x.x.x.x/x"

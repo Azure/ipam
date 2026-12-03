@@ -430,7 +430,7 @@ The **Create Reservation** dialog gives you two ways to specify the CIDR range. 
 
 **Auto (default):**
 
-Azure IPAM finds the next available CIDR range of the requested size. Choose a **Mask** from the list, which only offers masks that fit the Block's CIDR range. You can also turn on two search options:
+Azure IPAM finds the next available CIDR range of the requested size. Choose a **Mask** from the list, which only offers masks that fit the Block's CIDR range, or type its number, such as `26`, to pick it. You can also turn on two search options:
 
 - **Reverse Search:** When turned on, Azure IPAM allocates from the *end* of the Block rather than the beginning. This is useful when you want to keep the beginning of the Block available for larger allocations.
 - **Smallest CIDR:** When turned on, Azure IPAM uses the *smallest available* contiguous block that fits the requested size, rather than the first one it finds. This helps avoid fragmenting large open ranges.
@@ -593,7 +593,7 @@ A dialog opens for the new External Network:
 - **Name:** a unique name for the External Network, up to 64 characters of letters, numbers, underscores, hyphens and periods
 - **Description:** a description of the External Network, up to 128 characters of letters, numbers, spaces, underscores, hyphens, slashes and periods
 - **CIDR:** use the **Allocation Mode** toggle to choose how to set the range:
-  - **Auto:** choose a **Size**, and Azure IPAM assigns the next available CIDR range in the Block
+  - **Auto:** choose a **Size**, or type its number, such as `26`, and Azure IPAM assigns the next available CIDR range in the Block
   - **Manual:** enter an exact CIDR range, which must be within the Block and can't overlap existing virtual networks, Reservations or other External Networks
 
 ![Add External Network Dialog](./images/ext_add_network_dialog.png)
