@@ -310,7 +310,7 @@ const Generator = () => {
                 return isEqual(newOption, newValue);
               }
             }
-            noOptionsText={ !spaces ? "Loading..." : "No Spaces" }
+            noOptionsText={ showSubnets ? (!subscriptions ? "Loading..." : "No Subscriptions") : (!spaces ? "Loading..." : "No Spaces") }
             sx={{ width: 300 }}
             renderInput={(params) => (
               <TextField
@@ -324,7 +324,7 @@ const Generator = () => {
                     ...params.slotProps.input,
                     endAdornment: (
                       <Fragment>
-                        {!spaces ? <CircularProgress color="inherit" size={20} /> : null}
+                        {(showSubnets ? !subscriptions : !spaces) ? <CircularProgress color="inherit" size={20} /> : null}
                         {params.slotProps.input.endAdornment}
                       </Fragment>
                     ),
