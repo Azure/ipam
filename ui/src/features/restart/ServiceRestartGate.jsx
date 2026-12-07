@@ -27,10 +27,10 @@ const TIMEOUT_SEC = 300; // declare the service unreachable after this
 // after a registry migration or an in-app update). The live SPA stays in memory
 // and drives the wait, then reloads to pick up the new build.
 //
-// Recovery detection polls /api/status and keys off a start time later than when
-// the baseline was read (restart confirmation) and, for updates, a changed version.
-// The baseline is read before the action that restarts the service, where the
-// caller provides it.
+// Recovery detection polls /api/status and keys off a start time later than the
+// baseline (restart confirmation) and, for updates, a changed version. The caller
+// provides the baseline from the response of the action that restarts the service,
+// which reports when the engine accepted it.
 function ServiceRestartGate() {
   const dispatch = useDispatch();
   const { active, reason, verify, baseline } = useSelector(getRestart);
@@ -82,7 +82,7 @@ function ServiceRestartGate() {
           return;
         }
 
-        // Without a baseline from before the action, take it from the first successful read,
+        // Without a baseline from the action, take it from the first successful read,
         // unless the service has already been unreachable and may have restarted since.
         if (!baselineRef.current && !sawDown) {
           baselineRef.current = restartBaseline(status);

@@ -16,9 +16,10 @@ A notification with an ``admin`` audience is only returned to callers who hold
 """
 
 import re
+from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 Severity = Literal["critical", "warning", "information"]
 Audience = Literal["all", "admin"]
@@ -99,3 +100,12 @@ class NotificationActionResult(BaseModel):
 
     status: str
     detail: str
+    # Stamped as the resolver accepts the request, before any restart it schedules runs. Whole seconds,
+    # matching the start_time in /api/status it's compared with.
+    acceptedAt: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(microsecond=0),
+        description=(
+            "When Azure IPAM accepted the request, in UTC. A remediation that restarts the service has done so "
+            "once `/api/status` reports a later `start_time`."
+        )
+    )

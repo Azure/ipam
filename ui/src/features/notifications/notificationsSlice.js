@@ -21,7 +21,7 @@ export const executeNotificationActionAsync = createAsyncThunk(
     if (action?.kind === 'resolve') {
       const result = await resolveNotification(notification.id);
 
-      return { message: result?.detail ?? 'Remediation accepted.' };
+      return { message: result?.detail ?? 'Remediation accepted.', acceptedAt: result?.acceptedAt ?? null };
     }
 
     return { message: 'Done.' };

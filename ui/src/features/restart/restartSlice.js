@@ -11,8 +11,8 @@ const initialState = {
   // such as 'version' adds a verification step (e.g. update). New reasons just
   // supply (or omit) a verify check — no per-reason code paths.
   verify: null,
-  // The service's { serverTime, startTime, version } from /api/status, read before the action
-  // that restarts it. null = the gate takes its own from its first successful poll.
+  // { since, startTime, version }: since is when the engine accepted the action that restarts the
+  // service, from that action's response. null = the gate takes its own from its first successful poll.
   baseline: null,
 };
 

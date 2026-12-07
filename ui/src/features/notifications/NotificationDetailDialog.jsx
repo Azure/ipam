@@ -25,9 +25,8 @@ import SeverityIcon from './SeverityIcon';
 import { executeNotificationActionAsync, removeNotification } from './notificationsSlice';
 import { RESTART_REASON, DEFAULT_RESTART_REASON } from './utils/notificationConstants';
 import { getAdminStatus } from '@/app/slices/ipamSlice';
-import { fetchStatus } from '@/api/ipamAPI';
 import { beginServiceRestart } from '@/features/restart/restartSlice';
-import { restartBaseline } from '@/utils/serviceRestart';
+import { acceptedBaseline } from '@/utils/serviceRestart';
 
 // Draggable detail view for a single notification. Mirrors the app's existing
 // dialog styling (plain title, no divider rules). Server actions report their
@@ -65,14 +64,6 @@ function NotificationDetailDialog({ notification, open, onClose, onDismiss }) {
   const submit = async (action) => {
     setSubmitting(true);
 
-    // Read before the action, so the restart gate compares against the service as it was
-    // even if it restarts before the gate's first poll. Without it, the gate reads its own.
-    const baseline = action.causesRestart
-      ? await fetchStatus()
-          .then(restartBaseline)
-          .catch(() => null)
-      : null;
-
     try {
       const result = await dispatch(executeNotificationActionAsync({ notification, action })).unwrap();
       enqueueSnackbar(result?.message ?? action.successText ?? 'Action completed.', { variant: 'success' });
@@ -80,10 +71,11 @@ function NotificationDetailDialog({ notification, open, onClose, onDismiss }) {
       onClose();
 
       // A remediation that restarts the service raises the full-screen gate so the
-      // user gets clear feedback while the app cycles back up.
+      // user gets clear feedback while the app cycles back up. The response reports
+      // when the engine accepted it, which the gate judges the restart against.
       if (action.causesRestart) {
         const reason = RESTART_REASON[notification.id] ?? DEFAULT_RESTART_REASON;
-        dispatch(beginServiceRestart({ reason, verify: null, baseline }));
+        dispatch(beginServiceRestart({ reason, verify: null, baseline: acceptedBaseline(result) }));
       }
     } catch (err) {
       enqueueSnackbar(action.errorText ?? err?.message ?? 'Action failed.', { variant: 'error' });
