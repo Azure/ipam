@@ -2,16 +2,20 @@ import {
   Box,
   Tooltip,
 } from "@mui/material";
+import { visuallyHidden } from '@mui/utils';
 
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 
 /**
  * AG Grid cell renderer that displays a value with an optional info icon tooltip.
  *
+ * The message is also in the cell as text only screen readers announce, as the icon is decorative and the
+ * tooltip only opens on hover.
+ *
  * cellRendererParams:
  *   condition: function(data) - returns true if the info icon should show
  *   message:   string         - tooltip text to display
- *   color:     string         - text color when condition is true
+ *   color:     string or function(theme) - text color when condition is true, as an sx color value
  */
 export default function InfoCellRenderer(props) {
   const { value, data, colDef } = props;
@@ -34,6 +38,11 @@ export default function InfoCellRenderer(props) {
       }}
     >
       {value}
+      {message && (
+        <Box component="span" sx={visuallyHidden}>
+          {`(${message})`}
+        </Box>
+      )}
       <Box
         sx={{
           display: 'flex',
