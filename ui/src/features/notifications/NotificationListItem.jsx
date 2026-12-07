@@ -10,7 +10,8 @@ import Tooltip from '@mui/material/Tooltip';
 
 import CloseIcon from '@mui/icons-material/Close';
 
-import { getSeverityColor, SeverityIcon } from './utils/severityMeta';
+import { getSeverityColor } from './utils/severityMeta';
+import SeverityIcon from './SeverityIcon';
 import { getIsRead } from './notificationsSlice';
 
 // A flat Material row: a leading unread dot, a severity-colored icon, and the

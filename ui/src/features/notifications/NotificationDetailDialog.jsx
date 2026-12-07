@@ -20,7 +20,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 
 import DraggablePaper from '@/components/DraggablePaper';
-import { getSeverityColor, SeverityIcon } from './utils/severityMeta';
+import { getSeverityColor } from './utils/severityMeta';
+import SeverityIcon from './SeverityIcon';
 import { executeNotificationActionAsync, removeNotification } from './notificationsSlice';
 import { RESTART_REASON, DEFAULT_RESTART_REASON } from './utils/notificationConstants';
 import { getAdminStatus } from '@/app/slices/ipamSlice';
