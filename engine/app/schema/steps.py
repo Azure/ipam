@@ -25,11 +25,15 @@ read-before-write) so a re-run is a harmless no-op.
 """
 
 import copy
+import json
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from azure.cosmos.exceptions import CosmosResourceNotFoundError
+from azure.cosmos.exceptions import (
+    CosmosResourceExistsError,
+    CosmosResourceNotFoundError,
+)
 from fastapi.encoders import jsonable_encoder
 from netaddr import IPAddress, IPNetwork
 
@@ -40,7 +44,6 @@ from app.routers.common.addresses import assignable_addresses
 from app.routers.common.cosmos import (
     cosmos_query,
     cosmos_replace,
-    cosmos_upsert,
     get_cosmos_container,
 )
 
@@ -53,12 +56,64 @@ class ConvergenceStep:
     apply: Callable[[], Awaitable[None]]
 
 
+# Never change this: a re-run must derive the same document IDs as the run before it.
+_BASELINE_ID_NAMESPACE = uuid.UUID("bca90291-8a1b-44bb-9645-9002103c9e7d")
+
+
+def _baseline_id(kind, entry=None, key=None):
+    """
+    Derive a stable document ID for an entry converted from a legacy singleton, from its
+    type and its own identifier, or its whole content when it has none. Every type shares
+    the tenant's partition, so the type keeps IDs from colliding across types.
+    """
+
+    if entry is None:
+        name = kind
+    elif entry.get(key):
+        name = f"{kind}:{entry[key]}"
+    else:
+        name = f"{kind}:{json.dumps(entry, sort_keys=True, default=str)}"
+
+    return str(uuid.uuid5(_BASELINE_ID_NAMESPACE, name))
+
+
+async def _create_converted(container, document):
+    """
+    Create a document converted from a legacy singleton, unless an earlier or concurrent
+    run already created it. That copy is left as it is, as the engine may have changed it.
+    Returns whether this call created it.
+    """
+
+    try:
+        await container.create_item(jsonable_encoder(document))
+    except CosmosResourceExistsError:
+        return False
+
+    return True
+
+
+async def _finish_conversion(container, legacy_id, existing):
+    """Delete a legacy singleton once its entries are copied, which a concurrent run may already have done."""
+
+    if existing:
+        logger.info("Kept {} converted {} document(s) an earlier run already created.", existing, legacy_id)
+
+    try:
+        await container.delete_item(legacy_id, partition_key=legacy_id)
+    except CosmosResourceNotFoundError:
+        pass
+
+
 async def _baseline_v4():
     """
     Pre-v4 -> v4 catch-up. Consolidates every historical ``upgrade_db()`` fixup
     so that a customer jumping from a very old version lands on the current shape
     in one shot. All operations are guarded/idempotent, so this is also a no-op
     against a brand-new (empty) database.
+
+    A legacy singleton is deleted only after all its entries are copied, so a run that
+    stops partway, or another instance running at the same time, repeats the copy. Each
+    copy gets a stable ID and is created only if missing, so a repeat never duplicates it.
     """
 
     container = get_cosmos_container()
@@ -67,21 +122,22 @@ async def _baseline_v4():
     # Legacy "spaces" singleton -> individual space documents.
     try:
         spaces_query = await container.read_item("spaces", partition_key="spaces")
+        existing = 0
 
         for space in spaces_query['spaces']:
             if 'vnets' in space:
                 del space['vnets']
 
             new_space = {
-                "id": uuid.uuid4(),
+                "id": _baseline_id("space", space, "name"),
                 "type": "space",
                 "tenant_id": tenant_id,
                 **space
             }
 
-            await cosmos_upsert(jsonable_encoder(new_space))
+            existing += not await _create_converted(container, new_space)
 
-        await container.delete_item("spaces", partition_key="spaces")
+        await _finish_conversion(container, "spaces", existing)
 
         logger.warning('Spaces database conversion complete!')
     except CosmosResourceNotFoundError:
@@ -90,18 +146,19 @@ async def _baseline_v4():
     # Legacy "users" singleton -> individual user documents.
     try:
         users_query = await container.read_item("users", partition_key="users")
+        existing = 0
 
         for user in users_query['users']:
             new_user = {
-                "id": uuid.uuid4(),
+                "id": _baseline_id("user", user, "id"),
                 "type": "user",
                 "tenant_id": tenant_id,
                 "data": user
             }
 
-            await cosmos_upsert(jsonable_encoder(new_user))
+            existing += not await _create_converted(container, new_user)
 
-        await container.delete_item("users", partition_key="users")
+        await _finish_conversion(container, "users", existing)
 
         logger.warning('Users database conversion complete!')
     except CosmosResourceNotFoundError:
@@ -112,16 +169,16 @@ async def _baseline_v4():
         admins_query = await container.read_item("admins", partition_key="admins")
 
         admin_data = {
-            "id": uuid.uuid4(),
+            "id": _baseline_id("admin"),
             "type": "admin",
             "tenant_id": tenant_id,
             "admins": admins_query['admins'],
             "exclusions": []
         }
 
-        await cosmos_upsert(jsonable_encoder(admin_data))
+        existing = int(not await _create_converted(container, admin_data))
 
-        await container.delete_item("admins", partition_key="admins")
+        await _finish_conversion(container, "admins", existing)
 
         logger.warning('Admins database conversion complete!')
     except CosmosResourceNotFoundError:
@@ -228,6 +285,10 @@ async def _baseline_v4():
             new_blocks = []
 
             for block in space_data['blocks']:
+                if 'externals' in block:
+                    new_blocks.append(block)
+                    continue
+
                 new_block = {
                     "name": block['name'],
                     "cidr": block['cidr'],
@@ -257,6 +318,10 @@ async def _baseline_v4():
                 new_externals = []
 
                 for external in block['externals']:
+                    if 'subnets' in external:
+                        new_externals.append(external)
+                        continue
+
                     new_external = {
                         "name": external['name'],
                         "desc": external['desc'],
