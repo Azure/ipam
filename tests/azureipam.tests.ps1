@@ -3206,7 +3206,38 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
         $role.name | Should -Not -BeNullOrEmpty
         $role.description | Should -Not -BeNullOrEmpty
         $role.builtIn | Should -Be $true
+        $role.permissions | Should -Not -BeNullOrEmpty
       }
+
+      $admin = $roles | Where-Object id -eq $script:adminRoleId
+      $user = $roles | Where-Object id -eq $script:userRoleId
+
+      $user.permissions -join ',' | Should -Be 'associations/read,externals/read'
+      $admin.permissions | Should -Contain 'spaces/create'
+
+      foreach ($permission in $user.permissions) {
+        $admin.permissions | Should -Contain $permission
+      }
+    }
+
+    # GET /api/roles/{roleId}
+    It 'Gets each role by its ID' {
+
+      $roles, $null = Get-ApiResource '/roles'
+
+      foreach ($role in $roles) {
+        $single, $status = Get-ApiResource "/roles/$($role.id)"
+
+        $status | Should -Be 200
+
+        ($single | ConvertTo-Json -Depth 5) | Should -Be ($role | ConvertTo-Json -Depth 5)
+      }
+    }
+
+    # GET /api/roles/{roleId}
+    It 'Returns an error getting an unknown role' {
+
+      { Get-ApiResource '/roles/00000000-0000-0000-0000-000000000000' } | Should -Throw -ExpectedMessage '*404*'
     }
   }
 }

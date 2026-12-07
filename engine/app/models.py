@@ -666,12 +666,19 @@ UserUpdate = Annotated[list[JSONPatch], None]
 ###################
 
 class RoleDefinition(BaseModel):
-    """A role that can be held in Azure IPAM."""
+    """A role that can be held in Azure IPAM, and the permissions it grants."""
 
     id: UUID = Field(description="Stable identifier, referenced by a user's `roles`. Never changes once published.")
     name: str
     description: str
     builtIn: bool = Field(description="Defined by Azure IPAM rather than created in this deployment.")
+    permissions: list[str] = Field(
+        description=(
+            "Names of the permissions the role grants, as listed in the Permissions Reference. New permissions "
+            "may be added in future releases."
+        ),
+        examples=[["associations/read", "externals/read"]]
+    )
 
 ###################
 #   TOOL MODELS   #

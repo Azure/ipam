@@ -1376,17 +1376,27 @@ The API base paths for the Users and Roles endpoints are:
 | `GET` | `/users/me` | Get your own preferences and access |
 | `PATCH` | `/users/me` | Change your own preferences |
 | `GET` | `/roles` | List the roles that can be held in Azure IPAM |
+| `GET` | `/roles/{roleId}` | Get a single role |
 
 ### Your Access
 
-`GET /users/me` reports the roles you hold in `roles`, as a list of role IDs. Look up a role's name and description in `GET /roles`, which every signed-in user can read. Role IDs never change, so use them rather than names in automation.
+`GET /users/me` reports the roles you hold in `roles`, as a list of role IDs. Look up what each role is and the permissions it grants in `GET /roles`, which every signed-in user can read. Role IDs never change, so use them rather than names in automation.
 
 | Field | Description |
 |-------|-------------|
-| `roles` | The IDs of the roles you hold. `GET /roles` lists every role with its ID, name and description |
+| `roles` | The IDs of the roles you hold. `GET /roles` lists every role with its ID, name, description and permissions |
 | `isAdmin` | Whether you're an administrator |
 
-Each role in `GET /roles` has an `id`, a `name` and `description` for display, and `builtIn`, which is `true` for the roles defined by Azure IPAM itself.
+Each role in `GET /roles` has these fields:
+
+| Field | Description |
+|-------|-------------|
+| `id` | The role's ID, which never changes |
+| `name`, `description` | For display, and may change |
+| `builtIn` | `true` for the roles defined by Azure IPAM itself |
+| `permissions` | The names of the permissions the role grants, as listed in the [Permissions Reference](/roles-permissions/permissions-reference.md). New permissions may be added in future releases, so expect names you don't recognize |
+
+`GET /roles/{roleId}` returns a single role in the same form, or `404 Not Found` if no role has that ID.
 
 ### Setup Mode
 
