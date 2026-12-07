@@ -80,7 +80,7 @@ const NO_ADDRESSES = "__none__";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',
-  color: theme.palette.mode === 'dark' ? 'cornflowerblue' : 'mediumblue'
+  color: theme.palette.spotlight
 }));
 
 const Update = styled("span")(({ theme }) => ({

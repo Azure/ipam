@@ -23,7 +23,7 @@ import { deleteSpaceAsync } from "@/app/slices/ipamSlice";
 
 const Spotlight = styled("span")(({ theme }) => ({
   fontWeight: 'bold',
-  color: theme.palette.mode === 'dark' ? 'cornflowerblue' : 'mediumblue'
+  color: theme.palette.spotlight
 }));
 
 export default function DeleteSpace(props) {
@@ -98,7 +98,7 @@ export default function DeleteSpace(props) {
                   />
                 }
                 label="Force Delete"
-                sx={{ color: "red" }}
+                sx={{ color: "error.main" }}
               />
             </FormGroup>
           </Box>

@@ -11,6 +11,7 @@ import './App.css';
 
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
+import { blue, red } from '@mui/material/colors';
 
 import { SnackbarProvider } from 'notistack';
 
@@ -39,6 +40,12 @@ function App() {
   const ipamTheme = createTheme({
     palette: {
       mode: themeMode,
+      // MUI's dark error red falls below 4.5:1 contrast on dialogs and grids, which a dark theme
+      // lightens. Red A100 is the most saturated MUI red that keeps it on every surface.
+      ...(themeMode === 'dark' && { error: { main: red.A100 } }),
+      // The name of the item a dialog acts on. The two blues share a hue, so it keeps its color
+      // across modes, and each stands apart from the button blue with 4.5:1 contrast.
+      spotlight: themeMode === 'dark' ? blue.A100 : blue[900],
       // Title bars and frames around grids use this to match the grids' own borders
       border: {
         grid: GRID_BORDER_COLORS[themeMode],

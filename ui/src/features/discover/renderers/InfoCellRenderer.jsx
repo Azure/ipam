@@ -15,7 +15,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
  * cellRendererParams:
  *   condition: function(data) - returns true if the info icon should show
  *   message:   string         - tooltip text to display
- *   color:     string or function(theme) - text color when condition is true, as an sx color value
+ *   color:     string         - text color when condition is true, as an sx color value such as 'error.main'
  */
 export default function InfoCellRenderer(props) {
   const { value, data, colDef } = props;

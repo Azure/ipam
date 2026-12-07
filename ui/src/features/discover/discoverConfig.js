@@ -479,8 +479,7 @@ export const endpoints = {
       cellRendererParams: {
         condition: (data) => data?.metadata?.orphaned,
         message: 'Orphaned Endpoint',
-        // error.main falls below 4.5:1 contrast on the dark grid, where error.light doesn't
-        color: (theme) => theme.palette.mode === 'dark' ? theme.palette.error.light : theme.palette.error.main
+        color: 'error.main'
       }
     },
     {
