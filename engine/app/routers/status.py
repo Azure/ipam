@@ -1,4 +1,5 @@
 import os
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -32,6 +33,9 @@ async def get_status(request: Request):
         "stack": globals.DEPLOYMENT_STACK,
         "environment": globals.AZURE_ENV,
         "start_time": globals.START_TIME,
+        # Lets a client judge any instance's start_time against a moment it recorded, such as just
+        # before an action that restarts the service, rather than against another instance's start_time.
+        "server_time": datetime.now(UTC).isoformat(timespec='seconds').replace('+00:00', 'Z'),
         "mode": mode
     }
 

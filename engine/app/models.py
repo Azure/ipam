@@ -757,13 +757,14 @@ class ImageDetails(BaseModel):
     image_pretty_name: str
 
 class Status(BaseModel):
-    """Runtime status of the engine including version, stack, environment, and start time."""
+    """Runtime status of the engine including version, stack, environment, start time and current time."""
 
     status: str
     version: str
     stack: str
     environment: str
     start_time: str
+    server_time: str
     mode: str | None = None
     container: ImageDetails | None = None
 

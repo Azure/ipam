@@ -522,6 +522,7 @@ Example of the full response body:
   "stack": "AppContainer",
   "environment": "AZURE_PUBLIC",
   "start_time": "2026-03-13T16:54:15Z",
+  "server_time": "2026-03-13T17:02:41Z",
   "mode": "production",
   "container": {
     "image_id": "debian",
@@ -532,7 +533,7 @@ Example of the full response body:
 }
 ```
 
-`start_time` is when the engine started (UTC), so a new value confirms the application restarted. `mode` is `production` when the engine is serving normally, `staging` on a deployment slot that hasn't been swapped into production yet, or `incompatible` when this build is too old for the data in the database.
+`start_time` is when the engine instance that answered started, and `server_time` is its current time, both in UTC. To confirm the application restarted, note `server_time` before you restart it, then check that `start_time` is later. Comparing two `start_time` values isn't enough when the application runs on more than one instance, as each instance reports its own. `mode` is `production` when the engine is serving normally, `staging` on a deployment slot that hasn't been swapped into production yet, or `incompatible` when this build is too old for the data in the database.
 
 Check that the version matches the latest release on the [Azure IPAM releases page](https://github.com/Azure/ipam/releases).
 

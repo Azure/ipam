@@ -26,6 +26,7 @@ import { RESTART_REASON, DEFAULT_RESTART_REASON } from './utils/notificationCons
 import { getAdminStatus } from '@/app/slices/ipamSlice';
 import { fetchStatus } from '@/api/ipamAPI';
 import { beginServiceRestart } from '@/features/restart/restartSlice';
+import { restartBaseline } from '@/utils/serviceRestart';
 
 // Draggable detail view for a single notification. Mirrors the app's existing
 // dialog styling (plain title, no divider rules). Server actions report their
@@ -67,7 +68,7 @@ function NotificationDetailDialog({ notification, open, onClose, onDismiss }) {
     // even if it restarts before the gate's first poll. Without it, the gate reads its own.
     const baseline = action.causesRestart
       ? await fetchStatus()
-          .then((status) => ({ startTime: status.start_time ?? null, version: status.version ?? null }))
+          .then(restartBaseline)
           .catch(() => null)
       : null;
 

@@ -16,6 +16,7 @@ import { SpinnerCircular } from 'spinners-react';
 
 import { getRestart, endServiceRestart } from './restartSlice';
 import { fetchStatus } from '@/api/ipamAPI';
+import { hasRestarted, restartBaseline } from '@/utils/serviceRestart';
 
 // --- Recovery detection ---------------------------------------------------
 const POLL_INTERVAL_MS = 5000; // how often to poll /api/status
@@ -26,9 +27,9 @@ const TIMEOUT_SEC = 300; // declare the service unreachable after this
 // after a registry migration or an in-app update). The live SPA stays in memory
 // and drives the wait, then reloads to pick up the new build.
 //
-// Recovery detection polls /api/status and keys off a changed start time
-// (restart confirmation) and, for updates, a changed version. The start time to
-// compare against is read before the action that restarts the service, where the
+// Recovery detection polls /api/status and keys off a start time later than when
+// the baseline was read (restart confirmation) and, for updates, a changed version.
+// The baseline is read before the action that restarts the service, where the
 // caller provides it.
 function ServiceRestartGate() {
   const dispatch = useDispatch();
@@ -63,8 +64,8 @@ function ServiceRestartGate() {
     return () => clearInterval(ticker);
   }, [active, baseline]);
 
-  // Recovery detection: poll /api/status and key off a changed start time
-  // (restart confirmation) and, when requested, a changed version (update verify).
+  // Recovery detection: poll /api/status and key off a start time later than the
+  // baseline (restart confirmation) and, when requested, a changed version (update verify).
   useEffect(() => {
     if (!active) {
       return undefined;
@@ -84,20 +85,15 @@ function ServiceRestartGate() {
         // Without a baseline from before the action, take it from the first successful read,
         // unless the service has already been unreachable and may have restarted since.
         if (!baselineRef.current && !sawDown) {
-          baselineRef.current = {
-            startTime: status.start_time ?? null,
-            version: status.version ?? null,
-          };
+          baselineRef.current = restartBaseline(status);
           return;
         }
 
         const before = baselineRef.current;
 
-        // A new start time proves a restart. A failed poll stands in only where there's no start
-        // time to compare, as a brief network error before the restart would otherwise end the wait.
-        const restarted = before?.startTime
-          ? (status.start_time ?? null) !== before.startTime
-          : sawDown;
+        // A failed poll stands in only where there's no time to compare, as a brief network error
+        // before the restart would otherwise end the wait.
+        const restarted = hasRestarted(status, before, sawDown);
 
         if (!restarted) {
           return;
