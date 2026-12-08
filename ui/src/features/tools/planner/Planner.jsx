@@ -149,9 +149,9 @@ const Planner = () => {
         }
 
         const data = vNets.reduce((vAcc, vCurr) => {
-          if (vCurr['parent_containers']?.length) {
-            vCurr['parent_containers'].forEach((container) => {
-              const block = blocks.find((block) => block.name === container.block && block['parent_space'] === container.space);
+          if (vCurr['parentContainers']?.length) {
+            vCurr['parentContainers'].forEach((container) => {
+              const block = blocks.find((block) => block.name === container.block && block['parentSpace'] === container.space);
 
               // Guard against block not being found
               if (!block) {
@@ -169,8 +169,8 @@ const Planner = () => {
 
               const temp = {
                 ...vCurr,
-                parent_space: container.space,
-                parent_block: container.block,
+                parentSpace: container.space,
+                parentBlock: container.block,
                 prefixes: blockPrefixes
               };
 
@@ -179,8 +179,8 @@ const Planner = () => {
           } else {
             const temp = {
               ...vCurr,
-              parent_space: null,
-              parent_block: null
+              parentSpace: null,
+              parentBlock: null
             }
 
             vAcc.push(temp)
@@ -211,8 +211,8 @@ const Planner = () => {
   useEffect(() => {
     if(vNetData) {
       showAll
-      ? setVNetOptions(orderBy(vNetData, ['subscription_name', 'name'], ['asc', 'asc']))
-      : setVNetOptions(orderBy(vNetData.filter(v => v.parent_space !== null), ['parent_space', 'parent_block', 'name'], ['asc', 'asc', 'asc']));
+      ? setVNetOptions(orderBy(vNetData, ['subscriptionName', 'name'], ['asc', 'asc']))
+      : setVNetOptions(orderBy(vNetData.filter(v => v.parentSpace !== null), ['parentSpace', 'parentBlock', 'name'], ['asc', 'asc', 'asc']));
     } else {
       setVNetOptions([]);
     }
@@ -273,7 +273,7 @@ const Planner = () => {
             forcePopupIcon={false}
             size="small"
             options={vNetOptions}
-            groupBy={(option) => showAll ? option.subscription_name : `${option.parent_space} ➜ ${option.parent_block}`}
+            groupBy={(option) => showAll ? option.subscriptionName : `${option.parentSpace} ➜ ${option.parentBlock}`}
             getOptionLabel={(option) => option.name}
             inputValue={vNetInput}
             onInputChange={(event, newInputValue) => setVNetInput(newInputValue)}

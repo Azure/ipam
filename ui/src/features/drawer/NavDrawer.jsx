@@ -404,7 +404,7 @@ export default function NavDrawer() {
           if(value !== undefined && value !== null) {
             const newKey = key.replace(/([a-zA-Z])(?=[A-Z])/g, '$1_').toLowerCase();
 
-            if(!exclusions.includes(newKey)) {
+            if(!exclusions.includes(key)) {
               const titleKey = getTitleCase(newKey);
               const keyNoun = Array.isArray(value) ? plural(titleKey) : singular(titleKey);
 
@@ -459,11 +459,11 @@ export default function NavDrawer() {
     var newSearchData = [];
 
     if(vNets) {
-      const vNetExclusions = ['id', 'peerings', 'resv', 'type', 'subnets', 'size', 'used', 'available', 'utilization', 'parent_containers', 'parent_spaces', 'subscription_id', 'subscription_name', 'tenant_id', 'metadata'];
+      const vNetExclusions = ['id', 'peerings', 'resv', 'type', 'subnets', 'size', 'used', 'available', 'utilization', 'parentContainers', 'parentSpaces', 'subscriptionId', 'subscriptionName', 'tenantId', 'metadata'];
       const vNetFiltered = objToFilter(vNets, 'Virtual Networks', '/discover/vnet', vNetExclusions);
       const vNetResults = orderBy(vNetFiltered, 'phrase', 'asc');
 
-      const subnetExclusions = ['id', 'vnet_id', 'size', 'used', 'available', 'utilization', 'subscription_id', 'tenant_id', 'metadata'];
+      const subnetExclusions = ['id', 'vnetId', 'size', 'used', 'available', 'utilization', 'subscriptionId', 'tenantId', 'metadata'];
       const subnetFiltered = objToFilter(subnets, 'Subnets', '/discover/subnet', subnetExclusions);
       const subnetResults = orderBy(subnetFiltered, 'phrase', 'asc');
 
@@ -471,7 +471,7 @@ export default function NavDrawer() {
     }
 
     if(vHubs) {
-      const vHubExclusions = ['id', 'peerings', 'vwan_id', 'resv', 'type', 'size', 'used', 'available', 'utilization', 'parent_containers', 'parent_spaces', 'subscription_name'];
+      const vHubExclusions = ['id', 'peerings', 'vwanId', 'resv', 'type', 'size', 'used', 'available', 'utilization', 'parentContainers', 'parentSpaces', 'subscriptionName'];
       const vHubFiltered = objToFilter(vHubs, 'Virtual Hubs', '/discover/vhub', vHubExclusions);
       const vHubResults = orderBy(vHubFiltered, 'phrase', 'asc');
 
@@ -479,7 +479,7 @@ export default function NavDrawer() {
     }
 
     if(endpoints) {
-      const endpointExclusions = ['id', 'unique_id', 'vnet_id', 'subnet_id', 'subscription_id', 'tenant_id', 'metadata'];
+      const endpointExclusions = ['id', 'uniqueId', 'vnetId', 'subnetId', 'subscriptionId', 'tenantId', 'metadata'];
       const endpointFiltered = objToFilter(endpoints, 'Endpoints', '/discover/endpoint', endpointExclusions);
       const endpointResults = orderBy(endpointFiltered, 'phrase', 'asc');
 

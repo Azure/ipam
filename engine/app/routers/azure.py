@@ -96,8 +96,8 @@ async def get_subscriptions_sdk(credentials, *, tenant_id=None, include_excluded
             "id": poll.id,
             "name": poll.display_name,
             "type": quota_type,
-            "subscription_id": poll.subscription_id,
-            "tenant_id": poll.tenant_id
+            "subscriptionId": poll.subscription_id,
+            "tenantId": poll.tenant_id
         }
 
         subscriptions.append(sub)
@@ -117,7 +117,7 @@ async def update_vhub_data(token, hubs, *, scope):
     for hub in hubs:
         network_client = NetworkManagementClient(
             credential=creds,
-            subscription_id=hub['subscription_id'],
+            subscription_id=hub['subscriptionId'],
             base_url=azure_arm_url,
             credential_scopes=[azure_arm_scope],
             transport=globals.SHARED_TRANSPORT
@@ -126,16 +126,16 @@ async def update_vhub_data(token, hubs, *, scope):
         hub['peerings'] = []
 
         try:
-            async for poll in network_client.hub_virtual_network_connections.list(hub['resource_group'], hub['name']):
+            async for poll in network_client.hub_virtual_network_connections.list(hub['resourceGroup'], hub['name']):
                 connection_data = {
                     "name": poll.name,
-                    "remote_network": poll.remote_virtual_network.id,
+                    "remoteNetwork": poll.remote_virtual_network.id,
                     "state": "Connected"
                 }
 
                 hub['peerings'].append(connection_data)
         except HttpResponseError:
-            logger.error("Error fetching vWAN Hub connections on subscription {}".format(hub['subscription_id']))
+            logger.error("Error fetching vWAN Hub connections on subscription {}".format(hub['subscriptionId']))
             pass
 
         await network_client.close()
@@ -192,7 +192,7 @@ async def get_vmss_list_sdk_helper(credentials, subscription, list):
 
     compute_client = ComputeManagementClient(
         credential=credentials,
-        subscription_id=subscription['subscription_id'],
+        subscription_id=subscription['subscriptionId'],
         base_url=azure_arm_url,
         credential_scopes=[azure_arm_scope],
         transport=globals.SHARED_TRANSPORT
@@ -211,14 +211,14 @@ async def get_vmss_list_sdk_helper(credentials, subscription, list):
                 "name": poll.name,
                 "id": poll.id,
                 "size": poll.sku.name,
-                "resource_group_name": rg_name,
-                "resource_group_id": rg_id,
+                "resourceGroupName": rg_name,
+                "resourceGroupId": rg_id,
                 "subscription": subscription
             }
 
             list.append(vmss_data)
     except HttpResponseError:
-        logger.error("Error fetching VMSS on subscription {}".format(subscription['subscription_id']))
+        logger.error("Error fetching VMSS on subscription {}".format(subscription['subscriptionId']))
         pass
 
     await compute_client.close()
@@ -244,14 +244,14 @@ async def get_vmss_interfaces_sdk_helper(credentials, vmss, list):
 
     network_client = NetworkManagementClient(
         credential=credentials,
-        subscription_id=vmss['subscription']['subscription_id'],
+        subscription_id=vmss['subscription']['subscriptionId'],
         base_url=azure_arm_url,
         credential_scopes=[azure_arm_scope],
         transport=globals.SHARED_TRANSPORT
     )
 
     try:
-        async for poll in network_client.network_interfaces.list_virtual_machine_scale_set_network_interfaces(vmss['resource_group_name'], vmss['name']):
+        async for poll in network_client.network_interfaces.list_virtual_machine_scale_set_network_interfaces(vmss['resourceGroupName'], vmss['name']):
             for ip_config in poll.ip_configurations:
                 # ARM does not guarantee the casing of resource ID segments.
                 vnet_name_search = re.search(r"(?<=virtualNetworks/).*(?=/subnets)", ip_config.subnet.id, re.IGNORECASE)
@@ -264,24 +264,24 @@ async def get_vmss_interfaces_sdk_helper(credentials, vmss, list):
                 subnet_name = subnet_name_search.group(0)
 
                 vmss_num_search = re.search(r"(?<=virtualMachines/).*", poll.virtual_machine.id, re.IGNORECASE)
-                vmss_vm_num = vmss_num_search.group(0)
+                vmss_instance_id = vmss_num_search.group(0)
 
                 vmss_data = {
-                    "name": (vmss['name'] + '_' + vmss_vm_num),
+                    "name": (vmss['name'] + '_' + vmss_instance_id),
                     "id": poll.virtual_machine.id,
-                    "private_ip": ip_config.private_ip_address,
-                    "resource_group": vmss['resource_group_name'],
-                    "subscription_id": vmss['subscription']['subscription_id'],
-                    "tenant_id": vmss['subscription']['tenant_id'],
-                    "vnet_name": vnet_name,
-                    "vnet_id": vnet_id,
-                    "subnet_name": subnet_name,
-                    "subnet_id": ip_config.subnet.id,
+                    "privateIp": ip_config.private_ip_address,
+                    "resourceGroup": vmss['resourceGroupName'],
+                    "subscriptionId": vmss['subscription']['subscriptionId'],
+                    "tenantId": vmss['subscription']['tenantId'],
+                    "vnetName": vnet_name,
+                    "vnetId": vnet_id,
+                    "subnetName": subnet_name,
+                    "subnetId": ip_config.subnet.id,
                     "metadata": {
                         "size": vmss['size'],
-                        "vmss_name": vmss['name'],
-                        "vmss_vm_num": vmss_vm_num,
-                        "vmss_id": vmss['id']
+                        "vmssName": vmss['name'],
+                        "vmssInstanceId": vmss_instance_id,
+                        "vmssId": vmss['id']
                     }
                 }
 
@@ -299,7 +299,7 @@ async def get_factory_endpoints_sdk(credentials, factories):
     factory_map = {}
 
     for factory in factories:
-        factory_map.setdefault(factory['subscription_id'], []).append(factory)
+        factory_map.setdefault(factory['subscriptionId'], []).append(factory)
 
     azure_arm_url = f'https://{globals.AZURE_ARM_URL}'
     azure_arm_scope = f'{azure_arm_url}/.default'
@@ -314,11 +314,11 @@ async def get_factory_endpoints_sdk(credentials, factories):
         )
 
         for factory in factory_map[subscription]:
-          async for poll in data_factory_client.private_end_point_connections.list_by_factory(factory['resource_group'], factory['name']):
+          async for poll in data_factory_client.          private_end_point_connections.list_by_factory(factory['resourceGroup'], factory['name']):
               factory_data = {
                   "name": factory['name'],
                   "id": factory['id'],
-                  "private_endpoint_id": poll.properties.private_endpoint.id,
+                            "privateEndpointId": poll.properties.private_endpoint.id,
               }
 
               factory_list.append(factory_data)
@@ -367,7 +367,7 @@ async def fetch_vnets(token, tenant_id, *, scope):
         {
             'space': space['name'],
             'block': block['name'],
-            'vnet_ids': {v['id'].lower() for v in block['vnets']}
+            'vnetIds': {v['id'].lower() for v in block['vnets']}
         }
         for space in space_query for block in space['blocks']
     ]
@@ -393,9 +393,9 @@ async def fetch_vnets(token, tenant_id, *, scope):
         vnet['used'] = total_used
 
         # A network can sit in Blocks across several Spaces, so each Block is paired with its own Space.
-        vnet['parent_containers'] = [
+        vnet['parentContainers'] = [
             {'space': x['space'], 'block': x['block']}
-            for x in ip_blocks if vnet['id'].lower() in x['vnet_ids']
+            for x in ip_blocks if vnet['id'].lower() in x['vnetIds']
         ]
 
         updated_vnet_list.append(vnet)
@@ -449,7 +449,7 @@ async def get_subnet(
     #         "type": "BAS"
     #     },
     #     {
-    #         "field": "appgw_config",
+    #         "field": "appgwConfig",
     #         "oper": "is not",
     #         "value": None,
     #         "type": "AGW"
@@ -473,7 +473,7 @@ async def get_subnet(
         #     if(check):
         #         subnet["type"] = map_item["type"]
 
-        # del subnet['appgw_config']
+        # del subnet['appgwConfig']
 
         updated_subnet_list.append(subnet)
 
@@ -489,7 +489,7 @@ async def fetch_vhubs(token, tenant_id, *, scope):
         {
             'space': space['name'],
             'block': block['name'],
-            'vnet_ids': {v['id'].lower() for v in block['vnets']}
+            'vnetIds': {v['id'].lower() for v in block['vnets']}
         }
         for space in space_query for block in space['blocks']
     ]
@@ -504,9 +504,9 @@ async def fetch_vhubs(token, tenant_id, *, scope):
         hub['used'] = None
 
         # A network can sit in Blocks across several Spaces, so each Block is paired with its own Space.
-        hub['parent_containers'] = [
+        hub['parentContainers'] = [
             {'space': x['space'], 'block': x['block']}
-            for x in ip_blocks if hub['id'].lower() in x['vnet_ids']
+            for x in ip_blocks if hub['id'].lower() in x['vnetIds']
         ]
 
         updated_vhub_list.append(hub)
@@ -555,16 +555,16 @@ async def fetch_networks(token, tenant_id, *, scope):
         for peering in vwan['peerings']:
             # Hub peerings come from the ARM SDK while the networks come from Resource Graph, and the
             # two APIs do not agree on resource ID casing.
-            target_vnet = next((x for x in networks[0] if x['id'].lower() == peering['remote_network'].lower()), None)
+            target_vnet = next((x for x in networks[0] if x['id'].lower() == peering['remoteNetwork'].lower()), None)
 
             if target_vnet:
                 # Hub names may contain periods, so the generated HV_<hub>_ transit network that Azure
                 # peers the vNET to is matched as a substring rather than a pattern.
                 peering_match = "virtualnetworks/hv_{}_".format(vwan['name'].lower())
-                target_peering = next((x for x in target_vnet['peerings'] if peering_match in x['remote_network'].lower()), None)
+                target_peering = next((x for x in target_vnet['peerings'] if peering_match in x['remoteNetwork'].lower()), None)
 
                 if target_peering:
-                    target_peering['remote_network'] = vwan['id']
+                    target_peering['remoteNetwork'] = vwan['id']
 
     results = [item for sublist in networks for item in sublist]
 
@@ -688,15 +688,15 @@ async def vmss(
     results = []
 
     for scale_set in vm_scale_sets:
-        if "private_ips" not in scale_set:
-            if scale_set.get("private_ip"):
+        if "privateIps" not in scale_set:
+            if scale_set.get("privateIp"):
                 results.append(scale_set)
             continue
 
-        for private_ip in scale_set["private_ips"] or []:
+        for private_ip in scale_set["privateIps"] or []:
             new_vmss = copy.deepcopy(scale_set)
-            del new_vmss["private_ips"]
-            new_vmss["private_ip"] = private_ip
+            del new_vmss["privateIps"]
+            new_vmss["privateIp"] = private_ip
             results.append(new_vmss)
 
     return results
@@ -814,10 +814,10 @@ async def lb(
     return results
 
 @router.get(
-    "/vhub_ep",
+    "/vhubEndpoint",
     summary = "Get All Virtual Hub Endpoints"
 )
-async def vhub_ep(
+async def vhub_endpoint(
     token: str = Depends(get_token_auth_header),
     scope: AzureScope = Depends(get_azure_scope)
 ):
@@ -878,7 +878,7 @@ async def multi(
     tasks.append(asyncio.create_task(multi_helper(apim, result_list, token=token, scope=scope)))
     tasks.append(asyncio.create_task(multi_helper(lb, result_list, token=token, scope=scope)))
     tasks.append(asyncio.create_task(multi_helper(nic, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(vhub_ep, result_list, token=token, scope=scope)))
+    tasks.append(asyncio.create_task(multi_helper(vhub_endpoint, result_list, token=token, scope=scope)))
 
     await asyncio.gather(*tasks)
 

@@ -126,6 +126,21 @@ Read the token with `Depends(get_token_auth_header)` rather than parsing the `Au
 
 For guidance on obtaining a token and calling the API, see the [API](/api/README.md) documentation.
 
+## Naming API Fields
+
+Use camelCase for every name the API exposes: JSON fields, query parameters and path segments. The same applies to the columns an Azure Resource Graph query returns and to the fields the UI adds to API data, since both end up beside the API's own fields.
+
+- **Write acronyms as ordinary words.** Use `privateIp` and `vnetId`, not `privateIP` or `vNetId`. This follows the [Azure REST API Guidelines](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#json-field-name-casing).
+- **Spell out abbreviations.** Use `managementGroupId` and `privateEndpointName`, not `mgId` or `peName`. Keep the Azure terms Azure IPAM already uses throughout its API: `vnet`, `vhub`, `vwan`, `vmss`, `ip`, `id` and `cidr`.
+- **Keep Resource Graph's own column names.** Project `resourceGroup`, `subscriptionId` and `tenantId` as they are, rather than renaming them.
+- **Keep each language's own style for code.** Python variables and functions follow PEP 8, so only the names that cross the API boundary are camelCase. In the UI, everything is camelCase, apart from values defined elsewhere, such as MSAL error codes.
+
+Clients convert names mechanically, and only words convert cleanly in both directions. A converter turns `vNetName` into `v_net_name`, so a client that maps names by rule, such as the Azure IPAM Terraform provider, reads the wrong field. A published name can't change without breaking that automation, so choose it with this rule before the endpoint is published.
+
+Cosmos DB documents are the exception. Every document keeps its `tenant_id` field, because `/tenant_id` is the container's partition key path, and changing it means moving every document to a new container. The response models never return it.
+
+> **NOTE:** A few published fields, such as `resource_group` on expanded networks, predate this rule. The engine names them in camelCase and publishes the earlier name with `serialization_alias`, so renaming them stays a deliberate change to the published API.
+
 ## HTTP Clients and Sovereign Clouds
 
 Use `aiohttp` for outbound HTTP requests. Both `requests` and `httpx` are banned, and ruff enforces the ban.

@@ -127,7 +127,7 @@ const Associations = () => {
     { field: "name", headerName: "Name", flex: 1, tooltip: refusalTooltip },
     { field: "type", headerName: "Type", flex: 0.45, tooltip: refusalTooltip },
     { field: "resource_group", headerName: "Resource Group", flex: 1, tooltip: refusalTooltip },
-    { field: "subscription_name", headerName: "Subscription Name", flex: 1, tooltip: refusalTooltip },
+    { field: "subscriptionName", headerName: "Subscription Name", flex: 1, tooltip: refusalTooltip },
     { field: "subscription_id", headerName: "Subscription ID", flex: 1, hide: true, tooltip: refusalTooltip },
     {
       field: "prefixes",
@@ -207,7 +207,7 @@ const Associations = () => {
 
   useEffect(() => {
     if (selectedSpace && selectedBlock) {
-      if (selectedBlock.parent_space !== selectedSpace.name) {
+      if (selectedBlock.parentSpace !== selectedSpace.name) {
         setSelectedBlock(null);
       }
     }
@@ -247,7 +247,7 @@ const Associations = () => {
       prefixes: ["ErrNotFound"],
       subnets: [],
       resource_group: resourceGroup ? resourceGroup.toLowerCase() : 'Unknown',
-      subscription_name: subscription ? subscriptions.find(sub => sub.subscription_id === subscription)?.name || 'Unknown' : 'Unknown',
+      subscriptionName: subscription ? subscriptions.find(sub => sub.subscriptionId === subscription)?.name || 'Unknown' : 'Unknown',
       subscription_id: subscription || 'Unknown',
       tenant_id: null,
       active: false
@@ -262,12 +262,12 @@ const Associations = () => {
         try {
           if (!silent) setRefreshing(true);
 
-          var missing_data = [];
-          var data = await fetchBlockAvailable(selectedBlock.parent_space, selectedBlock.name);
+          var missingData = [];
+          var data = await fetchBlockAvailable(selectedBlock.parentSpace, selectedBlock.name);
 
           data.forEach((item) => {
             item['type'] = item.id.includes(vNetPattern) ? "vNET" : item.id.includes(vHubPattern) ? "vHUB" : "Unknown";
-            item['subscription_name'] = subscriptions.find(sub => sub.subscription_id === item.subscription_id)?.name || 'Unknown';
+            item['subscriptionName'] = subscriptions.find(sub => sub.subscriptionId === item.subscription_id)?.name || 'Unknown';
             item['active'] = true;
           });
 
@@ -275,10 +275,10 @@ const Associations = () => {
           const missing = blockVnets.map(vnet => vnet.id).filter(item => !data.map(a => a.id.toLowerCase()).includes(item.toLowerCase()));
 
           missing.forEach((item) => {
-            missing_data.push(mockVNet(item));
+            missingData.push(mockVNet(item));
           });
 
-          const newVNetData = [...sortBy(missing_data, 'name'), ...sortBy(data, 'name')]
+          const newVNetData = [...sortBy(missingData, 'name'), ...sortBy(data, 'name')]
 
           setVNets(newVNetData);
 
@@ -306,7 +306,7 @@ const Associations = () => {
       try {
         setSending(true);
         await dispatch(replaceBlockNetworksAsync({
-          space: selectedBlock.parent_space,
+          space: selectedBlock.parentSpace,
           block: selectedBlock.name,
           body: selectedRows.map(row => row.id)
         })).unwrap();
@@ -493,11 +493,11 @@ const Associations = () => {
             disabled={selectedSpace === null || refreshing}
             forcePopupIcon={false}
             size="small"
-            options={(blocks && selectedSpace) ? sortBy(blocks.filter((x) => x.parent_space === selectedSpace.name), 'name') : []}
+            options={(blocks && selectedSpace) ? sortBy(blocks.filter((x) => x.parentSpace === selectedSpace.name), 'name') : []}
             getOptionLabel={(option) => option.name}
             inputValue={blockInput}
             onInputChange={(event, newInputValue) => setBlockInput(newInputValue)}
-            value={(selectedBlock?.parent_space === selectedSpace?.name) ? selectedBlock : null}
+            value={(selectedBlock?.parentSpace === selectedSpace?.name) ? selectedBlock : null}
             onChange={(event, newValue) => setSelectedBlock(newValue)}
             isOptionEqualToValue={
               (option, value) => {

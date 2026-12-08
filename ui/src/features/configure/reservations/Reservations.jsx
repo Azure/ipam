@@ -400,7 +400,7 @@ const Reservations = () => {
 
   useEffect(() => {
     if (selectedSpace && selectedBlock) {
-      if (selectedBlock.parent_space !== selectedSpace.name) {
+      if (selectedBlock.parentSpace !== selectedSpace.name) {
         setSelectedBlock(null);
       }
     }
@@ -437,7 +437,7 @@ const Reservations = () => {
     (async () => {
       try {
         setSending(true);
-        await dispatch(deleteBlockResvsAsync({ space: selectedBlock.parent_space, block: selectedBlock.name, body: selectedRows.map(r => r.id) }));
+        await dispatch(deleteBlockResvsAsync({ space: selectedBlock.parentSpace, block: selectedBlock.name, body: selectedRows.map(r => r.id) }));
         setSelectedRows([]);
         enqueueSnackbar("Successfully removed IP Block reservation(s)", { variant: "success" });
       } catch (e) {
@@ -549,11 +549,11 @@ const Reservations = () => {
               disabled={selectedSpace === null}
               forcePopupIcon={false}
               size="small"
-              options={(blocks && selectedSpace) ? sortBy(blocks.filter((x) => x.parent_space === selectedSpace.name), 'name') : []}
+              options={(blocks && selectedSpace) ? sortBy(blocks.filter((x) => x.parentSpace === selectedSpace.name), 'name') : []}
               getOptionLabel={(option) => option.name}
               inputValue={blockInput}
               onInputChange={(event, newInputValue) => setBlockInput(newInputValue)}
-              value={(selectedBlock?.parent_space === selectedSpace?.name) ? selectedBlock : null}
+              value={(selectedBlock?.parentSpace === selectedSpace?.name) ? selectedBlock : null}
               onChange={(event, newValue) => setSelectedBlock(newValue)}
               isOptionEqualToValue={
                 (option, value) => {

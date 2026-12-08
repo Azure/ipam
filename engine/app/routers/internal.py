@@ -111,7 +111,7 @@ async def tree(
                         block_item['value'] -= vnet_item['value']
 
                         subnets = [item for sublist in subnet_list for item in sublist]
-                        vnet_subnets = list(filter(lambda x: x['vnet_id'].lower() == vnet['id'].lower(), subnets))
+                        vnet_subnets = list(filter(lambda x: x['vnetId'].lower() == vnet['id'].lower(), subnets))
 
                         if len(vnet_subnets) > 0:
                             vnet_item['children'] = []
@@ -124,7 +124,7 @@ async def tree(
                                 vnet_item['value'] -= subnet_item['value']
 
                                 endpoints = [item for sublist in endpoint_list for item in sublist]
-                                subnet_endpoints = list(filter(lambda x: x['subnet_id'].lower() == subnet['id'].lower(), endpoints))
+                                subnet_endpoints = list(filter(lambda x: x['subnetId'].lower() == subnet['id'].lower(), endpoints))
                                 unique_subnet_endpoints = list({x['id']: x for x in subnet_endpoints}.values())
 
                                 if len(subnet_endpoints) > 0:
@@ -133,7 +133,7 @@ async def tree(
                                         endpoint_item = {
                                             "name": endpoint['name'],
                                             "value": sum(se['name'] == endpoint['name'] for se in subnet_endpoints),
-                                            "ip": endpoint['private_ip']
+                                            "ip": endpoint['privateIp']
                                         }
                                         subnet_item['value'] -= endpoint_item['value']
 

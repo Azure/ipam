@@ -58,7 +58,7 @@ const GridBody = styled("div")({
 
 const columns = [
   { name: "name", header: "Name", defaultFlex: 1 },
-  { name: "parent_space", header: "Parent Space", defaultFlex: 1 },
+  { name: "parentSpace", header: "Parent Space", defaultFlex: 1 },
   { name: "cidr", header: "CIDR", defaultFlex: 0.75 },
 ];
 
@@ -99,7 +99,7 @@ export default function Blocks(props) {
   // Sync selection when blocks data changes
   useEffect(() => {
     if(blocks && selectedBlock && selectedSpace) {
-      const currentBlock = blocks.find(block => (block.name === selectedBlock.name) && (block.parent_space === selectedSpace.name));
+      const currentBlock = blocks.find(block => (block.name === selectedBlock.name) && (block.parentSpace === selectedSpace.name));
 
       if(!currentBlock) {
         setSelectedBlock(null);
@@ -170,7 +170,7 @@ export default function Blocks(props) {
 
   // Compute row data for the grid
   const rowData = useMemo(() => {
-    return (selectedSpace && blocks) ? blocks.filter((block) => block.parent_space === selectedSpace.name) : [];
+    return (selectedSpace && blocks) ? blocks.filter((block) => block.parentSpace === selectedSpace.name) : [];
   }, [selectedSpace, blocks]);
 
   return (

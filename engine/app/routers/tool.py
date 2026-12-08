@@ -126,9 +126,9 @@ async def next_available_subnet(
     next_cidr = list(available_block.subnet(req.size))[next_selector]
 
     new_cidr = {
-        "vnet_name": target['name'],
-        "resource_group": target['resource_group'],
-        "subscription_id": target['subscription_id'],
+        "vnetName": target['name'],
+        "resourceGroup": target['resourceGroup'],
+        "subscriptionId": target['subscriptionId'],
         "cidr": str(next_cidr)
     }
 
@@ -295,7 +295,7 @@ async def cidr_check(
         # Overlap is always computed from every network, but a network that isn't associated with a
         # Block belongs to Azure, so a non-admin learns the space is in use without learning what uses it.
         if not grants.can(Permission.AZURE_READ_ALL) and not item['containers']:
-            for field in ('name', 'id', 'resource_group', 'subscription_id', 'tenant_id'):
+            for field in ('name', 'id', 'resourceGroup', 'subscriptionId', 'tenantId'):
                 item[field] = None
 
     return overlap

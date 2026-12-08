@@ -155,7 +155,7 @@ export default function Externals() {
 
   useEffect(() => {
     if (selectedSpace && selectedBlock) {
-      if (selectedBlock.parent_space !== selectedSpace.name) {
+      if (selectedBlock.parentSpace !== selectedSpace.name) {
         setSelectedBlock(null);
       }
     }
@@ -260,11 +260,11 @@ export default function Externals() {
                 disabled={selectedSpace === null}
                 forcePopupIcon={false}
                 size="small"
-                options={(blocks && selectedSpace) ? sortBy(blocks.filter((block) => block.parent_space === selectedSpace.name), 'name') : []}
+                options={(blocks && selectedSpace) ? sortBy(blocks.filter((block) => block.parentSpace === selectedSpace.name), 'name') : []}
                 getOptionLabel={(option) => option.name}
                 inputValue={blockInput}
                 onInputChange={(event, newInputValue) => setBlockInput(newInputValue)}
-                value={(selectedBlock?.parent_space === selectedSpace?.name) ? selectedBlock : null}
+                value={(selectedBlock?.parentSpace === selectedSpace?.name) ? selectedBlock : null}
                 onChange={(event, newValue) => setSelectedBlock(newValue)}
                 isOptionEqualToValue={
                   (option, value) => {

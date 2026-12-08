@@ -165,7 +165,7 @@ export default function EditNetwork(props) {
 
       if(space && block && networks) {
         blockNetworks = networks?.reduce((acc, curr) => {
-          const inBlock = curr['parent_containers']?.some((container) => (
+          const inBlock = curr['parentContainers']?.some((container) => (
             container.space === space && container.block === block.name
           ));
 

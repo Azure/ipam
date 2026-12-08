@@ -274,7 +274,7 @@ async def add_exclusions(
     """
 
     subscription_list = await arg_query(None, argquery.SUBSCRIPTION, scope=AzureScope.SYSTEM)
-    invalid_subscriptions = [str(x) for x in exclusions if str(x) not in [y['subscription_id'] for y in subscription_list]]
+    invalid_subscriptions = [str(x) for x in exclusions if str(x) not in [y['subscriptionId'] for y in subscription_list]]
 
     if invalid_subscriptions:
         raise HTTPException(status_code=400, detail="One or more invalid subscriptions id's provided.")
@@ -314,7 +314,7 @@ async def update_exclusions(
     """
 
     subscription_list = await arg_query(None, argquery.SUBSCRIPTION, scope=AzureScope.SYSTEM)
-    invalid_subscriptions = [str(x) for x in exclusions if str(x) not in [y['subscription_id'] for y in subscription_list]]
+    invalid_subscriptions = [str(x) for x in exclusions if str(x) not in [y['subscriptionId'] for y in subscription_list]]
 
     if invalid_subscriptions:
         raise HTTPException(status_code=400, detail="One or more invalid subscriptions id's provided.")

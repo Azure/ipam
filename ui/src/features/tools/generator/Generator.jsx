@@ -158,7 +158,7 @@ const Generator = () => {
 
   useEffect(() => {
     if (selectedSpace && selectedBlock) {
-      if (selectedBlock.parent_space !== selectedSpace.name) {
+      if (selectedBlock.parentSpace !== selectedSpace.name) {
         setSelectedBlock(null);
       }
     }
@@ -186,7 +186,7 @@ const Generator = () => {
 
   useEffect(() => {
     if (subscriptions && selectedSubscription) {
-      const subscriptionIndex = subscriptions.findIndex((x) => x.subscription_id === selectedSubscription.subscription_id);
+      const subscriptionIndex = subscriptions.findIndex((x) => x.subscriptionId === selectedSubscription.subscriptionId);
 
       if (subscriptionIndex > -1) {
         if (!isEqual(subscriptions[subscriptionIndex], selectedSubscription)) {
@@ -217,7 +217,7 @@ const Generator = () => {
 
   useEffect(() => {
     if (vNets && selectedSubscription) {
-      setNetworks(vNets.filter((x) => x.subscription_id === selectedSubscription.subscription_id));
+      setNetworks(vNets.filter((x) => x.subscriptionId === selectedSubscription.subscriptionId));
     }
   }, [selectedSubscription, vNets]);
 
@@ -338,7 +338,7 @@ const Generator = () => {
 
               return (
                 <li key={ showSubnets ? option.id: option.name } {...optionProps}>
-                  { showSubnets ? `${option.name} (${option.subscription_id})` : option.name }
+                  { showSubnets ? `${option.name} (${option.subscriptionId})` : option.name }
                 </li>
               );
             }}

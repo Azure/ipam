@@ -390,7 +390,7 @@ function parseNets(data, subscriptions) {
     const resourceGroup = vnet.id.match(resourceGroupPattern)[0];
     const subscriptionId = vnet.id.match(subscriptionPattern)[0];
 
-    const subscriptionName = subscriptions.find(sub => sub.subscription_id === subscriptionId)?.name || 'Unknown';
+    const subscriptionName = subscriptions.find(sub => sub.subscriptionId === subscriptionId)?.name || 'Unknown';
 
     visibleNets.push(vnet.id);
 
@@ -419,10 +419,10 @@ function parseNets(data, subscriptions) {
   });
 
   const missing = [...new Set(data.map((vnet) => vnet.peerings).flat())];
-  const uniqueMissing = [...new Map(missing.map((item) => [item["remote_network"], item])).values()];
+  const uniqueMissing = [...new Map(missing.map((item) => [item["remoteNetwork"], item])).values()];
 
   uniqueMissing.forEach((peer) => {
-    if(!visibleNets.includes(peer.remote_network)) {
+    if(!visibleNets.includes(peer.remoteNetwork)) {
       const vNetPattern = "/Microsoft.Network/virtualNetworks/";
       const vHubPattern = "/Microsoft.Network/virtualHubs/";
 
@@ -431,21 +431,21 @@ function parseNets(data, subscriptions) {
 
       var vNetName = '';
 
-      if(peer.remote_network.includes(vNetPattern)) {
-        vNetName = peer.remote_network.substr(peer.remote_network.indexOf(vNetPattern) + vNetPattern.length, peer.remote_network.length);
+      if(peer.remoteNetwork.includes(vNetPattern)) {
+        vNetName = peer.remoteNetwork.substr(peer.remoteNetwork.indexOf(vNetPattern) + vNetPattern.length, peer.remoteNetwork.length);
       }
 
-      if(peer.remote_network.includes(vHubPattern)) {
-        vNetName = peer.remote_network.substr(peer.remote_network.indexOf(vHubPattern) + vHubPattern.length, peer.remote_network.length);
+      if(peer.remoteNetwork.includes(vHubPattern)) {
+        vNetName = peer.remoteNetwork.substr(peer.remoteNetwork.indexOf(vHubPattern) + vHubPattern.length, peer.remoteNetwork.length);
       }
 
-      const resourceGroup = peer.remote_network.match(resourceGroupPattern)[0];
-      const subscriptionId = peer.remote_network.match(subscriptionPattern)[0];
+      const resourceGroup = peer.remoteNetwork.match(resourceGroupPattern)[0];
+      const subscriptionId = peer.remoteNetwork.match(subscriptionPattern)[0];
 
-      const subscriptionName = subscriptions.find(sub => sub.subscription_id === subscriptionId)?.name || 'Unknown';
+      const subscriptionName = subscriptions.find(sub => sub.subscriptionId === subscriptionId)?.name || 'Unknown';
 
       let node = {
-        name: peer.remote_network,
+        name: peer.remoteNetwork,
         value: 1,
         detail: {
           vNetName: vNetName,
@@ -490,26 +490,26 @@ function parseNets(data, subscriptions) {
         sourceVnetName = item.id.substr(item.id.indexOf(vHubPattern) + vHubPattern.length, item.id.length);
       }
 
-      if(peer.remote_network.includes(vNetPattern)) {
-        targetVnetName = peer.remote_network.substr(peer.remote_network.indexOf(vNetPattern) + vNetPattern.length, peer.remote_network.length);
+      if(peer.remoteNetwork.includes(vNetPattern)) {
+        targetVnetName = peer.remoteNetwork.substr(peer.remoteNetwork.indexOf(vNetPattern) + vNetPattern.length, peer.remoteNetwork.length);
       }
 
-      if(peer.remote_network.includes(vHubPattern)) {
-        targetVnetName = peer.remote_network.substr(peer.remote_network.indexOf(vHubPattern) + vHubPattern.length, peer.remote_network.length);
+      if(peer.remoteNetwork.includes(vHubPattern)) {
+        targetVnetName = peer.remoteNetwork.substr(peer.remoteNetwork.indexOf(vHubPattern) + vHubPattern.length, peer.remoteNetwork.length);
       }
 
       const sourceResourceGroup = item.id.match(resourceGroupPattern)[0];
-      const targetResourceGroup = peer.remote_network.match(resourceGroupPattern)[0];
+      const targetResourceGroup = peer.remoteNetwork.match(resourceGroupPattern)[0];
 
       const sourceSubscriptionId = item.id.match(subscriptionPattern)[0];
-      const targetSubscriptionId = peer.remote_network.match(subscriptionPattern)[0];
+      const targetSubscriptionId = peer.remoteNetwork.match(subscriptionPattern)[0];
 
-      const sourceSubscriptionName = subscriptions.find(sub => sub.subscription_id === sourceSubscriptionId)?.name || 'Unknown';
-      const targetSubscriptionName = subscriptions.find(sub => sub.subscription_id === targetSubscriptionId)?.name || 'Unknown';
+      const sourceSubscriptionName = subscriptions.find(sub => sub.subscriptionId === sourceSubscriptionId)?.name || 'Unknown';
+      const targetSubscriptionName = subscriptions.find(sub => sub.subscriptionId === targetSubscriptionId)?.name || 'Unknown';
 
       const data = {
         source: item.id,
-        target: peer.remote_network,
+        target: peer.remoteNetwork,
         detail: {
           sourceVnetName: sourceVnetName,
           targetVnetName: targetVnetName,

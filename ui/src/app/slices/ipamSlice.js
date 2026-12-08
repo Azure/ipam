@@ -60,9 +60,9 @@ const initialState = {
 // networks, so the ID and IP alone don't identify a row. The subnet makes the key unique.
 function withEndpointKeys(endpoints) {
   return endpoints.map((endpoint, index) => {
-    // Use index as fallback when private_ip is null to ensure uniqueness
-    const ipPart = endpoint.private_ip ?? `idx${index}`;
-    endpoint.uniqueId = `${endpoint.id}@${endpoint.subnet_id}@${ipPart}`;
+    // Use index as fallback when privateIp is null to ensure uniqueness
+    const ipPart = endpoint.privateIp ?? `idx${index}`;
+    endpoint.uniqueId = `${endpoint.id}@${endpoint.subnetId}@${ipPart}`;
 
     return endpoint;
   });
@@ -422,7 +422,7 @@ export const updateMeAsync = createAsyncThunk(
  * to be reapplied whenever either name changes, or the identity goes stale.
  */
 const setBlockId = (block) => {
-  block.id = `${block.name}@${block.parent_space}`;
+  block.id = `${block.name}@${block.parentSpace}`;
 
   return block;
 };
@@ -457,7 +457,7 @@ export const ipamSlice = createSlice({
           }
 
           space.blocks.map((block) => {
-            block.parent_space = space.name;
+            block.parentSpace = space.name;
             block.available = (block.size - block.used);
             block.utilization = Math.round((block.used / block.size) * 100);
 
@@ -497,16 +497,16 @@ export const ipamSlice = createSlice({
 
           if(spaceName !== updatedSpace.name) {
             state.spaces[spaceIndex].blocks = state.spaces[spaceIndex].blocks.map((block) => {
-              if(block.parent_space === spaceName) {
-                block.parent_space = updatedSpace.name;
+              if(block.parentSpace === spaceName) {
+                block.parentSpace = updatedSpace.name;
               }
 
               return setBlockId(block);
             });
 
             const renameSpace = (network) => {
-              if(Array.isArray(network.parent_containers)) {
-                network.parent_containers = network.parent_containers.map((container) => (
+              if(Array.isArray(network.parentContainers)) {
+                network.parentContainers = network.parentContainers.map((container) => (
                   container.space === spaceName ? { ...container, space: updatedSpace.name } : container
                 ));
               }
@@ -545,7 +545,7 @@ export const ipamSlice = createSlice({
 
         newBlock.size = 0;
         newBlock.used = 0;
-        newBlock.parent_space = spaceName;
+        newBlock.parentSpace = spaceName;
         newBlock.available = 0;
         newBlock.utilization = 0;
 
@@ -571,8 +571,8 @@ export const ipamSlice = createSlice({
 
             if(blockName !== updatedBlock.name) {
               const renameBlock = (network) => {
-                if(Array.isArray(network.parent_containers)) {
-                  network.parent_containers = network.parent_containers.map((container) => (
+                if(Array.isArray(network.parentContainers)) {
+                  network.parentContainers = network.parentContainers.map((container) => (
                     container.space === spaceName && container.block === blockName
                       ? { ...container, block: updatedBlock.name }
                       : container
@@ -623,20 +623,20 @@ export const ipamSlice = createSlice({
           }
         }
 
-        // The engine derives parent_containers by cross referencing the Space
+        // The engine derives parentContainers by cross referencing the Space
         // documents, so the networks are patched here rather than refetched.
         // Azure reports resource IDs with inconsistent casing.
         const associated = new Set(action.payload.map((network) => network.id.toLowerCase()));
 
         const reassociate = (network) => {
-          const containers = Array.isArray(network.parent_containers) ? network.parent_containers : [];
+          const containers = Array.isArray(network.parentContainers) ? network.parentContainers : [];
 
           // This Block is dropped and re-added, so the payload decides membership.
           const others = containers.filter((container) => (
             !(container.space === spaceName && container.block === blockName)
           ));
 
-          network.parent_containers = associated.has(network.id.toLowerCase())
+          network.parentContainers = associated.has(network.id.toLowerCase())
             ? [...others, { space: spaceName, block: blockName }]
             : others;
 
@@ -872,11 +872,11 @@ export const ipamSlice = createSlice({
               name: subnet.name,
               id: `${vnet.id}/subnets/${subnet.name}`,
               prefix: subnet.prefix,
-              resource_group: vnet.resource_group,
-              subscription_id: vnet.subscription_id,
-              tenant_id: vnet.tenant_id,
-              vnet_name: vnet.name,
-              vnet_id: vnet.id,
+              resourceGroup: vnet.resourceGroup,
+              subscriptionId: vnet.subscriptionId,
+              tenantId: vnet.tenantId,
+              vnetName: vnet.name,
+              vnetId: vnet.id,
               used: subnet.used,
               size: subnet.size,
               available: (subnet.size - subnet.used),
@@ -948,11 +948,11 @@ export const ipamSlice = createSlice({
               name: subnet.name,
               id: `${vnet.id}/subnets/${subnet.name}`,
               prefix: subnet.prefix,
-              resource_group: vnet.resource_group,
-              subscription_id: vnet.subscription_id,
-              tenant_id: vnet.tenant_id,
-              vnet_name: vnet.name,
-              vnet_id: vnet.id,
+              resourceGroup: vnet.resourceGroup,
+              subscriptionId: vnet.subscriptionId,
+              tenantId: vnet.tenantId,
+              vnetName: vnet.name,
+              vnetId: vnet.id,
               used: subnet.used,
               size: subnet.size,
               available: (subnet.size - subnet.used),
@@ -993,7 +993,7 @@ export const ipamSlice = createSlice({
             }
 
             space.blocks.map((block) => {
-              block.parent_space = space.name;
+              block.parentSpace = space.name;
               block.available = (block.size - block.used);
               block.utilization = Math.round((block.used / block.size) * 100);
 
@@ -1034,11 +1034,11 @@ export const ipamSlice = createSlice({
                 name: subnet.name,
                 id: `${vnet.id}/subnets/${subnet.name}`,
                 prefix: subnet.prefix,
-                resource_group: vnet.resource_group,
-                subscription_id: vnet.subscription_id,
-                tenant_id: vnet.tenant_id,
-                vnet_name: vnet.name,
-                vnet_id: vnet.id,
+                resourceGroup: vnet.resourceGroup,
+                subscriptionId: vnet.subscriptionId,
+                tenantId: vnet.tenantId,
+                vnetName: vnet.name,
+                vnetId: vnet.id,
                 used: subnet.used,
                 size: subnet.size,
                 available: (subnet.size - subnet.used),
@@ -1185,11 +1185,11 @@ export const selectUpdatedVNets = createSelector(
     return vnets?.map((vnet) => {
       var newVNet = cloneDeep(vnet);
 
-      newVNet.subscription_name = subscriptions?.find((x) => x.subscription_id === vnet.subscription_id)?.name || 'Unknown';
+      newVNet.subscriptionName = subscriptions?.find((x) => x.subscriptionId === vnet.subscriptionId)?.name || 'Unknown';
 
-      // Flattened projections of parent_containers, for grid display, filtering and search.
-      newVNet.parent_spaces = uniq(vnet.parent_containers?.map((container) => container.space) ?? []);
-      newVNet.parent_blocks = vnet.parent_containers?.map((container) => container.block) ?? [];
+      // Flattened projections of parentContainers, for grid display, filtering and search.
+      newVNet.parentSpaces = uniq(vnet.parentContainers?.map((container) => container.space) ?? []);
+      newVNet.parentBlocks = vnet.parentContainers?.map((container) => container.block) ?? [];
 
       return newVNet;
     });
@@ -1202,11 +1202,11 @@ export const selectUpdatedVHubs = createSelector(
     return vhubs?.map((vhub) => {
       var newVHub = cloneDeep(vhub);
 
-      newVHub.subscription_name = subscriptions?.find((x) => x.subscription_id === vhub.subscription_id)?.name || 'Unknown';
+      newVHub.subscriptionName = subscriptions?.find((x) => x.subscriptionId === vhub.subscriptionId)?.name || 'Unknown';
 
-      // Flattened projections of parent_containers, for grid display, filtering and search.
-      newVHub.parent_spaces = uniq(vhub.parent_containers?.map((container) => container.space) ?? []);
-      newVHub.parent_blocks = vhub.parent_containers?.map((container) => container.block) ?? [];
+      // Flattened projections of parentContainers, for grid display, filtering and search.
+      newVHub.parentSpaces = uniq(vhub.parentContainers?.map((container) => container.space) ?? []);
+      newVHub.parentBlocks = vhub.parentContainers?.map((container) => container.block) ?? [];
 
       return newVHub;
     });
@@ -1219,7 +1219,7 @@ export const selectUpdatedSubnets = createSelector(
     return subnets?.map((subnet) => {
       var newSubnet = cloneDeep(subnet);
 
-      newSubnet.subscription_name = subscriptions?.find((x) => x.subscription_id === subnet.subscription_id)?.name || 'Unknown';
+      newSubnet.subscriptionName = subscriptions?.find((x) => x.subscriptionId === subnet.subscriptionId)?.name || 'Unknown';
 
       return newSubnet;
     });
@@ -1232,7 +1232,7 @@ export const selectUpdatedEndpoints = createSelector(
     return endpoints?.map((endpoint) => {
       var newEndpoint = cloneDeep(endpoint);
 
-      newEndpoint.subscription_name = subscriptions?.find((x) => x.subscription_id === endpoint.subscription_id)?.name || 'Unknown';
+      newEndpoint.subscriptionName = subscriptions?.find((x) => x.subscriptionId === endpoint.subscriptionId)?.name || 'Unknown';
 
       return newEndpoint;
     });
@@ -1245,7 +1245,7 @@ export const selectUpdatedNetworks = createSelector(
     return networks?.map((network) => {
       var newNetwork = cloneDeep(network);
 
-      newNetwork.subscription_name = subscriptions?.find((x) => x.subscription_id === network.subscription_id)?.name || 'Unknown';
+      newNetwork.subscriptionName = subscriptions?.find((x) => x.subscriptionId === network.subscriptionId)?.name || 'Unknown';
 
       return newNetwork;
     });
@@ -1273,16 +1273,16 @@ const blockDrillKey = (block, space) => drillKey(`${block}@${space}`);
 export const selectDrillIndex = createSelector(
   [selectBlocks, selectVNets, selectVHubs, selectSubnets, selectEndpoints],
   (blocks, vnets, vhubs, subnets, endpoints) => ({
-    blocksBySpace: new Set(blocks?.map((b) => drillKey(b.parent_space)).filter(Boolean) ?? []),
+    blocksBySpace: new Set(blocks?.map((b) => drillKey(b.parentSpace)).filter(Boolean) ?? []),
     vnetsByBlock: new Set(
-      vnets?.flatMap((v) => v.parent_containers?.map((c) => blockDrillKey(c.block, c.space)) ?? []) ?? []
+      vnets?.flatMap((v) => v.parentContainers?.map((c) => blockDrillKey(c.block, c.space)) ?? []) ?? []
     ),
     vhubsByBlock: new Set(
-      vhubs?.flatMap((v) => v.parent_containers?.map((c) => blockDrillKey(c.block, c.space)) ?? []) ?? []
+      vhubs?.flatMap((v) => v.parentContainers?.map((c) => blockDrillKey(c.block, c.space)) ?? []) ?? []
     ),
-    subnetsByVNet: new Set(subnets?.map((s) => drillKey(s.vnet_id)).filter(Boolean) ?? []),
-    endpointsBySubnet: new Set(endpoints?.map((e) => drillKey(e.subnet_id)).filter(Boolean) ?? []),
-    endpointsByNetwork: new Set(endpoints?.map((e) => drillKey(e.vnet_id)).filter(Boolean) ?? [])
+    subnetsByVNet: new Set(subnets?.map((s) => drillKey(s.vnetId)).filter(Boolean) ?? []),
+    endpointsBySubnet: new Set(endpoints?.map((e) => drillKey(e.subnetId)).filter(Boolean) ?? []),
+    endpointsByNetwork: new Set(endpoints?.map((e) => drillKey(e.vnetId)).filter(Boolean) ?? [])
   })
 );
 

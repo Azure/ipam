@@ -111,10 +111,10 @@ export default function Exclusions() {
 
   const columns = useMemo(() => [
     { field: "name", headerName: "Subscription Name", flex: 1 },
-    { field: "subscription_id", headerName: "Subscription ID", flex: 1 },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 1 },
     { field: "type", headerName: "Subscription Type", flex: 0.75 },
-    { field: "mg_name", headerName: "Management Group Name", flex: 0.75 },
-    { field: "mg_id", headerName: "Management Group ID", flex: 0.75, hide: true }
+    { field: "managementGroupName", headerName: "Management Group Name", flex: 0.75 },
+    { field: "managementGroupId", headerName: "Management Group ID", flex: 0.75, hide: true }
   ], []);
 
   const gridData = useMemo(() => {
@@ -151,7 +151,7 @@ export default function Exclusions() {
           const exclusions = await getExclusions();
 
           exclusions.forEach(exclusion => {
-            var targetSub = subscriptions.find((sub) => sub.subscription_id === exclusion);
+            var targetSub = subscriptions.find((sub) => sub.subscriptionId === exclusion);
 
             if(targetSub) {
               excluded[targetSub.id] = targetSub;
@@ -189,7 +189,7 @@ export default function Exclusions() {
       try {
         setSending(true);
         let selectedValues = Object.values(selected);
-        let update = selectedValues.map(item => item.subscription_id);
+        let update = selectedValues.map(item => item.subscriptionId);
         await replaceExclusions(update);
         enqueueSnackbar("Successfully updated exclusions", { variant: "success" });
         setLoadedExclusions(selected);

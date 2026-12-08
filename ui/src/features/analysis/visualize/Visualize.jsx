@@ -360,7 +360,7 @@ function parseTree(spaces, vnets, vhubs, endpoints) {
         used: space.used
       },
       children: space.blocks.map((block) => {
-        let vhub_children = block.vnets.reduce((results, vnet) => {
+        let vhubChildren = block.vnets.reduce((results, vnet) => {
           const target = vhubs.find((x) => x.id === vnet.id);
 
           if(target) {
@@ -369,27 +369,27 @@ function parseTree(spaces, vnets, vhubs, endpoints) {
               value: {
                 type: 'vhub',
                 name: target.name,
-                parentVWan: target.vwan_name,
-                resourceGroup: target.resource_group,
-                subscriptionId: target.subscription_id,
-                subscriptionName: target.subscription_name,
-                tentantId: target.tenant_id,
+                parentVWan: target.vwanName,
+                resourceGroup: target.resourceGroup,
+                subscriptionId: target.subscriptionId,
+                subscriptionName: target.subscriptionName,
+                tenantId: target.tenantId,
                 prefix: target.prefixes.toString(),
                 size: target.size
               },
               children: endpoints.filter((endpoint) => {
-                return endpoint.vnet_id !== null &&
-                  endpoint.vnet_id.toLowerCase() === target.id.toLocaleLowerCase();
+                return endpoint.vnetId !== null &&
+                  endpoint.vnetId.toLowerCase() === target.id.toLocaleLowerCase();
               }).map((endpoint) => {
                 return {
                   name: endpoint.name,
                   value: {
                     type: 'endpoint',
-                    privateIp: endpoint.private_ip,
-                    resourceGroup: endpoint.resource_group,
-                    subscriptionId: endpoint.subscription_id,
-                    subscriptionName: target.subscription_name,
-                    tentantId: endpoint.tenant_id
+                    privateIp: endpoint.privateIp,
+                    resourceGroup: endpoint.resourceGroup,
+                    subscriptionId: endpoint.subscriptionId,
+                    subscriptionName: target.subscriptionName,
+                    tenantId: endpoint.tenantId
                   }
                 };
               }),
@@ -399,7 +399,7 @@ function parseTree(spaces, vnets, vhubs, endpoints) {
           return results;
         }, []);
 
-        let vnet_children = block.vnets.reduce((results, vnet) => {
+        let vnetChildren = block.vnets.reduce((results, vnet) => {
           const target = vnets.find((x) => x.id === vnet.id);
 
           if(target) {
@@ -408,10 +408,10 @@ function parseTree(spaces, vnets, vhubs, endpoints) {
               value: {
                 type: 'vnet',
                 name: target.name,
-                resourceGroup: target.resource_group,
-                subscriptionId: target.subscription_id,
-                subscriptionName: target.subscription_name,
-                tentantId: target.tenant_id,
+                resourceGroup: target.resourceGroup,
+                subscriptionId: target.subscriptionId,
+                subscriptionName: target.subscriptionName,
+                tenantId: target.tenantId,
                 prefixes: target.prefixes,
                 size: target.size,
                 used: target.used
@@ -424,27 +424,27 @@ function parseTree(spaces, vnets, vhubs, endpoints) {
                   value: {
                     type: 'subnet',
                     name: subnet.name,
-                    resourceGroup: target.resource_group,
-                    subscriptionId: target.subscription_id,
-                    subscriptionName: target.subscription_name,
-                    tentantId: target.tenant_id,
+                    resourceGroup: target.resourceGroup,
+                    subscriptionId: target.subscriptionId,
+                    subscriptionName: target.subscriptionName,
+                    tenantId: target.tenantId,
                     prefix: subnet.prefix,
                     size: subnet.size,
                     used: subnet.used
                   },
                   children: endpoints.filter((endpoint) => {
-                    return endpoint.subnet_id !== null &&
-                      endpoint.subnet_id.toLowerCase() === subnetId.toLocaleLowerCase();
+                    return endpoint.subnetId !== null &&
+                      endpoint.subnetId.toLowerCase() === subnetId.toLocaleLowerCase();
                   }).map((endpoint) => {
                     return {
                       name: endpoint.name,
                       value: {
                         type: 'endpoint',
-                        privateIp: endpoint.private_ip,
-                        resourceGroup: endpoint.resource_group,
-                        subscriptionId: endpoint.subscription_id,
-                        subscriptionName: target.subscription_name,
-                        tentantId: endpoint.tenant_id
+                        privateIp: endpoint.privateIp,
+                        resourceGroup: endpoint.resourceGroup,
+                        subscriptionId: endpoint.subscriptionId,
+                        subscriptionName: target.subscriptionName,
+                        tenantId: endpoint.tenantId
                       }
                     };
                   }),
@@ -465,7 +465,7 @@ function parseTree(spaces, vnets, vhubs, endpoints) {
             size: block.size,
             used: block.used
           },
-          children: concat(vnet_children, vhub_children)
+          children: concat(vnetChildren, vhubChildren)
         };
       }),
     };

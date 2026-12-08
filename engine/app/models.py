@@ -232,12 +232,14 @@ class BlockedBy(BaseModel):
 class NetworkExpand(BaseModel):
     """A network resource with expanded details including its prefixes and Azure resource context."""
 
+    # The engine names these fields in camelCase, but published responses still return them in
+    # snake_case, so changing the published API stays a deliberate step of its own.
     name: str
     id: str
     prefixes: list[str]
-    resource_group: str
-    subscription_id: str
-    tenant_id: str
+    resourceGroup: str = Field(serialization_alias="resource_group")
+    subscriptionId: str = Field(serialization_alias="subscription_id")
+    tenantId: str = Field(serialization_alias="tenant_id")
 
 class NetworkExpandBlocked(BaseModel):
     """A network resource with expanded details and the External Network(s) and/or Reservation(s) overlapping its prefixes."""
@@ -245,9 +247,9 @@ class NetworkExpandBlocked(BaseModel):
     name: str
     id: str
     prefixes: list[str]
-    resource_group: str
-    subscription_id: str
-    tenant_id: str
+    resourceGroup: str = Field(serialization_alias="resource_group")
+    subscriptionId: str = Field(serialization_alias="subscription_id")
+    tenantId: str = Field(serialization_alias="tenant_id")
     # Required rather than defaulted, so an unblocked response cannot match this model.
     blocked_by: list[BlockedBy]
 
@@ -258,9 +260,9 @@ class VNetExpand(BaseModel):
     id: str
     prefixes: list[str]
     subnets: list[Subnet]
-    resource_group: str
-    subscription_id: str
-    tenant_id: str
+    resourceGroup: str = Field(serialization_alias="resource_group")
+    subscriptionId: str = Field(serialization_alias="subscription_id")
+    tenantId: str = Field(serialization_alias="tenant_id")
 
 class VNetExpandUtil(BaseModel):
     """A Virtual Network with expanded details and address utilization (total and used address counts)."""
@@ -269,9 +271,9 @@ class VNetExpandUtil(BaseModel):
     id: str
     prefixes: list[str]
     subnets: list[SubnetUtil]
-    resource_group: str
-    subscription_id: str
-    tenant_id: str
+    resourceGroup: str = Field(serialization_alias="resource_group")
+    subscriptionId: str = Field(serialization_alias="subscription_id")
+    tenantId: str = Field(serialization_alias="tenant_id")
     size: int
     used: int
 
@@ -507,7 +509,7 @@ class VNetPeering(BaseModel):
     """A peering connection from a Virtual Network to a remote network."""
 
     name: str
-    remote_network: str
+    remoteNetwork: str
     state: str
 
 class VWanHub(BaseModel):
@@ -516,12 +518,12 @@ class VWanHub(BaseModel):
     name: str
     id: str
     prefix: IPv4Network
-    vwan_name: str
-    vwan_id: str
-    parent_containers: list[CIDRContainer] = []
-    resource_group: str
-    subscription_id: UUID
-    tenant_id: str
+    vwanName: str
+    vwanId: str
+    parentContainers: list[CIDRContainer] = []
+    resourceGroup: str
+    subscriptionId: UUID
+    tenantId: str
     peerings: list[VNetPeering]
     size: int
 
@@ -532,9 +534,9 @@ class AzureNetwork(BaseModel):
     id: str
     type: str
     prefixes: list[IPv4Network]
-    resource_group: str
-    subscription_id: UUID
-    tenant_id: str
+    resourceGroup: str
+    subscriptionId: UUID
+    tenantId: str
     peerings: list[VNetPeering]
     size: int
     used: int | None = None
@@ -704,9 +706,10 @@ class SubnetCIDRReq(BaseModel):
 class NewSubnetCIDR(BaseModel):
     """Response describing an available CIDR for a new subnet within a Virtual Network."""
 
-    vnet_name: str
-    resource_group: str
-    subscription_id: str
+    # Published in snake_case for now, like NetworkExpand.
+    vnetName: str = Field(serialization_alias="vnet_name")
+    resourceGroup: str = Field(serialization_alias="resource_group")
+    subscriptionId: str = Field(serialization_alias="subscription_id")
     cidr: str
 
 class NewVNetCIDR(BaseModel):
@@ -727,11 +730,12 @@ class CIDRCheckRes(BaseModel):
     For non-admin callers, the identity fields are null when the network isn't associated with a Block.
     """
 
+    # Published in snake_case for now, like NetworkExpand.
     name: str | None
     id: str | None
-    resource_group: str | None
-    subscription_id: UUID | None
-    tenant_id: UUID | None
+    resourceGroup: str | None = Field(serialization_alias="resource_group")
+    subscriptionId: UUID | None = Field(serialization_alias="subscription_id")
+    tenantId: UUID | None = Field(serialization_alias="tenant_id")
     prefixes: list[IPv4Network]
     containers: list[CIDRContainer]
 

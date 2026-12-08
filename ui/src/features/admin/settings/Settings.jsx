@@ -104,7 +104,7 @@ export default function Settings() {
       try {
         setSending(true);
         let selectedValues = Object.values(selected);
-        let update = selectedValues.map(item => item.subscription_id);
+        let update = selectedValues.map(item => item.subscriptionId);
         // await replaceExclusions(update);
         enqueueSnackbar("Successfully updated exclusions", { variant: "success" });
         // setLoadedExclusions(selected);

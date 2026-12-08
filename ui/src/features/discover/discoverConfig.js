@@ -65,15 +65,15 @@ const containerFilterParams = { textMatcher: arrayTextMatcher };
 // mean a blended Block/Space column that exists only to serve this filter, so
 // the extra rows are accepted instead. Note the drill-down icon itself is exact.
 const blockChildFilter = [
-  { field: 'parent_spaces', valueFrom: 'parent_space' },
-  { field: 'parent_blocks', valueFrom: 'name' }
+  { field: 'parentSpaces', valueFrom: 'parentSpace' },
+  { field: 'parentBlocks', valueFrom: 'name' }
 ];
 
 // A vNet name is unique only within its resource group and subscription.
 const vnetChildFilter = [
-  { field: 'vnet_name', valueFrom: 'name' },
-  { field: 'resource_group', valueFrom: 'resource_group' },
-  { field: 'subscription_id', valueFrom: 'subscription_id' }
+  { field: 'vnetName', valueFrom: 'name' },
+  { field: 'resourceGroup', valueFrom: 'resourceGroup' },
+  { field: 'subscriptionId', valueFrom: 'subscriptionId' }
 ];
 
 // ============================================================================
@@ -101,7 +101,7 @@ export const spaces = {
             index: 'blocksBySpace',
             keyFrom: 'name',
             // Space names are unique on their own.
-            filter: [{ field: 'parent_space', valueFrom: 'name' }]
+            filter: [{ field: 'parentSpace', valueFrom: 'name' }]
           }
         ]
       }
@@ -174,7 +174,7 @@ export const blocks = {
       filterParams: utilizationFilterParams,
       cellRenderer: ProgressCellRenderer
     },
-    { field: "parent_space", headerName: "Space", flex: 0.85 },
+    { field: "parentSpace", headerName: "Space", flex: 0.85 },
     {
       field: "size",
       headerName: "Total IP's",
@@ -197,7 +197,7 @@ export const blocks = {
     progressUsed: "used",
     fieldMap: [
       { name: "Block Name", value: "name" },
-      { name: "Space", value: "parent_space" },
+      { name: "Space", value: "parentSpace" },
       { name: "CIDR Block", value: "cidr" }
     ],
     showLink: false
@@ -236,7 +236,7 @@ export const vnets = {
       cellRenderer: ProgressCellRenderer
     },
     {
-      field: "parent_spaces",
+      field: "parentSpaces",
       headerName: "Space",
       flex: 0.75,
       valueGetter: containerValueGetter,
@@ -244,16 +244,16 @@ export const vnets = {
       filterParams: containerFilterParams
     },
     {
-      field: "parent_blocks",
+      field: "parentBlocks",
       headerName: "Block",
       flex: 0.75,
       valueGetter: containerValueGetter,
       filterValueGetter: containerFilterValueGetter,
       filterParams: containerFilterParams
     },
-    { field: "resource_group", headerName: "Resource Group", flex: 0.75, hide: true },
-    { field: "subscription_name", headerName: "Subscription Name", flex: 0.85, hide: true },
-    { field: "subscription_id", headerName: "Subscription ID", flex: 0.85, hide: true },
+    { field: "resourceGroup", headerName: "Resource Group", flex: 0.75, hide: true },
+    { field: "subscriptionName", headerName: "Subscription Name", flex: 0.85, hide: true },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 0.85, hide: true },
     {
       field: "size",
       headerName: "Total IP's",
@@ -285,12 +285,12 @@ export const vnets = {
     progressUsed: "used",
     fieldMap: [
       { name: "vNet Name", value: "name" },
-      { name: "Space(s)", value: "parent_spaces" },
-      { name: "Block(s)", value: "parent_blocks" },
+      { name: "Space(s)", value: "parentSpaces" },
+      { name: "Block(s)", value: "parentBlocks" },
       { name: "Address Space", value: "prefixes" },
-      { name: "Resource Group", value: "resource_group" },
-      { name: "Subscription Name", value: "subscription_name" },
-      { name: "Subscription ID", value: "subscription_id" },
+      { name: "Resource Group", value: "resourceGroup" },
+      { name: "Subscription Name", value: "subscriptionName" },
+      { name: "Subscription ID", value: "subscriptionId" },
       { name: "Total IP Space", value: "size" },
       { name: "Allocated IP's", value: "used" }
     ],
@@ -325,8 +325,8 @@ export const subnets = {
             // An Endpoint carries its own resource group and subscription, not
             // its parent network's, so those cannot narrow this any further.
             filter: [
-              { field: 'vnet_name', valueFrom: 'vnet_name' },
-              { field: 'subnet_name', valueFrom: 'name' }
+              { field: 'vnetName', valueFrom: 'vnetName' },
+              { field: 'subnetName', valueFrom: 'name' }
             ]
           }
         ]
@@ -340,10 +340,10 @@ export const subnets = {
       filterParams: utilizationFilterParams,
       cellRenderer: ProgressCellRenderer
     },
-    { field: "vnet_name", headerName: "Parent vNet", flex: 0.85 },
-    { field: "resource_group", headerName: "Resource Group", flex: 0.75, hide: true },
-    { field: "subscription_name", headerName: "Subscription Name", flex: 0.75, hide: true },
-    { field: "subscription_id", headerName: "Subscription ID", flex: 0.75, hide: true },
+    { field: "vnetName", headerName: "Parent vNet", flex: 0.85 },
+    { field: "resourceGroup", headerName: "Resource Group", flex: 0.75, hide: true },
+    { field: "subscriptionName", headerName: "Subscription Name", flex: 0.75, hide: true },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 0.75, hide: true },
     {
       field: "size",
       headerName: "Total IP's",
@@ -366,12 +366,12 @@ export const subnets = {
     progressUsed: "used",
     fieldMap: [
       { name: "Subnet Name", value: "name" },
-      { name: "Parent vNet", value: "vnet_name" },
+      { name: "Parent vNet", value: "vnetName" },
       { name: "Address Space", value: "prefix" },
       { name: "Subnet Type", value: "type" },
-      { name: "Resource Group", value: "resource_group" },
-      { name: "Subscription Name", value: "subscription_name" },
-      { name: "Subscription ID", value: "subscription_id" },
+      { name: "Resource Group", value: "resourceGroup" },
+      { name: "Subscription Name", value: "subscriptionName" },
+      { name: "Subscription ID", value: "subscriptionId" },
       { name: "Total IP Space", value: "size" },
       { name: "Allocated IP's", value: "used" }
     ],
@@ -403,16 +403,16 @@ export const vhubs = {
             path: '/discover/endpoint',
             index: 'endpointsByNetwork',
             keyFrom: 'id',
-            // Endpoints record a vHub under vnet_name, so this shares a namespace
+            // Endpoints record a vHub under vnetName, so this shares a namespace
             // with vNet names and cannot be narrowed any further.
-            filter: [{ field: 'vnet_name', valueFrom: 'name' }]
+            filter: [{ field: 'vnetName', valueFrom: 'name' }]
           }
         ]
       }
     },
-    { field: "vwan_name", headerName: "Parent vWAN", flex: 0.6 },
+    { field: "vwanName", headerName: "Parent vWAN", flex: 0.6 },
     {
-      field: "parent_spaces",
+      field: "parentSpaces",
       headerName: "Space",
       flex: 0.6,
       valueGetter: containerValueGetter,
@@ -420,16 +420,16 @@ export const vhubs = {
       filterParams: containerFilterParams
     },
     {
-      field: "parent_blocks",
+      field: "parentBlocks",
       headerName: "Block",
       flex: 0.6,
       valueGetter: containerValueGetter,
       filterValueGetter: containerFilterValueGetter,
       filterParams: containerFilterParams
     },
-    { field: "subscription_name", headerName: "Subscription Name", flex: 0.75, hide: true },
-    { field: "subscription_id", headerName: "Subscription ID", flex: 0.75, hide: true },
-    { field: "resource_group", headerName: "Resource Group", flex: 0.75 },
+    { field: "subscriptionName", headerName: "Subscription Name", flex: 0.75, hide: true },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 0.75, hide: true },
+    { field: "resourceGroup", headerName: "Resource Group", flex: 0.75 },
     {
       field: "prefixes",
       headerName: "Address Space",
@@ -447,13 +447,13 @@ export const vhubs = {
     progressUsed: "",
     fieldMap: [
       { name: "vHub Name", value: "name" },
-      { name: "vWAN Name", value: "vwan_name" },
-      { name: "Space(s)", value: "parent_spaces" },
-      { name: "Block(s)", value: "parent_blocks" },
+      { name: "vWAN Name", value: "vwanName" },
+      { name: "Space(s)", value: "parentSpaces" },
+      { name: "Block(s)", value: "parentBlocks" },
       { name: "Address Space", value: "prefixes" },
-      { name: "Resource Group", value: "resource_group" },
-      { name: "Subscription Name", value: "subscription_name" },
-      { name: "Subscription ID", value: "subscription_id" },
+      { name: "Resource Group", value: "resourceGroup" },
+      { name: "Subscription Name", value: "subscriptionName" },
+      { name: "Subscription ID", value: "subscriptionId" },
     ],
     showLink: true
   }
@@ -483,22 +483,22 @@ export const endpoints = {
       }
     },
     {
-      field: "vnet_name",
+      field: "vnetName",
       headerName: "Parent Network",
       flex: 0.75,
       valueFormatter: naValueFormatter
     },
     {
-      field: "subnet_name",
+      field: "subnetName",
       headerName: "Parent Subnet",
       flex: 0.75,
       valueFormatter: naValueFormatter
     },
-    { field: "resource_group", headerName: "Resource Group", flex: 0.75 },
-    { field: "subscription_name", headerName: "Subscription Name", flex: 0.75, hide: true },
-    { field: "subscription_id", headerName: "Subscription ID", flex: 0.75, hide: true },
+    { field: "resourceGroup", headerName: "Resource Group", flex: 0.75 },
+    { field: "subscriptionName", headerName: "Subscription Name", flex: 0.75, hide: true },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 0.75, hide: true },
     {
-      field: "private_ip",
+      field: "privateIp",
       headerName: "Private IP",
       flex: 0.35,
       valueFormatter: naValueFormatter
@@ -512,20 +512,20 @@ export const endpoints = {
       { name: "Endpoint Name", value: "name" },
       { name: "Kind", value: "metadata.kind" },
       { name: "Type", value: "metadata.type" },
-      { name: "Parent Network", value: "vnet_name" },
-      { name: "Parent Subnet", value: "subnet_name" },
-      { name: "Private IP", value: "private_ip" },
-      { name: "Public IP", value: "metadata.public_ip" },
-      { name: "Resource Group", value: "resource_group" },
-      { name: "Subscription Name", value: "subscription_name" },
-      { name: "Subscription ID", value: "subscription_id" },
+      { name: "Parent Network", value: "vnetName" },
+      { name: "Parent Subnet", value: "subnetName" },
+      { name: "Private IP", value: "privateIp" },
+      { name: "Public IP", value: "metadata.publicIp" },
+      { name: "Resource Group", value: "resourceGroup" },
+      { name: "Subscription Name", value: "subscriptionName" },
+      { name: "Subscription ID", value: "subscriptionId" },
       { name: "Size", value: "metadata.size" },
-      { name: "Private Endpoint Type", value: "metadata.group_id" },
-      { name: "Private Endpoint Name", value: "metadata.pe_name" },
-      { name: "Connection Status", value: "metadata.connection_status" },
+      { name: "Private Endpoint Type", value: "metadata.groupId" },
+      { name: "Private Endpoint Name", value: "metadata.privateEndpointName" },
+      { name: "Connection Status", value: "metadata.connectionStatus" },
       { name: "Connection Alias", value: "metadata.alias" },
-      { name: "VMSS Name", value: "metadata.vmss_name" },
-      { name: "VMSS Instance ID", value: "metadata.vmss_vm_num" },
+      { name: "VMSS Name", value: "metadata.vmssName" },
+      { name: "VMSS Instance ID", value: "metadata.vmssInstanceId" },
       { name: "Orphaned", value: "metadata.orphaned" }
     ],
     showLink: true
