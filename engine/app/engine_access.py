@@ -38,30 +38,30 @@ NETWORK_MIN_FAILURES = 2
 # Entra error codes that always mean the engine's own app or secret is at fault,
 # whichever flow it is signing in with.
 _ENGINE_CODES = {
-    7000222: "secret_expired",
-    7000215: "secret_invalid",
-    700016: "app_not_found",
-    7000112: "app_disabled",
+    7000222: "secretExpired",
+    7000215: "secretInvalid",
+    700016: "appNotFound",
+    7000112: "appDisabled",
 }
 
 # Conditional Access only blocks the engine when it signs in as itself. On a
 # user's behalf it is the user's own policy that applies.
 _ENGINE_ONLY_CODES = {
-    53003: "blocked_conditional_access",
+    53003: "blockedConditionalAccess",
 }
 
 _MESSAGES = {
-    "secret_expired": "Azure IPAM's client secret has expired ({code}). An administrator needs to rotate it.",
-    "secret_invalid": "Azure IPAM's client secret isn't valid ({code}). An administrator needs to check the secret it's using.",
-    "secret_unresolved": "Azure IPAM's client secret isn't configured. Its Key Vault reference couldn't be resolved.",
-    "secret_missing": "Azure IPAM's client secret isn't configured.",
-    "app_not_found": "Azure IPAM's app registration wasn't found ({code}).",
-    "app_disabled": "Azure IPAM's service principal is disabled ({code}).",
-    "blocked_conditional_access": "Conditional Access blocked Azure IPAM from signing in to Azure ({code}).",
-    "sign_in_failed": "Azure IPAM couldn't sign in to Azure ({code}).",
-    "no_azure_access": "Azure IPAM doesn't have permission to read Azure resources. An administrator needs to restore its Reader role.",
-    "entra_unreachable": "Azure IPAM couldn't reach Microsoft Entra ID.",
-    "arm_unreachable": "Azure IPAM couldn't reach Azure Resource Manager.",
+    "secretExpired": "Azure IPAM's client secret has expired ({code}). An administrator needs to rotate it.",
+    "secretInvalid": "Azure IPAM's client secret isn't valid ({code}). An administrator needs to check the secret it's using.",
+    "secretUnresolved": "Azure IPAM's client secret isn't configured. Its Key Vault reference couldn't be resolved.",
+    "secretMissing": "Azure IPAM's client secret isn't configured.",
+    "appNotFound": "Azure IPAM's app registration wasn't found ({code}).",
+    "appDisabled": "Azure IPAM's service principal is disabled ({code}).",
+    "blockedConditionalAccess": "Conditional Access blocked Azure IPAM from signing in to Azure ({code}).",
+    "signInFailed": "Azure IPAM couldn't sign in to Azure ({code}).",
+    "noAzureAccess": "Azure IPAM doesn't have permission to read Azure resources. An administrator needs to restore its Reader role.",
+    "entraUnreachable": "Azure IPAM couldn't reach Microsoft Entra ID.",
+    "armUnreachable": "Azure IPAM couldn't reach Azure Resource Manager.",
     "user": "Azure authentication failed, your credentials may be expired or invalid.",
 }
 
@@ -107,10 +107,10 @@ def _secret_problem():
     secret = globals.CLIENT_SECRET
 
     if not secret:
-        return _problem("secret_missing")
+        return _problem("secretMissing")
 
     if secret.startswith(KEY_VAULT_REFERENCE_PREFIX):
-        return _problem("secret_unresolved")
+        return _problem("secretUnresolved")
 
     return None
 
@@ -136,7 +136,7 @@ def classify_sign_in_error(exc, *, engine_identity):
     """Classify a failed sign-in. ``engine_identity`` is True when the engine signed in as itself."""
 
     if isinstance(exc, (ServiceRequestError, ServiceResponseError)):
-        return _problem("entra_unreachable", network=True)
+        return _problem("entraUnreachable", network=True)
 
     codes = _error_codes(exc)
     code = f"AADSTS{codes[0]}" if codes else None
@@ -150,17 +150,17 @@ def classify_sign_in_error(exc, *, engine_identity):
             if number in _ENGINE_ONLY_CODES:
                 return _problem(_ENGINE_ONLY_CODES[number], f"AADSTS{number}")
 
-        return _secret_problem() or _problem("sign_in_failed", code)
+        return _secret_problem() or _problem("signInFailed", code)
 
     return _problem("user", code, engine=False)
 
 
 def no_azure_access():
-    return _problem("no_azure_access")
+    return _problem("noAzureAccess")
 
 
 def arm_unreachable():
-    return _problem("arm_unreachable", network=True)
+    return _problem("armUnreachable", network=True)
 
 
 def problem_of(exc):
@@ -335,7 +335,7 @@ def check_secret():
     """Raise ``EngineAccessError`` when the secret is missing, as the credential can't even be created."""
 
     if not globals.CLIENT_SECRET:
-        problem = _problem("secret_missing")
+        problem = _problem("secretMissing")
         _record_problem(_sign_in, problem)
 
         raise EngineAccessError(problem)

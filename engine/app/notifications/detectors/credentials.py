@@ -22,7 +22,7 @@ REASON = "Until it's fixed, Azure resources won't load and address space can't b
 
 # cause -> (notification id, title, message, troubleshooting anchor, [extra links])
 _NOTIFICATIONS = {
-    "secret_expired": (
+    "secretExpired": (
         "engine-secret-expired",
         "Azure IPAM's client secret has expired",
         f"""
@@ -32,7 +32,7 @@ _NOTIFICATIONS = {
         "aadsts7000222-engine-secret-expired",
         [("rotate-secret", "How to rotate the secret", ROTATE_URL)],
     ),
-    "secret_invalid": (
+    "secretInvalid": (
         "engine-secret-invalid",
         "Azure IPAM's client secret isn't valid",
         f"""
@@ -42,7 +42,7 @@ _NOTIFICATIONS = {
         "aadsts7000215-engine-secret-invalid",
         [],
     ),
-    "secret_unresolved": (
+    "secretUnresolved": (
         "engine-secret-not-configured",
         "Azure IPAM's client secret isn't configured",
         f"""
@@ -52,7 +52,7 @@ _NOTIFICATIONS = {
         "key-vault-reference-not-resolved-app-service",
         [],
     ),
-    "secret_missing": (
+    "secretMissing": (
         "engine-secret-not-configured",
         "Azure IPAM's client secret isn't configured",
         f"""
@@ -61,7 +61,7 @@ _NOTIFICATIONS = {
         None,
         [],
     ),
-    "blocked_conditional_access": (
+    "blockedConditionalAccess": (
         "engine-blocked-conditional-access",
         "Conditional Access is blocking Azure IPAM",
         f"""
@@ -71,7 +71,7 @@ _NOTIFICATIONS = {
         "aadsts53003-engine-blocked-by-conditional-access",
         [],
     ),
-    "no_azure_access": (
+    "noAzureAccess": (
         "engine-no-azure-access",
         "Azure IPAM doesn't have access to Azure",
         f"""
@@ -81,7 +81,7 @@ _NOTIFICATIONS = {
         "access-denied-engine-reader-role",
         [],
     ),
-    "entra_unreachable": (
+    "entraUnreachable": (
         "engine-azure-unreachable",
         "Azure IPAM can't reach Azure",
         f"""
@@ -90,7 +90,7 @@ _NOTIFICATIONS = {
         "timeouts-reaching-azure-network",
         [],
     ),
-    "arm_unreachable": (
+    "armUnreachable": (
         "engine-azure-unreachable",
         "Azure IPAM can't reach Azure",
         f"""
@@ -99,7 +99,7 @@ _NOTIFICATIONS = {
         "timeouts-reaching-azure-network",
         [],
     ),
-    "sign_in_failed": (
+    "signInFailed": (
         "engine-sign-in-failed",
         "Azure IPAM can't sign in to Azure",
         f"""

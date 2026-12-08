@@ -30,7 +30,7 @@ WARNING_DAYS = 30
 CRITICAL_DAYS = 7
 
 # Causes for which the credentials detector is already reporting a problem with the secret itself.
-SECRET_CAUSES = {"secret_expired", "secret_invalid", "secret_unresolved", "secret_missing"}
+SECRET_CAUSES = {"secretExpired", "secretInvalid", "secretUnresolved", "secretMissing"}
 
 # Key Vault responses that retrying won't change: access denied (role or firewall) or not found.
 PERMANENT_STATUSES = {403, 404}
