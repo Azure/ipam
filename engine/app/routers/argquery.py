@@ -491,17 +491,16 @@ resources
 | mv-expand ipConfig = properties.frontendIPConfigurations
 | where isnotempty(ipConfig.properties.privateIPAddress)
 | project name, tenantId, id, size = properties.sku.tier, resourceGroup, subscriptionId, privateIp = ipConfig.properties.privateIPAddress, privateIpAllocationMethod = ipConfig.properties.privateIPAllocationMethod, subnetId = tostring(ipConfig.properties.subnet.id)
-| extend nameLower = tolower(name)
+| extend idLower = tolower(id)
 | extend subnetIdLower = tolower(subnetId)
 | join kind = leftouter (
     resources
     | where type =~ 'Microsoft.Network/applicationGateways'
     | mv-expand ipConfig = properties.frontendIPConfigurations
     | where isnotempty(ipConfig.properties.publicIPAddress)
-    | project name, publicIpId = tostring(ipConfig.properties.publicIPAddress.id), publicIpAllocationMethod = ipConfig.properties.privateIPAllocationMethod
-    | extend nameLower = tolower(name)
+    | project idLower = tolower(id), publicIpId = tostring(ipConfig.properties.publicIPAddress.id)
     | extend publicIpIdLower = tolower(publicIpId)
-) on nameLower
+) on idLower
 | join kind = leftouter (
     resources
     | where type =~ 'Microsoft.Network/PublicIpAddresses'
