@@ -84,8 +84,8 @@ export default function AddReservation(props) {
     var body = {
       ...(description.value.length > 0 && { desc: description.value }),
       ...(checked && { size: mask.value }),
-      ...(checked && { reverse_search: reverseSearch }),
-      ...(checked && { smallest_cidr: smallestCIDR }),
+      ...(checked && { reverseSearch: reverseSearch }),
+      ...(checked && { smallestCidr: smallestCIDR }),
       ...(!checked && { cidr: cidr.value })
     };
 

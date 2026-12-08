@@ -277,7 +277,12 @@ app = FastAPI(
     openapi_url = "/api/openapi.json",
     docs_url = "/api/docs",
     redoc_url = "/api/redoc",
-    lifespan = lifespan
+    lifespan = lifespan,
+    # Deprecated behavior, remove in v5.0.0. From FastAPI 0.132.0, a request body without a Content-Type
+    # header isn't read as JSON, but clients written for earlier versions, such as the Terraform provider,
+    # don't send one. The cross-site requests the check guards against can't reach these routes, as every
+    # route that takes a body requires a bearer token in the Authorization header.
+    strict_content_type = False
 )
 
 app.logger = logger

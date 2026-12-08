@@ -115,7 +115,7 @@ export default function About(props) {
     },
     {
       label: "Base image",
-      value: describe((s) => s.container?.image_pretty_name ?? NOT_APPLICABLE),
+      value: describe((s) => s.container?.imagePrettyName ?? NOT_APPLICABLE),
     },
     {
       label: "Cloud",
@@ -123,7 +123,7 @@ export default function About(props) {
     },
     {
       label: "Running since",
-      value: describe((s) => (s.start_time ? dayjs(s.start_time).format("lll") : NOT_APPLICABLE)),
+      value: describe((s) => (s.startTime ? dayjs(s.startTime).format("lll") : NOT_APPLICABLE)),
     },
   ];
 

@@ -384,7 +384,7 @@ function Resolve-ContainerType {
   <#
     Resolves the container distro ('Debian' or 'RHEL') used to select the Dockerfile for the
     private-ACR image build. An explicit -ContainerType override always wins; otherwise the
-    value auto-detected from the source app's /api/status (container.image_id) is normalized.
+    value auto-detected from the source app's /api/status (container.imageId) is normalized.
     Returns $null when neither is available so the caller can guide the user rather than fail.
   #>
   param(
@@ -1186,14 +1186,16 @@ function Get-WebAppStatusDetail {
 
     # Simplified property extraction - PowerShell 7.2+ supports null-conditional operators
     $containerStack = $statusResponse.stack
-    $containerImage = $statusResponse.container?.image_id
+
+    # The source app can be any earlier release, and those before v4.0.0 only report image_id.
+    $containerImage = $statusResponse.container?.imageId ?? $statusResponse.container?.image_id
 
     if (-not $containerStack) {
       Write-Warning "No 'stack' property found in status API response."
     }
 
     if (-not $containerImage) {
-      Write-Warning "No 'image_id' property found in container object."
+      Write-Warning "No 'imageId' property found in container object."
     }
 
     Write-Host "=====================================================" -ForegroundColor Blue

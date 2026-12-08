@@ -32,19 +32,30 @@ async def get_status(request: Request):
         "version": globals.IPAM_VERSION,
         "stack": globals.DEPLOYMENT_STACK,
         "environment": globals.AZURE_ENV,
-        "start_time": globals.START_TIME,
-        # Lets a client judge any instance's start_time against a moment it recorded, such as just
-        # before an action that restarts the service, rather than against another instance's start_time.
-        "server_time": datetime.now(UTC).isoformat(timespec='seconds').replace('+00:00', 'Z'),
+        "startTime": globals.START_TIME,
+        # Lets a client judge any instance's startTime against a moment it recorded, such as just
+        # before an action that restarts the service, rather than against another instance's startTime.
+        "serverTime": datetime.now(UTC).isoformat(timespec='seconds').replace('+00:00', 'Z'),
         "mode": mode
     }
 
     if (is_container):
-        status_message["container"] = {
-            "image_id": os.environ.get('VITE_CONTAINER_IMAGE_ID'),
-            "image_version": os.environ.get('VITE_CONTAINER_IMAGE_VERSION'),
-            "image_codename": os.environ.get('VITE_CONTAINER_IMAGE_CODENAME'),
-            "image_pretty_name": os.environ.get('VITE_CONTAINER_IMAGE_PRETTY_NAME')
+        image = {
+            "imageId": os.environ.get('VITE_CONTAINER_IMAGE_ID'),
+            "imageVersion": os.environ.get('VITE_CONTAINER_IMAGE_VERSION'),
+            "imageCodename": os.environ.get('VITE_CONTAINER_IMAGE_CODENAME'),
+            "imagePrettyName": os.environ.get('VITE_CONTAINER_IMAGE_PRETTY_NAME')
         }
+
+        # Deprecated names, remove in v5.0.0. This route returns its own response, so ImageDetails
+        # doesn't add them here.
+        image |= {
+            "image_id": image["imageId"],
+            "image_version": image["imageVersion"],
+            "image_codename": image["imageCodename"],
+            "image_pretty_name": image["imagePrettyName"]
+        }
+
+        status_message["container"] = image
 
     return JSONResponse(status_message)

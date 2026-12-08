@@ -61,14 +61,14 @@ async def list_notifications(
 
 
 @router.post(
-    "/{notification_id}/resolve",
+    "/{notificationId}/resolve",
     summary="Resolve a Notification",
     response_model=NotificationActionResult,
     status_code=202,
     dependencies = [Depends(requires(Permission.NOTIFICATIONS_UPDATE))]
 )
 async def resolve_notification(
-    notification_id: str,
+    notificationId: str,
     background_tasks: BackgroundTasks,
     token: str = Depends(get_token_auth_header)
 ):
@@ -84,14 +84,14 @@ async def resolve_notification(
     checked again now, rather than taken from the results ``GET`` reuses.
     """
 
-    resolver = get_resolver(notification_id)
+    resolver = get_resolver(notificationId)
 
     if resolver is None:
         raise HTTPException(status_code=404, detail="No remediation is available for this notification.")
 
     # The detector is the single source of truth for whether a notification is
     # active. Only remediate something that is actually being surfaced right now.
-    if not await is_active(notification_id):
+    if not await is_active(notificationId):
         raise HTTPException(
             status_code=409,
             detail="This notification is not currently active; it may already have been resolved."

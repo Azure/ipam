@@ -1,8 +1,8 @@
 // A baseline from an /api/status response. `since` is the moment after which a restarted instance must have started.
 export function restartBaseline(status) {
   return {
-    since: status?.server_time ?? null,
-    startTime: status?.start_time ?? null,
+    since: status?.serverTime ?? null,
+    startTime: status?.startTime ?? null,
     version: status?.version ?? null,
   };
 }
@@ -22,11 +22,11 @@ export function hasRestarted(status, baseline, sawDown) {
   const since = Date.parse(baseline?.since);
 
   if (!Number.isNaN(since)) {
-    return Date.parse(status?.start_time) > since;
+    return Date.parse(status?.startTime) > since;
   }
 
   if (baseline?.startTime) {
-    return (status?.start_time ?? null) !== baseline.startTime;
+    return (status?.startTime ?? null) !== baseline.startTime;
   }
 
   return sawDown;

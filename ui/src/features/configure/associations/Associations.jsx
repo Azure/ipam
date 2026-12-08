@@ -106,7 +106,7 @@ const Associations = () => {
       return "Cannot be associated: this Network no longer exists in Azure, or no longer has address space within this Block";
     }
 
-    const blockedBy = params.data?.blocked_by;
+    const blockedBy = params.data?.blockedBy;
 
     if (!blockedBy?.length) return null;
 
@@ -126,9 +126,9 @@ const Associations = () => {
   const columns = useMemo(() => [
     { field: "name", headerName: "Name", flex: 1, tooltip: refusalTooltip },
     { field: "type", headerName: "Type", flex: 0.45, tooltip: refusalTooltip },
-    { field: "resource_group", headerName: "Resource Group", flex: 1, tooltip: refusalTooltip },
+    { field: "resourceGroup", headerName: "Resource Group", flex: 1, tooltip: refusalTooltip },
     { field: "subscriptionName", headerName: "Subscription Name", flex: 1, tooltip: refusalTooltip },
-    { field: "subscription_id", headerName: "Subscription ID", flex: 1, hide: true, tooltip: refusalTooltip },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 1, hide: true, tooltip: refusalTooltip },
     {
       field: "prefixes",
       headerName: "Prefixes",
@@ -148,7 +148,7 @@ const Associations = () => {
   // Row class rules for AG Grid (stale vs blocked vs normal rows)
   const rowClassRules = useMemo(() => ({
     'ipam-block-vnet-stale': (params) => !params.data?.active,
-    'ipam-block-vnet-blocked': (params) => params.data?.blocked_by?.length > 0,
+    'ipam-block-vnet-blocked': (params) => params.data?.blockedBy?.length > 0,
     'ipam-block-vnet-normal': (params) => params.data?.active,
   }), []);
 
@@ -161,7 +161,7 @@ const Associations = () => {
   // A Network can become blocked after it was associated, if its prefixes change in Azure. AG Grid
   // deselects rows it treats as unselectable, which would drop the association on the next save.
   const isRowSelectable = useCallback((node) => (
-    !node.data?.blocked_by?.length || associatedIds.has(node.data.id.toLowerCase())
+    !node.data?.blockedBy?.length || associatedIds.has(node.data.id.toLowerCase())
   ), [associatedIds]);
 
   useEffect(() => {
@@ -246,10 +246,10 @@ const Associations = () => {
       type: typeLookup[(typeSegment || '').toLowerCase()] || 'Unknown',
       prefixes: ["ErrNotFound"],
       subnets: [],
-      resource_group: resourceGroup ? resourceGroup.toLowerCase() : 'Unknown',
+      resourceGroup: resourceGroup ? resourceGroup.toLowerCase() : 'Unknown',
       subscriptionName: subscription ? subscriptions.find(sub => sub.subscriptionId === subscription)?.name || 'Unknown' : 'Unknown',
-      subscription_id: subscription || 'Unknown',
-      tenant_id: null,
+      subscriptionId: subscription || 'Unknown',
+      tenantId: null,
       active: false
     };
 
@@ -267,7 +267,7 @@ const Associations = () => {
 
           data.forEach((item) => {
             item['type'] = item.id.includes(vNetPattern) ? "vNET" : item.id.includes(vHubPattern) ? "vHUB" : "Unknown";
-            item['subscriptionName'] = subscriptions.find(sub => sub.subscriptionId === item.subscription_id)?.name || 'Unknown';
+            item['subscriptionName'] = subscriptions.find(sub => sub.subscriptionId === item.subscriptionId)?.name || 'Unknown';
             item['active'] = true;
           });
 
@@ -366,11 +366,11 @@ const Associations = () => {
 
     // An associated Network is never hidden, as it is a state the user has to act on and a hidden
     // row would still be submitted on save.
-    return vNets.filter((vnet) => !vnet.blocked_by?.length || associatedIds.has(vnet.id.toLowerCase()));
+    return vNets.filter((vnet) => !vnet.blockedBy?.length || associatedIds.has(vnet.id.toLowerCase()));
   }, [vNets, filterBlocked, associatedIds]);
 
   const blockedCount = useMemo(() => (
-    (vNets || []).filter((vnet) => vnet.blocked_by?.length).length
+    (vNets || []).filter((vnet) => vnet.blockedBy?.length).length
   ), [vNets]);
 
   const errorCount = useMemo(() => (
@@ -398,7 +398,7 @@ const Associations = () => {
   // A blocked or unresolved Network anywhere in the selection fails the whole save, so it is called
   // out here rather than left to a refusal from the engine.
   const refusedSelection = useMemo(() => (
-    selectedRows.filter((row) => row.blocked_by?.length || row.active === false)
+    selectedRows.filter((row) => row.blockedBy?.length || row.active === false)
   ), [selectedRows]);
 
   const countsPending = sending || !subscriptions || !spaces || !blocks || !vNets || refreshing;

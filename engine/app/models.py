@@ -3,6 +3,7 @@ from uuid import UUID
 
 from netaddr import IPAddress, IPNetwork
 from pydantic import (
+    AliasChoices,
     BaseModel,
     ConfigDict,
     EmailStr,
@@ -11,6 +12,7 @@ from pydantic import (
     GetJsonSchemaHandler,
     OnErrorOmit,
     ValidationError,
+    computed_field,
     model_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
@@ -26,6 +28,48 @@ POOL_DESCRIPTION = (
 #####################
 
 # Generic building blocks that don't describe an Azure IPAM resource or belong to one area of the API.
+
+# Names that shipped in snake_case before v4.0.0 keep working alongside their camelCase replacements
+# until v5.0.0, so existing automation has a release to move over. Each use is marked "remove in v5.0.0".
+
+def deprecated_name(name: str, return_type: Any) -> Any:
+    """Return a response field repeating the field ``name`` under its deprecated snake_case name."""
+
+    # Marked deprecated in the schema only, as Pydantic's own deprecated flag warns on every serialization.
+    return computed_field(
+        property(lambda self: getattr(self, name)),
+        return_type=return_type,
+        description=f"Deprecated: use `{name}` instead. This name will be removed in v5.0.0.",
+        json_schema_extra={"deprecated": True}
+    )
+
+def accepts_deprecated_name(name: str, deprecated: str, **kwargs: Any) -> Any:
+    """Return a request field that also accepts its deprecated snake_case name."""
+
+    description = f"Also accepted as `{deprecated}`, which is deprecated and will be removed in v5.0.0."
+
+    if kwargs.get('description'):
+        description = f"{kwargs.pop('description')} {description}"
+
+    return Field(validation_alias=AliasChoices(name, deprecated), description=description, **kwargs)
+
+class AcceptsDeprecatedNames(BaseModel):
+    """Request body whose fields also accept a deprecated name, which must agree with the current one if both are sent."""
+
+    # A client moving between names can send both to work with any version, but if they disagree
+    # there's no way to tell which one the client meant.
+    @model_validator(mode='before')
+    @classmethod
+    def reject_conflicting_names(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for field in cls.model_fields.values():
+                if isinstance(field.validation_alias, AliasChoices):
+                    sent = [x for x in field.validation_alias.choices if x in data]
+
+                    if any(data[x] != data[sent[0]] for x in sent[1:]):
+                        raise AssertionError(f"'{sent[0]}' and '{sent[1]}' have different values, send only '{sent[0]}'")
+
+        return data
 
 class IPv4Network(str):
     """
@@ -232,26 +276,30 @@ class BlockedBy(BaseModel):
 class NetworkExpand(BaseModel):
     """A network resource with expanded details including its prefixes and Azure resource context."""
 
-    # The engine names these fields in camelCase, but published responses still return them in
-    # snake_case, so changing the published API stays a deliberate step of its own.
     name: str
     id: str
     prefixes: list[str]
-    resourceGroup: str = Field(serialization_alias="resource_group")
-    subscriptionId: str = Field(serialization_alias="subscription_id")
-    tenantId: str = Field(serialization_alias="tenant_id")
+    resourceGroup: str
+    subscriptionId: str
+    tenantId: str
+
+    # Deprecated names, remove in v5.0.0
+    resource_group = deprecated_name("resourceGroup", str)
+    subscription_id = deprecated_name("subscriptionId", str)
+    tenant_id = deprecated_name("tenantId", str)
 
 class NetworkExpandBlocked(BaseModel):
     """A network resource with expanded details and the External Network(s) and/or Reservation(s) overlapping its prefixes."""
 
+    # Only returned for includeBlocked, which is new in v4.0.0, so there are no deprecated names to carry.
     name: str
     id: str
     prefixes: list[str]
-    resourceGroup: str = Field(serialization_alias="resource_group")
-    subscriptionId: str = Field(serialization_alias="subscription_id")
-    tenantId: str = Field(serialization_alias="tenant_id")
+    resourceGroup: str
+    subscriptionId: str
+    tenantId: str
     # Required rather than defaulted, so an unblocked response cannot match this model.
-    blocked_by: list[BlockedBy]
+    blockedBy: list[BlockedBy]
 
 class VNetExpand(BaseModel):
     """A Virtual Network with expanded details including its prefixes, subnets, and Azure resource context."""
@@ -260,9 +308,14 @@ class VNetExpand(BaseModel):
     id: str
     prefixes: list[str]
     subnets: list[Subnet]
-    resourceGroup: str = Field(serialization_alias="resource_group")
-    subscriptionId: str = Field(serialization_alias="subscription_id")
-    tenantId: str = Field(serialization_alias="tenant_id")
+    resourceGroup: str
+    subscriptionId: str
+    tenantId: str
+
+    # Deprecated names, remove in v5.0.0
+    resource_group = deprecated_name("resourceGroup", str)
+    subscription_id = deprecated_name("subscriptionId", str)
+    tenant_id = deprecated_name("tenantId", str)
 
 class VNetExpandUtil(BaseModel):
     """A Virtual Network with expanded details and address utilization (total and used address counts)."""
@@ -271,11 +324,16 @@ class VNetExpandUtil(BaseModel):
     id: str
     prefixes: list[str]
     subnets: list[SubnetUtil]
-    resourceGroup: str = Field(serialization_alias="resource_group")
-    subscriptionId: str = Field(serialization_alias="subscription_id")
-    tenantId: str = Field(serialization_alias="tenant_id")
+    resourceGroup: str
+    subscriptionId: str
+    tenantId: str
     size: int
     used: int
+
+    # Deprecated names, remove in v5.0.0
+    resource_group = deprecated_name("resourceGroup", str)
+    subscription_id = deprecated_name("subscriptionId", str)
+    tenant_id = deprecated_name("tenantId", str)
 
 class Reservation(BaseModel):
     """A CIDR reservation within a Block, tracking creation/settlement metadata and status."""
@@ -402,29 +460,32 @@ class BlockReq(BaseModel):
     name: str
     cidr: IPv4Network
 
-class SpaceCIDRReq(BaseModel):
+class SpaceCIDRReq(AcceptsDeprecatedNames):
     """Request body for finding the next available CIDR of a given size across a Space's Blocks."""
 
     blocks: list
     size: int
     desc: str | None = None
-    reverse_search: bool | None = False
-    smallest_cidr: bool | None = False
+    # Deprecated names, remove in v5.0.0
+    reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
+    smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
 
-class BlockCIDRReq(BaseModel):
+class BlockCIDRReq(AcceptsDeprecatedNames):
     """Request body for reserving a CIDR within a Block, either by explicit CIDR or by size."""
 
     size: int | None = None
     cidr: IPv4Network | None = None
     desc: str | None = None
-    reverse_search: bool | None = False
-    smallest_cidr: bool | None = False
+    # Deprecated names, remove in v5.0.0
+    reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
+    smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
 
     @model_validator(mode='before')
     @classmethod
     def validate_request(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            if 'cidr' in data and any(x in data for x in ['reverse_search', 'smallest_cidr']):
+            # Deprecated names, remove 'reverse_search' and 'smallest_cidr' in v5.0.0
+            if 'cidr' in data and any(x in data for x in ['reverseSearch', 'smallestCidr', 'reverse_search', 'smallest_cidr']):
                 if data['cidr'] is not None:
                     raise AssertionError("the 'cidr' parameter can only be used in conjuction with 'desc'")
             if 'cidr' in data and 'size' in data:
@@ -686,31 +747,37 @@ class RoleDefinition(BaseModel):
 #   TOOL MODELS   #
 ###################
 
-class VNetCIDRReq(BaseModel):
+class VNetCIDRReq(AcceptsDeprecatedNames):
     """Request body for finding the next available CIDR for a new Virtual Network."""
 
     space: str
     blocks: list[str]
     size: int
-    reverse_search: bool | None = False
-    smallest_cidr: bool | None = False
+    # Deprecated names, remove in v5.0.0
+    reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
+    smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
 
-class SubnetCIDRReq(BaseModel):
+class SubnetCIDRReq(AcceptsDeprecatedNames):
     """Request body for finding the next available CIDR for a new subnet within a Virtual Network."""
 
-    vnet_id: str
+    # Deprecated names, remove in v5.0.0
+    vnetId: str = accepts_deprecated_name("vnetId", "vnet_id")
     size: int
-    reverse_search: bool | None = False
-    smallest_cidr: bool | None = False
+    reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
+    smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
 
 class NewSubnetCIDR(BaseModel):
     """Response describing an available CIDR for a new subnet within a Virtual Network."""
 
-    # Published in snake_case for now, like NetworkExpand.
-    vnetName: str = Field(serialization_alias="vnet_name")
-    resourceGroup: str = Field(serialization_alias="resource_group")
-    subscriptionId: str = Field(serialization_alias="subscription_id")
+    vnetName: str
+    resourceGroup: str
+    subscriptionId: str
     cidr: str
+
+    # Deprecated names, remove in v5.0.0
+    vnet_name = deprecated_name("vnetName", str)
+    resource_group = deprecated_name("resourceGroup", str)
+    subscription_id = deprecated_name("subscriptionId", str)
 
 class NewVNetCIDR(BaseModel):
     """Response describing an available CIDR for a new Virtual Network within a Space/Block."""
@@ -730,14 +797,18 @@ class CIDRCheckRes(BaseModel):
     For non-admin callers, the identity fields are null when the network isn't associated with a Block.
     """
 
-    # Published in snake_case for now, like NetworkExpand.
     name: str | None
     id: str | None
-    resourceGroup: str | None = Field(serialization_alias="resource_group")
-    subscriptionId: UUID | None = Field(serialization_alias="subscription_id")
-    tenantId: UUID | None = Field(serialization_alias="tenant_id")
+    resourceGroup: str | None
+    subscriptionId: UUID | None
+    tenantId: UUID | None
     prefixes: list[IPv4Network]
     containers: list[CIDRContainer]
+
+    # Deprecated names, remove in v5.0.0
+    resource_group = deprecated_name("resourceGroup", str | None)
+    subscription_id = deprecated_name("subscriptionId", UUID | None)
+    tenant_id = deprecated_name("tenantId", UUID | None)
 
 #####################
 #   HEALTH MODELS   #
@@ -762,10 +833,16 @@ class Health(BaseModel):
 class ImageDetails(BaseModel):
     """Details of the container image the engine is running from."""
 
-    image_id: str
-    image_version: str
-    image_codename: str
-    image_pretty_name: str
+    imageId: str
+    imageVersion: str
+    imageCodename: str
+    imagePrettyName: str
+
+    # Deprecated names, remove in v5.0.0
+    image_id = deprecated_name("imageId", str)
+    image_version = deprecated_name("imageVersion", str)
+    image_codename = deprecated_name("imageCodename", str)
+    image_pretty_name = deprecated_name("imagePrettyName", str)
 
 class Status(BaseModel):
     """Runtime status of the engine including version, stack, environment, start time and current time."""
@@ -774,8 +851,8 @@ class Status(BaseModel):
     version: str
     stack: str
     environment: str
-    start_time: str
-    server_time: str
+    startTime: str
+    serverTime: str
     mode: str | None = None
     container: ImageDetails | None = None
 

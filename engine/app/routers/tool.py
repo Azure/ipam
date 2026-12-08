@@ -55,21 +55,23 @@ async def next_available_subnet(
     """
     Get the next available Subnet CIDR in a Virtual Network with the following information:
 
-    - **vnet_id**: Virtual Network Resource ID
+    - **vnetId**: Virtual Network Resource ID
     - **size**: Network mask bits
-    - **reverse_search**:
+    - **reverseSearch**:
         - **true**: New subnets will be located as close to the <u>end</u> of the Virtual Network CIDR as possible
         - **false (default)**: New subnets will be located as close to the <u>beginning</u> of the Virtual Network CIDR as possible
-    - **smallest_cidr**:
+    - **smallestCidr**:
         - **true**: New subnets will be created using the smallest possible available CIDR (e.g. it will not break up large CIDR blocks when possible)
         - **false (default)**: New subnets will be created using the first available CIDR, regardless of size
+
+    `vnet_id`, `reverse_search` and `smallest_cidr` are also accepted, but are deprecated and will be removed in v5.0.0.
 
     Non-admin callers can target any Virtual Network associated with a Block, plus any other Virtual Network they can read in Azure. Service principals that aren't administrators can only target Virtual Networks associated with a Block.
     """
 
     vnet_pattern = regex.compile(r'(?i)^\/subscriptions\/[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}\/resourceGroups\/(?=.{1,90})([a-zA-Z0-9-_\.\p{L}\p{N}]*)(?<!\.)\/providers\/Microsoft.Network\/virtualNetworks\/(?=.{2,64})([a-zA-Z0-9-_\.]*)(?<=[a-zA-Z0-9_])$')
 
-    valid_vnet = vnet_pattern.fullmatch(req.vnet_id)
+    valid_vnet = vnet_pattern.fullmatch(req.vnetId)
 
     if not valid_vnet:
         raise HTTPException(status_code=400, detail="Invalid Virtual Network ID.")
@@ -79,7 +81,7 @@ async def next_available_subnet(
     if scope is AzureScope.CALLER:
         spaces = await cosmos_query("SELECT * FROM c WHERE c.type = 'space'", tenant_id)
 
-        if req.vnet_id.lower() in associated_network_ids(spaces):
+        if req.vnetId.lower() in associated_network_ids(spaces):
             scope = AzureScope.TENANT
 
     if scope is AzureScope.CALLER and is_app_only_token(token):
@@ -92,7 +94,7 @@ async def next_available_subnet(
 
     vnet_all_cidrs = []
 
-    target = next((x for x in vnet_list if x['id'].lower() == req.vnet_id.lower()), None)
+    target = next((x for x in vnet_list if x['id'].lower() == req.vnetId.lower()), None)
 
     # Deliberately identical whether the network doesn't exist or the caller can't see it.
     if not target:
@@ -108,10 +110,10 @@ async def next_available_subnet(
     # available_set = vnet_set ^ reserved_set
     available_set = [item for sublist in [sorted_cidrs(x) for x in list(filter(None, [(IPSet(x) - reserved_set) for x in vnet_set]))] for item in sublist]
 
-    available_slicer = slice(None, None, -1) if req.reverse_search else slice(None)
-    next_selector = -1 if req.reverse_search else 0
+    available_slicer = slice(None, None, -1) if req.reverseSearch else slice(None)
+    next_selector = -1 if req.reverseSearch else 0
 
-    if req.smallest_cidr:
+    if req.smallestCidr:
         # cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set.iter_cidrs()[available_slicer]))
         cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set[available_slicer]))
         min_mask = max(map(lambda x: x.prefixlen, cidr_list), default = None)
@@ -135,10 +137,18 @@ async def next_available_subnet(
     return new_cidr
 
 @router.post(
-    "/nextAvailableVNet",
+    "/nextAvailableVnet",
     summary = "Get Next Available Virtual Network from a List of Blocks",
     response_model = NewVNetCIDR,
     status_code = 200
+)
+# Deprecated path, remove in v5.0.0. It's left out of the OpenAPI document, as two paths differing only in
+# case make the document unreadable to case-insensitive parsers such as PowerShell's ConvertFrom-Json.
+@router.post(
+    "/nextAvailableVNet",
+    response_model = NewVNetCIDR,
+    status_code = 200,
+    include_in_schema = False
 )
 @cosmos_retry(
     max_retry = 5,
@@ -155,12 +165,14 @@ async def next_available_vnet(
     - **space**: Space name
     - **blocks**: Array of Block names (*Evaluated in the order provided*)
     - **size**: Network mask bits
-    - **reverse_search**:
+    - **reverseSearch**:
         - **true**: New networks will be created as close to the <u>end</u> of the block as possible
         - **false (default)**: New networks will be created as close to the <u>beginning</u> of the block as possible
-    - **smallest_cidr**:
+    - **smallestCidr**:
         - **true**: New networks will be created using the smallest possible available block (e.g. it will not break up large CIDR blocks when possible)
         - **false (default)**: New networks will be created using the first available block, regardless of size
+
+    `reverse_search` and `smallest_cidr` are also accepted, but are deprecated and will be removed in v5.0.0.
     """
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": req.space}])
@@ -181,8 +193,8 @@ async def next_available_vnet(
     # caller cannot see, so this deliberately asks for every network.
     net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
-    available_slicer = slice(None, None, -1) if req.reverse_search else slice(None)
-    next_selector = -1 if req.reverse_search else 0
+    available_slicer = slice(None, None, -1) if req.reverseSearch else slice(None)
+    next_selector = -1 if req.reverseSearch else 0
 
     available_block = None
     available_block_name = None
@@ -208,7 +220,7 @@ async def next_available_vnet(
             reserved_set = IPSet(block_all_cidrs)
             available_set = block_set - reserved_set
 
-            if req.smallest_cidr:
+            if req.smallestCidr:
                 cidr_list = list(filter(lambda x: x.prefixlen <= req.size, sorted_cidrs(available_set)[available_slicer]))
                 min_mask = max(map(lambda x: x.prefixlen, cidr_list), default = None)
                 available_block = next((net for net in list(filter(lambda network: network.prefixlen == min_mask, cidr_list))), None)

@@ -139,7 +139,7 @@ Clients convert names mechanically, and only words convert cleanly in both direc
 
 Cosmos DB documents are the exception. Every document keeps its `tenant_id` field, because `/tenant_id` is the container's partition key path, and changing it means moving every document to a new container. The response models never return it.
 
-> **NOTE:** A few published fields, such as `resource_group` on expanded networks, predate this rule. The engine names them in camelCase and publishes the earlier name with `serialization_alias`, so renaming them stays a deliberate change to the published API.
+> **NOTE:** Some published names, such as `resource_group` on expanded networks, shipped in snake_case before this rule. They're deprecated, and each is marked `remove in v5.0.0` in the code. Until then, response models repeat each old name with `deprecated_name()`, and request models accept it with `accepts_deprecated_name()`. A request model with deprecated names derives from `AcceptsDeprecatedNames`, which rejects a request whose two names have different values. If you ever need to rename a published name, use the same helpers so the old name keeps working until the next major release. The [Deprecated Names](/api/README.md#deprecated-names) section of the API documentation lists them for clients.
 
 ## HTTP Clients and Sovereign Clouds
 

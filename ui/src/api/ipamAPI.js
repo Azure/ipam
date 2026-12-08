@@ -127,7 +127,7 @@ export function fetchBlockAvailable(space, block) {
   var urlParams = url.searchParams;
 
   urlParams.append('expand', true);
-  urlParams.append('include_blocked', true);
+  urlParams.append('includeBlocked', true);
 
   return api.get(url);
 }
@@ -309,7 +309,7 @@ export function fetchRoles() {
 }
 
 export function fetchNextAvailableVNet(body) {
-  const url = new URL(`${ENGINE_URL}/api/tools/nextAvailableVNet`);
+  const url = new URL(`${ENGINE_URL}/api/tools/nextAvailableVnet`);
 
   return api.post(url, body);
 }

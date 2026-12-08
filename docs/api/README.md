@@ -12,6 +12,8 @@ You can call the API like any other REST API. The examples in this guide use [Po
 
 > **NOTE:** The Azure PowerShell examples use `Invoke-RestMethod -Authentication Bearer -Token`, which needs PowerShell 7 or later, and `Get-AzAccessToken -AsSecureString`, which needs Azure PowerShell 11.5 or later. Replace `<your-ipam-host>` with the host name of your Azure IPAM site, such as `ipam.contoso.com`, and `<engine-app-id>` with the application (client) ID of the Engine app registration.
 
+> **IMPORTANT:** Some names that shipped in snake_case before v4.0.0, such as `resource_group` and `reverse_search`, are deprecated and will be removed in v5.0.0, which also requires a `Content-Type` header on every request with a body. See [Deprecated Names](#deprecated-names) for each name and its replacement.
+
 <!-- Earlier versions of Azure IPAM link to this anchor from the Swagger UI, so keep it -->
 <span id="obtaining-an-azure-ad-token"></span>
 
@@ -383,13 +385,13 @@ The API base path for Virtual Network Association operations is:
 
 The `GET /available` and `GET /networks` endpoints accept an optional `expand` query parameter (default: `false`). When set to `true`, the response includes full network details (name, resource group, subscription, prefixes) rather than just resource IDs.
 
-`GET /available` accepts an additional optional `include_blocked` query parameter (default: `false`). When set to `true`, the response also contains the networks that *can't* be associated with the Block, each with a `blocked_by` array naming the External Network or unsettled Reservation that overlaps each of its prefixes:
+`GET /available` accepts an additional optional `includeBlocked` query parameter (default: `false`). When set to `true`, the response also contains the networks that *can't* be associated with the Block, each with a `blockedBy` array naming the External Network or unsettled Reservation that overlaps each of its prefixes:
 
 ```text
-blocked_by : {@{type=external; name=DataCenterA; cidr=10.1.4.0/24; prefix=10.1.4.0/24}}
+blockedBy : {@{type=external; name=DataCenterA; cidr=10.1.4.0/24; prefix=10.1.4.0/24}}
 ```
 
-Networks which can be associated are returned with an empty `blocked_by` array. A Reservation is named by its ID, so for non-admin users `name` is `null` on Reservations created by someone else. The parameter requires `expand`, as the unexpanded response is an array of resource IDs with nowhere to carry a reason; using it on its own returns `400 Bad Request`.
+Networks which can be associated are returned with an empty `blockedBy` array. A Reservation is named by its ID, so for non-admin users `name` is `null` on Reservations created by someone else. The parameter requires `expand`, as the unexpanded response is an array of resource IDs with nowhere to carry a reason; using it on its own returns `400 Bad Request`.
 
 ### Example API Calls
 
@@ -436,12 +438,12 @@ The expanded response includes the following fields for each network:
 ```text
 $availableExpanded[0]
 
-name            : my-vnet-01
-id              : /subscriptions/.../providers/Microsoft.Network/virtualNetworks/my-vnet-01
-prefixes        : {10.1.0.0/24}
-resource_group  : rg-networking
-subscription_id : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-tenant_id       : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+name           : my-vnet-01
+id             : /subscriptions/.../providers/Microsoft.Network/virtualNetworks/my-vnet-01
+prefixes       : {10.1.0.0/24}
+resourceGroup  : rg-networking
+subscriptionId : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+tenantId       : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ```
 
 #### List Current Associations
@@ -650,10 +652,10 @@ You can also control how Azure IPAM chooses the range:
 ```powershell
 # Allocate from the End of the Block and Use the Smallest Fitting Range
 $body = @{
-    size           = 24
-    desc           = 'Reservation at end of block'
-    reverse_search = $true
-    smallest_cidr  = $true
+    size          = 24
+    desc          = 'Reservation at end of block'
+    reverseSearch = $true
+    smallestCidr  = $true
 } | ConvertTo-Json
 
 $response = Invoke-RestMethod `
@@ -684,7 +686,7 @@ $response = Invoke-RestMethod `
     -Body $body
 ```
 
-> **NOTE:** The `cidr` and `size` parameters can't be used together. The `reverse_search` and `smallest_cidr` options are only available when using `size`.
+> **NOTE:** The `cidr` and `size` parameters can't be used together. The `reverseSearch` and `smallestCidr` options are only available when using `size`.
 
 #### Create a Reservation from Multiple Blocks
 
@@ -1053,22 +1055,22 @@ The API base path for the Tools endpoints is:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/tools/nextAvailableVNet` | Find the next available CIDR for a virtual network within a list of Blocks |
+| `POST` | `/tools/nextAvailableVnet` | Find the next available CIDR for a virtual network within a list of Blocks |
 | `POST` | `/tools/nextAvailableSubnet` | Find the next available CIDR for a subnet within a virtual network |
 | `POST` | `/tools/cidrCheck` | List the Azure virtual networks and virtual hubs that overlap a CIDR range |
 
-> **NOTE:** `nextAvailableVNet` finds address space but doesn't hold it, so the same CIDR can be returned to more than one caller until something occupies it. To hold address space within a Block, create a [Reservation](#reservations) instead, which accepts the same search options.
+> **NOTE:** `nextAvailableVnet` finds address space but doesn't hold it, so the same CIDR can be returned to more than one caller until something occupies it. To hold address space within a Block, create a [Reservation](#reservations) instead, which accepts the same search options.
 
 ### What Each Caller Receives
 
-The answers don't depend on who is asking. `nextAvailableVNet` takes into account every virtual network associated with each Block, along with unsettled Reservations and External Networks, including those you can't see yourself. `nextAvailableSubnet` takes into account every subnet in the virtual network, and `cidrCheck` checks every Azure virtual network and virtual hub within Azure IPAM's scope.
+The answers don't depend on who is asking. `nextAvailableVnet` takes into account every virtual network associated with each Block, along with unsettled Reservations and External Networks, including those you can't see yourself. `nextAvailableSubnet` takes into account every subnet in the virtual network, and `cidrCheck` checks every Azure virtual network and virtual hub within Azure IPAM's scope.
 
 What differs is how much a caller who isn't an administrator is told about networks that aren't associated with a Block:
 
-- `cidrCheck` returns such a network with its `name`, `id`, `resource_group`, `subscription_id` and `tenant_id` set to `null`. The overlapping `prefixes` are still returned, so you know the range is in use.
+- `cidrCheck` returns such a network with its `name`, `id`, `resourceGroup`, `subscriptionId` and `tenantId` set to `null`. The overlapping `prefixes` are still returned, so you know the range is in use.
 - `nextAvailableSubnet` accepts such a virtual network only if you can read it in Azure. Otherwise it returns `400 Bad Request` with `Virtual Network not found.`, exactly as it does for a virtual network that doesn't exist. A service principal that isn't an administrator can only target virtual networks associated with a Block, as explained in [Roles & Permissions](/roles-permissions/README.md#service-principals-and-automation).
 
-> **NOTE:** `cidrCheck` reports existing Azure networks only. It doesn't check Reservations or External Networks, so use `nextAvailableVNet` or a Reservation to find space that is free within a Block.
+> **NOTE:** `cidrCheck` reports existing Azure networks only. It doesn't check Reservations or External Networks, so use `nextAvailableVnet` or a Reservation to find space that is free within a Block.
 
 ### Example API Calls
 
@@ -1097,7 +1099,7 @@ $body = @{
 
 $response = Invoke-RestMethod `
     -Method 'Post' `
-    -Uri "https://$ipamHost/api/tools/nextAvailableVNet" `
+    -Uri "https://$ipamHost/api/tools/nextAvailableVnet" `
     -Authentication 'Bearer' `
     -Token $accessToken `
     -Headers $headers `
@@ -1114,7 +1116,7 @@ block : TestBlock
 cidr  : 10.1.11.0/24
 ```
 
-The optional `reverse_search` and `smallest_cidr` settings work the same way as they do when [creating a Reservation by size](#create-a-reservation-by-size). If none of the Blocks has room for a network of the requested size, the call returns `409 Conflict`.
+The optional `reverseSearch` and `smallestCidr` settings work the same way as they do when [creating a Reservation by size](#create-a-reservation-by-size). If none of the Blocks has room for a network of the requested size, the call returns `409 Conflict`.
 
 #### Find the Next Available Subnet
 
@@ -1122,8 +1124,8 @@ Provide the resource ID of the target virtual network and a mask size.
 
 ```powershell
 $body = @{
-    vnet_id = '/subscriptions/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/resourceGroups/rg-networking/providers/Microsoft.Network/virtualNetworks/my-vnet-01'
-    size    = 27
+    vnetId = '/subscriptions/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/resourceGroups/rg-networking/providers/Microsoft.Network/virtualNetworks/my-vnet-01'
+    size   = 27
 } | ConvertTo-Json
 
 $response = Invoke-RestMethod `
@@ -1138,13 +1140,13 @@ $response = Invoke-RestMethod `
 ```text
 $response
 
-vnet_name       : my-vnet-01
-resource_group  : rg-networking
-subscription_id : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-cidr            : 10.1.0.64/27
+vnetName       : my-vnet-01
+resourceGroup  : rg-networking
+subscriptionId : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+cidr           : 10.1.0.64/27
 ```
 
-The same `reverse_search` and `smallest_cidr` settings are accepted here. If the virtual network has no room for a subnet of the requested size, the call returns `409 Conflict`.
+The same `reverseSearch` and `smallestCidr` settings are accepted here. If the virtual network has no room for a subnet of the requested size, the call returns `409 Conflict`.
 
 #### Check a CIDR for Overlaps
 
@@ -1169,21 +1171,21 @@ Each overlapping network lists the prefixes that overlap the CIDR and the Space 
 ```text
 $response
 
-name            : my-vnet-01
-id              : /subscriptions/.../providers/Microsoft.Network/virtualNetworks/my-vnet-01
-resource_group  : rg-networking
-subscription_id : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-tenant_id       : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-prefixes        : {10.1.0.0/24}
-containers      : {@{space=TestSpace; block=TestBlock}}
+name           : my-vnet-01
+id             : /subscriptions/.../providers/Microsoft.Network/virtualNetworks/my-vnet-01
+resourceGroup  : rg-networking
+subscriptionId : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+tenantId       : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+prefixes       : {10.1.0.0/24}
+containers     : {@{space=TestSpace; block=TestBlock}}
 
-name            :
-id              :
-resource_group  :
-subscription_id :
-tenant_id       :
-prefixes        : {10.1.8.0/24}
-containers      : {}
+name           :
+id             :
+resourceGroup  :
+subscriptionId :
+tenantId       :
+prefixes       : {10.1.8.0/24}
+containers     : {}
 ```
 
 ## Notifications
@@ -1203,7 +1205,7 @@ The API base path for the Notifications endpoints is:
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/notifications` | List the notifications that currently apply |
-| `POST` | `/notifications/{notification_id}/resolve` | Fix the problem a notification describes, where it offers a fix |
+| `POST` | `/notifications/{notificationId}/resolve` | Fix the problem a notification describes, where it offers a fix |
 
 > **NOTE:** Every signed-in user can list notifications, but notifications meant for administrators are only returned to administrators. Resolving a notification requires an administrator.
 
@@ -1261,7 +1263,7 @@ Notifications that Azure IPAM can fix itself offer a `resolve` action. Make the 
 | `404 Not Found` | The notification doesn't offer a fix that Azure IPAM can apply |
 | `409 Conflict` | The notification no longer applies, for example because it has already been resolved |
 
-When `causesRestart` is `true`, Azure IPAM restarts shortly after accepting the request, and requests fail for a short time while it does. It has restarted once `/api/status` reports a `start_time` later than `acceptedAt`.
+When `causesRestart` is `true`, Azure IPAM restarts shortly after accepting the request, and requests fail for a short time while it does. It has restarted once `/api/status` reports a `startTime` later than `acceptedAt`.
 
 ### Using Notifications in Automation
 
@@ -1462,3 +1464,30 @@ Invoke-RestMethod `
     -Headers $headers `
     -Body (ConvertTo-Json -InputObject $body)
 ```
+
+## Deprecated Names
+
+The API names every field, parameter and path in camelCase. A few names that shipped in snake_case before v4.0.0 still work alongside their replacements, so automation written for earlier versions keeps running. They'll be removed in v5.0.0, so update your automation to the current names before you upgrade to it.
+
+Until then:
+
+- Responses include both names, with the same value. The examples in this guide show only the current names.
+- Requests accept either name. If you send both, they must have the same value, or the request returns `422 Unprocessable Entity`, since Azure IPAM can't tell which one you meant.
+- `POST /api/tools/nextAvailableVNet` works the same as `POST /api/tools/nextAvailableVnet`.
+- A request body sent without a `Content-Type` header is read as JSON. From v5.0.0, send `Content-Type: application/json` with every request that has a body, or it returns `422 Unprocessable Entity`. Some HTTP clients, such as Go's `net/http`, don't add it for you.
+
+The API documentation at `/api/docs` marks each deprecated field. It doesn't list the old path, as some tools, such as PowerShell's `ConvertFrom-Json`, can't read a document with two paths that differ only in case.
+
+| Deprecated | Current | Where |
+|------------|---------|-------|
+| `resource_group` | `resourceGroup` | Expanded networks in Space, Block, network and `/available` responses, `nextAvailableSubnet` and `cidrCheck` responses |
+| `subscription_id` | `subscriptionId` | Expanded networks in Space, Block, network and `/available` responses, `nextAvailableSubnet` and `cidrCheck` responses |
+| `tenant_id` | `tenantId` | Expanded networks in Space, Block, network and `/available` responses, `cidrCheck` responses |
+| `vnet_name` | `vnetName` | `nextAvailableSubnet` responses |
+| `image_id`, `image_version`, `image_codename`, `image_pretty_name` | `imageId`, `imageVersion`, `imageCodename`, `imagePrettyName` | `container` in `/api/status` responses |
+| `reverse_search` | `reverseSearch` | Reservation by size, `nextAvailableVnet` and `nextAvailableSubnet` requests |
+| `smallest_cidr` | `smallestCidr` | Reservation by size, `nextAvailableVnet` and `nextAvailableSubnet` requests |
+| `vnet_id` | `vnetId` | `nextAvailableSubnet` requests |
+| `/tools/nextAvailableVNet` | `/tools/nextAvailableVnet` | Path |
+
+> **NOTE:** Names added in v4.0.0 are camelCase only, with no deprecated form. These include the `includeBlocked` parameter and the `blockedBy` field of `/available`, whose responses use only the current names, and the `startTime` and `serverTime` fields of `/api/status`.

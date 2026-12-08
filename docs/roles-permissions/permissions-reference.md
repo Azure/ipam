@@ -28,7 +28,7 @@ Permissions are named `resource/action`, where the action is one of `read`, `cre
 These actions need no permission, so they're available to every signed-in user, whatever their role:
 
 - View Spaces and Blocks, including their utilization.
-- Find available address space and check for overlaps with the tools API (`nextAvailableVNet`, `nextAvailableSubnet` and `cidrCheck`). The answers are the same whoever asks, because they take into account networks, Reservations and External Networks you can't see yourself.
+- Find available address space and check for overlaps with the tools API (`nextAvailableVnet`, `nextAvailableSubnet` and `cidrCheck`). The answers are the same whoever asks, because they take into account networks, Reservations and External Networks you can't see yourself.
 - Create Reservations, view and cancel their own, and see every other user's pending Reservations without their ID or description.
 - View Azure resources in the Discover section and through `/azure`, limited to what their own Azure permissions allow.
 - View the virtual networks available to associate with a Block, limited to what their own Azure permissions allow.
@@ -84,7 +84,7 @@ Creating Reservations, viewing and canceling your own, and seeing other users' p
 
 | Permission                | Allows                                                 | Routes and Decisions                                                                                                                                                                                                                                                         | Held By       |
 |---------------------------|--------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
-| `reservations/read/all`   | See every user's Reservations in full, not only your own. | **Decisions:** without it, the Reservations included in Spaces and Blocks (`GET /spaces`, `GET /spaces/{space}`, `GET /spaces/{space}/blocks` and `GET /spaces/{space}/blocks/{block}`) and the Reservation lists (`GET /spaces/{space}/reservations` and `GET /spaces/{space}/blocks/{block}/reservations`) include another user's Reservation only while it's pending, with its `id` and `desc` (and `tag`, where present) set to `null`. `GET /spaces/{space}/blocks/{block}/available` names another user's Reservation in `blocked_by` with a `null` name, and `GET /spaces/{space}/blocks/{block}/reservations/{reservation}` returns `403` for a Reservation you didn't create. | Administrator |
+| `reservations/read/all`   | See every user's Reservations in full, not only your own. | **Decisions:** without it, the Reservations included in Spaces and Blocks (`GET /spaces`, `GET /spaces/{space}`, `GET /spaces/{space}/blocks` and `GET /spaces/{space}/blocks/{block}`) and the Reservation lists (`GET /spaces/{space}/reservations` and `GET /spaces/{space}/blocks/{block}/reservations`) include another user's Reservation only while it's pending, with its `id` and `desc` (and `tag`, where present) set to `null`. `GET /spaces/{space}/blocks/{block}/available` names another user's Reservation in `blockedBy` with a `null` name, and `GET /spaces/{space}/blocks/{block}/reservations/{reservation}` returns `403` for a Reservation you didn't create. | Administrator |
 | `reservations/delete/all` | Cancel every user's Reservations, not only your own.   | **Decision:** without it, `DELETE /spaces/{space}/blocks/{block}/reservations` and `DELETE /spaces/{space}/blocks/{block}/reservations/{reservation}` return `403` if any Reservation in the request was created by someone else.                                                  | Administrator |
 
 ### Azure
@@ -112,7 +112,7 @@ Creating Reservations, viewing and canceling your own, and seeing other users' p
 |--------------------------|--------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------|---------------|
 | `users/read`             | List every Azure IPAM user.                                              | `GET /users`                                                                                             | Administrator |
 | `notifications/read/all` | See notifications meant for administrators, not only those for everyone. | **Decision:** without it, `GET /notifications` leaves out notifications whose `audience` is `admin`.     | Administrator |
-| `notifications/update`   | Resolve notifications.                                                   | `POST /notifications/{notification_id}/resolve`                                                          | Administrator |
+| `notifications/update`   | Resolve notifications.                                                   | `POST /notifications/{notificationId}/resolve`                                                           | Administrator |
 
 ## Responses When a Permission Is Missing
 

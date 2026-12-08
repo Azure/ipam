@@ -580,7 +580,7 @@ function Resolve-ContainerType {
   <#
     Resolves the container distro ('Debian' or 'RHEL') used to select the Dockerfile for the
     private-ACR image build. An explicit -ContainerType override always wins; otherwise the
-    value auto-detected from the app's /api/status (container.image_id) is normalized.
+    value auto-detected from the app's /api/status (container.imageId) is normalized.
     Returns $null when neither is available so the caller can guide the user rather than fail.
   #>
   param(
@@ -1865,11 +1865,13 @@ try {
           # answers, so this must be bounded.
           try {
             $status = Invoke-RestMethod -Method Get -Uri $statusUri -TimeoutSec 30 -ErrorAction Stop
-            $probedImage = $status.container.image_id
+
+            # The app being updated can be any earlier release, and those before v4.0.0 only report image_id.
+            $probedImage = $status.container.imageId ?? $status.container.image_id
 
             if ([string]::IsNullOrWhiteSpace($probedImage)) {
               Write-Host " ⚠️  Unavailable" -ForegroundColor Yellow
-              Write-LogFile -Message "Container distro probe returned no container.image_id value." -Level "WARNING"
+              Write-LogFile -Message "Container distro probe returned no container.imageId value." -Level "WARNING"
             }
             else {
               Write-Host " ✅ Detected" -ForegroundColor Green

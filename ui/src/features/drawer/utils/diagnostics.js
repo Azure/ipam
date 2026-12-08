@@ -82,8 +82,8 @@ export function getDiagnostics(status) {
   return [
     { id: "version", label: "Azure IPAM Version", value: status?.version ?? null },
     { id: "deployment-type", label: "Deployment Type", value: status ? getStackLabel(status.stack) : null },
-    { id: "container-variant", label: "Container Variant", value: containerValue((c) => getContainerVariant(c.image_id)) },
-    { id: "base-image", label: "Base Image", value: containerValue((c) => c.image_pretty_name ?? null) },
+    { id: "container-variant", label: "Container Variant", value: containerValue((c) => getContainerVariant(c.imageId)) },
+    { id: "base-image", label: "Base Image", value: containerValue((c) => c.imagePrettyName ?? null) },
     { id: "cloud", label: "Azure Cloud", value: status ? getCloudLabel(status.environment) : null },
     { id: "browser", label: "Browser", value: getBrowser() },
   ];

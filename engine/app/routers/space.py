@@ -685,7 +685,7 @@ async def get_space(
 @router.patch(
     "/{space}",
     summary = "Update Space Details",
-    # response_model = Space,
+    response_model = Space,
     status_code = 200,
     dependencies = [Depends(requires(Permission.SPACES_UPDATE))]
 )
@@ -831,12 +831,14 @@ async def create_multi_block_reservation(
     - **blocks**: Array of Block names (*Evaluated in the order provided*)
     - **size**: Network mask bits
     - **desc**: Description (optional)
-    - **reverse_search**:
+    - **reverseSearch**:
         - **true**: New networks will be created as close to the <u>end</u> of the block as possible
         - **false (default)**: New networks will be created as close to the <u>beginning</u> of the block as possible
-    - **smallest_cidr**:
+    - **smallestCidr**:
         - **true**: New networks will be created using the smallest possible available block (e.g. it will not break up large CIDR blocks when possible)
         - **false (default)**: New networks will be created using the first available block, regardless of size
+
+    `reverse_search` and `smallest_cidr` are also accepted, but are deprecated and will be removed in v5.0.0.
     """
 
     RESERVATION_DESC.validate(req.desc, required=False)
@@ -859,8 +861,8 @@ async def create_multi_block_reservation(
     # caller cannot see, so this deliberately asks for every network rather than the caller's scope.
     net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
-    available_slicer = slice(None, None, -1) if req.reverse_search else slice(None)
-    next_selector = -1 if req.reverse_search else 0
+    available_slicer = slice(None, None, -1) if req.reverseSearch else slice(None)
+    next_selector = -1 if req.reverseSearch else 0
 
     available_block = None
     available_block_name = None
@@ -886,7 +888,7 @@ async def create_multi_block_reservation(
             reserved_set = IPSet(block_all_cidrs)
             available_set = block_set - reserved_set
 
-            if req.smallest_cidr:
+            if req.smallestCidr:
                 cidr_list = list(filter(lambda x: x.prefixlen <= req.size, sorted_cidrs(available_set)[available_slicer]))
                 min_mask = max(map(lambda x: x.prefixlen, cidr_list), default = None)
                 available_block = next((net for net in list(filter(lambda network: network.prefixlen == min_mask, cidr_list))), None)
@@ -1219,7 +1221,7 @@ async def available_block_nets(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     expand: bool = Query(False, description="Expand network references to full network objects"),
-    include_blocked: bool = Query(False, description="Include networks which cannot be associated to the target Block"),
+    includeBlocked: bool = Query(False, description="Include networks which cannot be associated to the target Block"),
     token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
     grants: Grants = Depends(get_grants),
@@ -1236,8 +1238,8 @@ async def available_block_nets(
     - **expand**:
         - **true**: Networks are returned as full network objects
         - **false (default)**: Networks are returned as an array of Azure Resource ID's
-    - **include_blocked**:
-        - **true**: Networks which cannot be associated are also returned, each with a **blocked_by** entry naming the External Network(s) and/or unfulfilled Reservation(s) which overlap its prefixes (*requires 'expand'*). A Reservation is named by its ID, which is null for Reservations created by other users unless you can see every user's Reservations.
+    - **includeBlocked**:
+        - **true**: Networks which cannot be associated are also returned, each with a **blockedBy** entry naming the External Network(s) and/or unfulfilled Reservation(s) which overlap its prefixes (*requires 'expand'*). A Reservation is named by its ID, which is null for Reservations created by other users unless you can see every user's Reservations.
         - **false (default)**: Networks which cannot be associated are omitted
     """
 
@@ -1246,7 +1248,7 @@ async def available_block_nets(
     # if not is_admin:
     #     raise HTTPException(status_code=403, detail="API restricted to admins.")
 
-    if include_blocked and not expand:
+    if includeBlocked and not expand:
         raise HTTPException(status_code=400, detail="Include blocked parameter can only be used with the expand parameter.")
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space'", tenant_id)
@@ -1306,14 +1308,14 @@ async def available_block_nets(
         # so offering the network on the strength of its remaining prefixes would be a lie.
         blocked = bool(IPSet(in_block) & excluded_cidrs)
 
-        if blocked and not include_blocked:
+        if blocked and not includeBlocked:
             continue
 
         net['prefixes'] = in_block
 
-        if include_blocked:
+        if includeBlocked:
             # Attribution costs a comparison per prefix per occupant, so it is only paid when asked for.
-            net['blocked_by'] = [
+            net['blockedBy'] = [
                 {**occupant, 'prefix': prefix}
                 for prefix in in_block
                 for occupant in occupants
@@ -2805,12 +2807,14 @@ async def create_block_reservation(
     - **size**: Network mask bits
     - **cidr**: Specific CIDR to reserve (alternative to 'size'), which must be a network address (e.g. 10.1.0.0/24, not 10.1.0.1/24)
     - **desc**: Description (optional)
-    - **reverse_search**:
+    - **reverseSearch**:
         - **true**: New networks will be created as close to the <u>end</u> of the block as possible
         - **false (default)**: New networks will be created as close to the <u>beginning</u> of the block as possible
-    - **smallest_cidr**:
+    - **smallestCidr**:
         - **true**: New networks will be created using the smallest possible available block (e.g. it will not break up large CIDR blocks when possible)
         - **false (default)**: New networks will be created using the first available block, regardless of size
+
+    `reverse_search` and `smallest_cidr` are also accepted, but are deprecated and will be removed in v5.0.0.
 
     ### <u>Usage Examples</u>
 
@@ -2829,7 +2833,7 @@ async def create_block_reservation(
     {
         "size": 24,
         "desc": "New CIDR for Business Unit 1",
-        "reverse_search": true
+        "reverseSearch": true
     }
     ```
 
@@ -2839,8 +2843,8 @@ async def create_block_reservation(
     {
         "size": 24,
         "desc": "New CIDR for Business Unit 1",
-        "reverse_search": true,
-        "smallest_cidr": true
+        "reverseSearch": true,
+        "smallestCidr": true
     }
     ```
 
@@ -2903,10 +2907,10 @@ async def create_block_reservation(
         if IPNetwork(req.cidr) not in available_set:
             raise HTTPException(status_code=409, detail="Requested CIDR overlaps existing network(s).")
     else:
-        available_slicer = slice(None, None, -1) if req.reverse_search else slice(None)
-        next_selector = -1 if req.reverse_search else 0
+        available_slicer = slice(None, None, -1) if req.reverseSearch else slice(None)
+        next_selector = -1 if req.reverseSearch else 0
 
-        if req.smallest_cidr:
+        if req.smallestCidr:
             cidr_list = list(filter(lambda x: x.prefixlen <= req.size, sorted_cidrs(available_set)[available_slicer]))
             min_mask = max(map(lambda x: x.prefixlen, cidr_list), default = None)
             available_block = next((net for net in list(filter(lambda network: network.prefixlen == min_mask, cidr_list))), None)

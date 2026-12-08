@@ -262,17 +262,17 @@ const Generator = () => {
 
         const nextAvailable = showSubnets ?
           {
-            vnet_id: selectedNetwork.id,
+            vnetId: selectedNetwork.id,
             size: selectedMask.value,
-            reverse_search: reverseSearch,
-            smallest_cidr: smallestCIDR
+            reverseSearch: reverseSearch,
+            smallestCidr: smallestCIDR
           } :
           {
             space: selectedSpace.name,
             blocks: [selectedBlock.name],
             size: selectedMask.value,
-            reverse_search: reverseSearch,
-            smallest_cidr: smallestCIDR
+            reverseSearch: reverseSearch,
+            smallestCidr: smallestCIDR
           }
 
         const data = showSubnets ? (await fetchNextAvailableSubnet(nextAvailable)) : (await fetchNextAvailableVNet(nextAvailable));

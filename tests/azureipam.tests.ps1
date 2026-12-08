@@ -327,7 +327,13 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
         }
       )
 
-      Update-ApiResource '/spaces/TestSpace01' $update
+      $patched, $patchedStatus = Update-ApiResource '/spaces/TestSpace01' $update
+
+      # The response is the updated Space, not the stored document with its database fields.
+      $patchedStatus | Should -Be 200
+      $patched.name | Should -Be 'TestSpaceA'
+      $patched.PSObject.Properties.Name | Should -Not -Contain 'tenant_id'
+      $patched.PSObject.Properties.Name | Should -Not -Contain '_etag'
 
       $spaces, $spacesStatus = Get-ApiResource '/spaces'
 
@@ -1871,7 +1877,7 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     It 'Reject the Include Blocked Flag Without Expansion' -Tag @('AzureLive') {
       # An unexpanded response is a list of resource IDs with nowhere to carry a reason,
       # so the combination is refused rather than silently dropping the attribution.
-      { Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/available?include_blocked=true' } | Should -Throw -ExpectedMessage '*400*'
+      { Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/available?includeBlocked=true' } | Should -Throw -ExpectedMessage '*400*'
     }
 
     # GET /api/spaces/{space}/blocks/{block}/available
@@ -1885,7 +1891,7 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
 
       New-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals' $partialExternal
 
-      $available, $availableStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/available?expand=true&include_blocked=true'
+      $available, $availableStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/available?expand=true&includeBlocked=true'
 
       $availableStatus | Should -Be 200
 
@@ -1893,20 +1899,20 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $blockedNet = $available | Where-Object { $_.id -eq $script:newNetD.Id }
 
       $blockedNet | Should -Not -BeNullOrEmpty
-      $blockedNet.blocked_by.Count | Should -Be 1
+      $blockedNet.blockedBy.Count | Should -Be 1
 
       # The reason has to identify the offending range, not merely report that one exists.
-      $blockedNet.blocked_by[0].type | Should -Be 'external'
-      $blockedNet.blocked_by[0].name | Should -Be 'ExternalNetPartial'
-      $blockedNet.blocked_by[0].cidr | Should -Be '10.1.4.0/24'
-      $blockedNet.blocked_by[0].prefix | Should -Be '10.1.4.0/24'
+      $blockedNet.blockedBy[0].type | Should -Be 'external'
+      $blockedNet.blockedBy[0].name | Should -Be 'ExternalNetPartial'
+      $blockedNet.blockedBy[0].cidr | Should -Be '10.1.4.0/24'
+      $blockedNet.blockedBy[0].prefix | Should -Be '10.1.4.0/24'
 
       # A network clear of the External Network is returned unblocked, so the field
       # distinguishes between networks rather than being populated for every result.
       $clearNet = $available | Where-Object { $_.id -eq $script:newNetE.Id }
 
       $clearNet | Should -Not -BeNullOrEmpty
-      $clearNet.blocked_by.Count | Should -Be 0
+      $clearNet.blockedBy.Count | Should -Be 0
 
       Remove-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetPartial'
 
@@ -2339,7 +2345,7 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     It 'Reject Block Reservation with Conflicting CIDR and Search Flags' {
       $body = @{
         cidr = '10.1.5.0/24'
-        reverse_search = $true
+        reverseSearch = $true
         desc = 'Invalid Reservation Options'
       }
 
@@ -2387,7 +2393,7 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       # search with no candidates, which must surface as a descriptive error.
       $body = @{
         size = 8
-        smallest_cidr = $true
+        smallestCidr = $true
         desc = 'Oversized Reservation'
       }
 
@@ -2708,7 +2714,7 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
         size = 24
       }
 
-      $newNet, $newNetStatus = New-ApiResource '/tools/nextAvailableVNet' $body
+      $newNet, $newNetStatus = New-ApiResource '/tools/nextAvailableVnet' $body
 
       $newNetStatus | Should -Be 200
 
@@ -2743,7 +2749,7 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     # POST /api/tools/nextAvailableSubnet
     It 'Check Next Available Subnet in Tools vNET' {
       $body = @{
-        vnet_id = $script:toolsNet.Id
+        vnetId = $script:toolsNet.Id
         size = 26
       }
 
@@ -2753,9 +2759,9 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
 
       $newSubnetStatus | Should -Be 200
 
-      $newSubnet.vnet_name | Should -Be $script:toolsNet.Name
-      $newSubnet.resource_group | Should -Be $script:toolsNet.ResourceGroupName
-      $newSubnet.subscription_id | Should -Be $subscriptionId
+      $newSubnet.vnetName | Should -Be $script:toolsNet.Name
+      $newSubnet.resourceGroup | Should -Be $script:toolsNet.ResourceGroupName
+      $newSubnet.subscriptionId | Should -Be $subscriptionId
       $newSubnet.Cidr | Should -Be '198.51.100.0/26'
     }
 
@@ -2764,9 +2770,9 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       # Requesting a subnet larger than the vNET itself leaves the smallest CIDR
       # search with no candidates, which must surface as a descriptive error.
       $body = @{
-        vnet_id = $script:toolsNet.Id
+        vnetId = $script:toolsNet.Id
         size = 23
-        smallest_cidr = $true
+        smallestCidr = $true
       }
 
       $caught = $null
@@ -2803,8 +2809,8 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
 
       $cidrCheck.name | Should -Be $script:toolsNet.Name
       $cidrCheck.id | Should -Be $script:toolsNet.Id
-      $cidrCheck.resource_group | Should -Be $script:toolsNet.ResourceGroupName
-      $cidrCheck.subscription_id | Should -Be $subscriptionId
+      $cidrCheck.resourceGroup | Should -Be $script:toolsNet.ResourceGroupName
+      $cidrCheck.subscriptionId | Should -Be $subscriptionId
       $cidrCheck.prefixes | Should -Contain '198.51.100.0/24'
 
       (Compare-Object $cidrCheck.containers $containers -Property {$_.space}) | Should -BeNullOrEmpty
@@ -2837,17 +2843,17 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $blocks.Name | Should -Contain 'ToolsBlockLarge'
     }
 
-    # POST /api/tools/nextAvailableVNet
+    # POST /api/tools/nextAvailableVnet
     It 'Skip Blocks That Cannot Satisfy Requested Size with Smallest CIDR Search' {
       $body = @{
         space = 'ToolsSpace'
         blocks = @('ToolsBlockSmall', 'ToolsBlockLarge')
         size = 25
-        reverse_search = $false
-        smallest_cidr = $true
+        reverseSearch = $false
+        smallestCidr = $true
       }
 
-      $newNet, $newNetStatus = New-ApiResource '/tools/nextAvailableVNet' $body
+      $newNet, $newNetStatus = New-ApiResource '/tools/nextAvailableVnet' $body
 
       $newNetStatus | Should -Be 200
 
@@ -2856,17 +2862,17 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $newNet.Cidr | Should -Be '203.0.113.128/25'
     }
 
-    # POST /api/tools/nextAvailableVNet
+    # POST /api/tools/nextAvailableVnet
     It 'Skip Blocks That Cannot Satisfy Requested Size without Smallest CIDR Search' {
       $body = @{
         space = 'ToolsSpace'
         blocks = @('ToolsBlockSmall', 'ToolsBlockLarge')
         size = 25
-        reverse_search = $false
-        smallest_cidr = $false
+        reverseSearch = $false
+        smallestCidr = $false
       }
 
-      $newNet, $newNetStatus = New-ApiResource '/tools/nextAvailableVNet' $body
+      $newNet, $newNetStatus = New-ApiResource '/tools/nextAvailableVnet' $body
 
       $newNetStatus | Should -Be 200
 
@@ -2875,20 +2881,20 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $newNet.Cidr | Should -Be '203.0.113.128/25'
     }
 
-    # POST /api/tools/nextAvailableVNet
+    # POST /api/tools/nextAvailableVnet
     It 'Reject Next Available vNET When No Block Can Satisfy Requested Size' {
       $body = @{
         space = 'ToolsSpace'
         blocks = @('ToolsBlockSmall', 'ToolsBlockLarge')
         size = 16
-        reverse_search = $false
-        smallest_cidr = $true
+        reverseSearch = $false
+        smallestCidr = $true
       }
 
       $caught = $null
 
       try {
-        New-ApiResource '/tools/nextAvailableVNet' $body
+        New-ApiResource '/tools/nextAvailableVnet' $body
       }
       catch {
         $caught = $_
@@ -2896,6 +2902,176 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
 
       $caught | Should -Not -BeNullOrEmpty
       $caught.ErrorDetails.Message | Should -BeLike '*unavailable in target block*'
+    }
+  }
+
+  # Names that shipped in snake_case before v4.0.0 keep working alongside their camelCase replacements
+  # until v5.0.0, as do request bodies sent without a Content-Type header.
+  # Remove in v5.0.0: delete this Context along with the deprecated names and behavior it covers.
+  Context 'Deprecated API Names' -Tag @('AzureLive', 'DeprecatedNames') {
+    # POST /api/tools/nextAvailableSubnet
+    It 'Accept Deprecated Request Names for Next Available Subnet' {
+      $current, $currentStatus = New-ApiResource '/tools/nextAvailableSubnet' @{ vnetId = $script:toolsNet.Id; size = 26; reverseSearch = $true; smallestCidr = $false }
+      $deprecated, $deprecatedStatus = New-ApiResource '/tools/nextAvailableSubnet' @{ vnet_id = $script:toolsNet.Id; size = 26; reverse_search = $true; smallest_cidr = $false }
+
+      $currentStatus | Should -Be 200
+      $deprecatedStatus | Should -Be 200
+
+      # A reverse search proves the deprecated flag was read, rather than left at its default.
+      $current.cidr | Should -Be '198.51.100.192/26'
+      $deprecated.cidr | Should -Be $current.cidr
+    }
+
+    # POST /api/tools/nextAvailableSubnet
+    It 'Return Deprecated Response Names for Next Available Subnet' {
+      $newSubnet, $newSubnetStatus = New-ApiResource '/tools/nextAvailableSubnet' @{ vnetId = $script:toolsNet.Id; size = 26 }
+
+      $newSubnetStatus | Should -Be 200
+
+      $newSubnet.vnet_name | Should -Be $newSubnet.vnetName
+      $newSubnet.resource_group | Should -Be $newSubnet.resourceGroup
+      $newSubnet.subscription_id | Should -Be $newSubnet.subscriptionId
+      $newSubnet.vnetName | Should -Be $script:toolsNet.Name
+    }
+
+    # POST /api/tools/nextAvailableSubnet
+    It 'Reject a Request Whose Deprecated and Current Names Disagree' {
+      { New-ApiResource '/tools/nextAvailableSubnet' @{ vnetId = $script:toolsNet.Id; size = 26; reverseSearch = $true; reverse_search = $false } } | Should -Throw -ExpectedMessage '*422*'
+      { New-ApiResource '/tools/nextAvailableSubnet' @{ vnetId = $script:toolsNet.Id; vnet_id = '/subscriptions/00000000-0000-4000-8000-000000000000/resourceGroups/other/providers/Microsoft.Network/virtualNetworks/other'; size = 26 } } | Should -Throw -ExpectedMessage '*422*'
+    }
+
+    # POST /api/tools/nextAvailableSubnet
+    It 'Accept a Request Whose Deprecated and Current Names Agree' {
+      $newSubnet, $newSubnetStatus = New-ApiResource '/tools/nextAvailableSubnet' @{ vnetId = $script:toolsNet.Id; vnet_id = $script:toolsNet.Id; size = 26; reverseSearch = $true; reverse_search = $true }
+
+      $newSubnetStatus | Should -Be 200
+      $newSubnet.cidr | Should -Be '198.51.100.192/26'
+    }
+
+    # POST /api/tools/nextAvailableVNet
+    It 'Accept the Deprecated Next Available vNET Path and Request Names' {
+      $current, $currentStatus = New-ApiResource '/tools/nextAvailableVnet' @{ space = 'ToolsSpace'; blocks = @('ToolsBlockLarge'); size = 27; reverseSearch = $true }
+      $deprecated, $deprecatedStatus = New-ApiResource '/tools/nextAvailableVNet' @{ space = 'ToolsSpace'; blocks = @('ToolsBlockLarge'); size = 27; reverse_search = $true }
+
+      $currentStatus | Should -Be 200
+      $deprecatedStatus | Should -Be 200
+
+      $current.cidr | Should -Be '203.0.113.224/27'
+      $deprecated.cidr | Should -Be $current.cidr
+    }
+
+    # POST /api/tools/cidrCheck
+    It 'Return Deprecated Response Names for CIDR Check' {
+      $cidrCheck, $cidrCheckStatus = New-ApiResource '/tools/cidrCheck' @{ cidr = '198.51.100.0/24' }
+
+      $cidrCheckStatus | Should -Be 200
+
+      $cidrCheck.resource_group | Should -Be $cidrCheck.resourceGroup
+      $cidrCheck.subscription_id | Should -Be $cidrCheck.subscriptionId
+      $cidrCheck.tenant_id | Should -Be $cidrCheck.tenantId
+      $cidrCheck.tenantId | Should -Not -BeNullOrEmpty
+    }
+
+    # GET /api/spaces/{space}/blocks/{block}
+    It 'Return Deprecated Response Names for Expanded Networks' {
+      $block, $blockStatus = Get-ApiResource '/spaces/ToolsSpace/blocks/ToolsBlock?expand=true&utilization=true'
+
+      $blockStatus | Should -Be 200
+
+      $vnet = $block.vnets | Where-Object { $_.id -eq $script:toolsNet.Id } | Select-Object -First 1
+
+      $vnet | Should -Not -BeNullOrEmpty
+      $vnet.resource_group | Should -Be $vnet.resourceGroup
+      $vnet.subscription_id | Should -Be $vnet.subscriptionId
+      $vnet.tenant_id | Should -Be $vnet.tenantId
+      $vnet.resourceGroup | Should -Be $script:toolsNet.ResourceGroupName
+    }
+
+    # GET /api/spaces/{space}/blocks/{block}/available
+    It 'Return Deprecated Response Names Only Where They Shipped Before v4.0.0' {
+      $available, $availableStatus = Get-ApiResource '/spaces/ToolsSpace/blocks/ToolsBlock/available?expand=true'
+
+      $availableStatus | Should -Be 200
+
+      $vnet = $available | Where-Object { $_.id -eq $script:toolsNet.Id } | Select-Object -First 1
+
+      $vnet | Should -Not -BeNullOrEmpty
+      $vnet.resource_group | Should -Be $vnet.resourceGroup
+
+      # includeBlocked is new in v4.0.0, so its response has no deprecated names to carry.
+      $blocked, $blockedStatus = Get-ApiResource '/spaces/ToolsSpace/blocks/ToolsBlock/available?expand=true&includeBlocked=true'
+
+      $blockedStatus | Should -Be 200
+
+      $vnet = $blocked | Where-Object { $_.id -eq $script:toolsNet.Id } | Select-Object -First 1
+
+      $vnet | Should -Not -BeNullOrEmpty
+      $vnet.resourceGroup | Should -Be $script:toolsNet.ResourceGroupName
+      $vnet.PSObject.Properties.Name | Should -Not -Contain 'resource_group'
+      $vnet.PSObject.Properties.Name | Should -Contain 'blockedBy'
+    }
+
+    # POST /api/spaces/{space}/blocks/{block}/reservations
+    It 'Accept Deprecated Request Names When Reserving by Size' {
+      $blockResv, $blockResvStatus = New-ApiResource '/spaces/ToolsSpace/blocks/ToolsBlockLarge/reservations' @{ size = 27; reverse_search = $true; desc = 'Deprecated Names Block Reservation' }
+
+      $blockResvStatus | Should -Be 201
+      $blockResv.cidr | Should -Be '203.0.113.224/27'
+
+      $spaceResv, $spaceResvStatus = New-ApiResource '/spaces/ToolsSpace/reservations' @{ blocks = @('ToolsBlockLarge'); size = 27; reverse_search = $true; smallest_cidr = $true; desc = 'Deprecated Names Space Reservation' }
+
+      $spaceResvStatus | Should -Be 201
+      $spaceResv.cidr | Should -Be '203.0.113.192/27'
+
+      Remove-ApiResource '/spaces/ToolsSpace/blocks/ToolsBlockLarge/reservations' @($blockResv.id, $spaceResv.id)
+
+      $reservations, $reservationsStatus = Get-ApiResource '/spaces/ToolsSpace/blocks/ToolsBlockLarge/reservations'
+
+      $reservationsStatus | Should -Be 200
+      $reservations | Should -Be $null
+    }
+
+    # POST /api/spaces/{space}/blocks/{block}/reservations
+    It 'Reject a Deprecated Search Flag Sent With a Specific CIDR' {
+      { New-ApiResource '/spaces/ToolsSpace/blocks/ToolsBlockLarge/reservations' @{ cidr = '203.0.113.128/27'; reverse_search = $true; desc = 'Invalid Reservation Options' } } | Should -Throw -ExpectedMessage '*422*'
+    }
+
+    # GET /api/status
+    It 'Return Deprecated Container Image Names in Status' {
+      $status, $statusCode = Get-ApiResource '/status'
+
+      $statusCode | Should -Be 200
+
+      $status.container.imageId | Should -Not -BeNullOrEmpty
+      $status.container.image_id | Should -Be $status.container.imageId
+      $status.container.image_version | Should -Be $status.container.imageVersion
+      $status.container.image_codename | Should -Be $status.container.imageCodename
+      $status.container.image_pretty_name | Should -Be $status.container.imagePrettyName
+    }
+
+    # POST /api/tools/nextAvailableSubnet
+    It 'Accept a Request Body Without a Content-Type Header' {
+      # Invoke-RestMethod always sends a Content-Type with a body, so the request is built with HttpClient.
+      $body = @{ vnetId = $script:toolsNet.Id; size = 26; reverseSearch = $true } | ConvertTo-Json
+
+      $client = [System.Net.Http.HttpClient]::new()
+      $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, "${baseUrl}/tools/nextAvailableSubnet")
+      $request.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', [Net.NetworkCredential]::new('', (Get-ApiToken)).Password)
+      $request.Content = [System.Net.Http.ByteArrayContent]::new([Text.Encoding]::UTF8.GetBytes($body))
+
+      try {
+        $response = $client.SendAsync($request).GetAwaiter().GetResult()
+        $content = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+      }
+      finally {
+        $client.Dispose()
+      }
+
+      $request.Content.Headers.ContentType | Should -BeNullOrEmpty
+      [int]$response.StatusCode | Should -Be 200
+
+      # A reverse search proves the body was read, rather than rejected or left at its defaults.
+      ($content | ConvertFrom-Json).cidr | Should -Be '198.51.100.192/26'
     }
   }
 
@@ -3024,8 +3200,8 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $status.status | Should -Be 'OK'
       $status.stack | Should -Be 'AppContainer'
       $status.environment | Should -Be 'AZURE_PUBLIC'
-      $status.server_time | Should -Not -BeNullOrEmpty
-      [datetime]$status.server_time | Should -BeGreaterOrEqual ([datetime]$status.start_time)
+      $status.serverTime | Should -Not -BeNullOrEmpty
+      [datetime]$status.serverTime | Should -BeGreaterOrEqual ([datetime]$status.startTime)
     }
   }
 

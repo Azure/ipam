@@ -521,10 +521,14 @@ Example of the full response body:
   "version": "4.0.0",
   "stack": "AppContainer",
   "environment": "AZURE_PUBLIC",
-  "start_time": "2026-03-13T16:54:15Z",
-  "server_time": "2026-03-13T17:02:41Z",
+  "startTime": "2026-03-13T16:54:15Z",
+  "serverTime": "2026-03-13T17:02:41Z",
   "mode": "production",
   "container": {
+    "imageId": "debian",
+    "imageVersion": "13",
+    "imageCodename": "trixie",
+    "imagePrettyName": "Debian GNU/Linux 13 (trixie)",
     "image_id": "debian",
     "image_version": "13",
     "image_codename": "trixie",
@@ -533,7 +537,9 @@ Example of the full response body:
 }
 ```
 
-`start_time` is when the engine instance that answered started, and `server_time` is its current time, both in UTC. To confirm the application restarted, note `server_time` before you restart it, then check that `start_time` is later. Comparing two `start_time` values isn't enough when the application runs on more than one instance, as each instance reports its own. `mode` is `production` when the engine is serving normally, `staging` on a deployment slot that hasn't been swapped into production yet, or `incompatible` when this build is too old for the data in the database.
+`startTime` is when the engine instance that answered started, and `serverTime` is its current time, both in UTC. To confirm the application restarted, note `serverTime` before you restart it, then check that `startTime` is later. Comparing two `startTime` values isn't enough when the application runs on more than one instance, as each instance reports its own. `mode` is `production` when the engine is serving normally, `staging` on a deployment slot that hasn't been swapped into production yet, or `incompatible` when this build is too old for the data in the database.
+
+The `image_id`, `image_version`, `image_codename` and `image_pretty_name` fields repeat the `container` details under the names earlier versions used. They're deprecated and will be removed in v5.0.0, as described in [Deprecated Names](/api/README.md#deprecated-names).
 
 Check that the version matches the latest release on the [Azure IPAM releases page](https://github.com/Azure/ipam/releases).
 
