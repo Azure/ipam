@@ -1,10 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { BrowserRouter as Router} from "react-router";
 import { useSelector } from 'react-redux';
 
 import {
   AuthenticatedTemplate,
-  UnauthenticatedTemplate
+  UnauthenticatedTemplate,
+  useMsal
 } from "@azure/msal-react";
 
 import './App.css';
@@ -18,6 +19,7 @@ import { SnackbarProvider } from 'notistack';
 import Slide from '@mui/material/Slide';
 
 import Login from "./features/login/Login";
+import SignInError from "./features/login/SignInError";
 
 import NavDrawer from './features/drawer/NavDrawer';
 import AuthHandler from './msal/AuthHandler';
@@ -29,7 +31,26 @@ import {
 import { GRID_BORDER_COLORS } from "./components/grids/gridTheme";
 
 function App() {
+  const { instance } = useMsal();
   const themeMode = useSelector(getThemeMode);
+  const [redirectError, setRedirectError] = useState(null);
+
+  // MSAL processes the response from Microsoft Entra ID once per page load and returns the same
+  // result to every caller. If sign-in failed, show the error even when an account is cached, so
+  // the app doesn't load, fail to get a token, and redirect to Microsoft Entra ID again.
+  useEffect(() => {
+    let ignore = false;
+
+    instance.handleRedirectPromise().catch((error) => {
+      if (!ignore) {
+        setRedirectError(error);
+      }
+    });
+
+    return () => {
+      ignore = true;
+    };
+  }, [instance]);
 
   // Every AG Grid theme uses light and dark theme modes, which AG Grid selects from this attribute
   // on <body>. The CSS for AG Grid rows in index.css reads it too.
@@ -59,6 +80,14 @@ function App() {
       },
     }
   });
+
+  if (redirectError) {
+    return (
+      <div className="App">
+        <SignInError error={redirectError} />
+      </div>
+    );
+  }
 
   return (
     <div className="App">
