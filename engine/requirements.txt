@@ -19,6 +19,5 @@ azure-mgmt-network
 azure-mgmt-resource
 azure-mgmt-resource-subscriptions
 azure-mgmt-resourcegraph
-azure-mgmt-datafactory
 azure-mgmt-web
 apscheduler

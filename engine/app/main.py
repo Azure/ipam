@@ -38,7 +38,6 @@ from app.routers import (
     admin,
     azure,
     health,
-    internal,
     notifications,
     role,
     space,
@@ -289,12 +288,6 @@ app.logger = logger
 
 app.include_router(
     azure.router,
-    prefix = "/api",
-    include_in_schema = False
-)
-
-app.include_router(
-    internal.router,
     prefix = "/api",
     include_in_schema = False
 )

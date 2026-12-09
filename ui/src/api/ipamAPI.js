@@ -257,12 +257,6 @@ export function refreshAll() {
   return Promise.allSettled(stack);
 }
 
-export function fetchTreeView() {
-  var url = new URL(`${ENGINE_URL}/api/internal/tree`);
-
-  return api.get(url);
-}
-
 export function getAdmins() {
   var url = new URL(`${ENGINE_URL}/api/admin/admins`);
 

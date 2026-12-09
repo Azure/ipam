@@ -1,12 +1,3 @@
-RESERVATION = r"""
-resources
-| where type =~ 'Microsoft.Network/virtualNetworks'
-| extend resv = coalesce(tags['X-IPAM-RES-ID'], tags['ipam-res-id'])
-| where isnotnull(resv)
-| extend prefixes = properties.addressSpace.addressPrefixes
-| project id, prefixes, resv = tostring(resv)
-"""
-
 # SUBSCRIPTION = r"""
 # resourcecontainers
 # | where type =~ 'microsoft.resources/subscriptions'
@@ -42,18 +33,6 @@ resourcecontainers
 ) on mgName
 | project name, id, type, subscriptionId, managementGroupId = mgId, managementGroupName = mgDisplayName, tenantId
 | order by subscriptionId asc
-"""
-
-SPACE = r"""
-resources
-| where type =~ 'Microsoft.Network/virtualNetworks'
-| project name, id, resourceGroup, subscriptionId, tenantId, prefixes = properties.addressSpace.addressPrefixes
-"""
-
-BLOCK = r"""
-resources
-| where type =~ 'Microsoft.Network/virtualNetworks'
-| project name, id, resourceGroup, subscriptionId, tenantId, prefixes = properties.addressSpace.addressPrefixes
 """
 
 # This version gets both IPv4 and IPv6 vNET/Subnet address spaces
@@ -279,14 +258,6 @@ resources
 | extend metadata = pack('kind', 'Private Endpoint', 'groupId', groupId, 'privateEndpointId', privateEndpointId, 'privateEndpointName', privateEndpointName, 'alias', iff(isnotempty(aliasLower), pack_array(targetId)[0], dynamic(null)), 'connectionStatus', connectionStatus, 'orphaned', iff(isempty(connectionStatus), bool(null), connectionStatus =~ 'Disconnected'))
 | project name = iff(isResourceId, tostring(targetParts[-1]), coalesce(privateEndpointName, nicName)), id = iff(isResourceId, resolvedId, privateEndpointId), privateIp, resourceGroup = iff(isResourceId, tolower(tostring(targetParts[4])), nicRg), subscriptionId = iff(isResourceId, tostring(targetParts[2]), nicSid), tenantId = nicTid, vnetName, vnetId, subnetName, subnetId, metadata
 | order by tolower(tostring(metadata.privateEndpointId)) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc
-"""
-
-DATA_FACTORY = r"""
-resources
-| where type =~ 'Microsoft.DataFactory/factories'
-| where subscriptionId !in~ {}
-| project id, name, resourceGroup, subscriptionId, tenantId
-| order by tolower(id) asc
 """
 
 VIRTUAL_MACHINE = r"""

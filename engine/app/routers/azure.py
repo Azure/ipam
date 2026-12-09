@@ -5,7 +5,6 @@ import time
 
 from azure.core.exceptions import ClientAuthenticationError, HttpResponseError
 from azure.mgmt.compute.aio import ComputeManagementClient
-from azure.mgmt.datafactory.aio import DataFactoryManagementClient
 from azure.mgmt.network.aio import NetworkManagementClient
 from azure.mgmt.resource.subscriptions.aio import SubscriptionClient
 from fastapi import APIRouter, Depends, HTTPException
@@ -298,39 +297,6 @@ async def get_vmss_interfaces_sdk_helper(credentials, vmss, list):
 
     await network_client.close()
 
-async def get_factory_endpoints_sdk(credentials, factories):
-    factory_list = []
-    factory_map = {}
-
-    for factory in factories:
-        factory_map.setdefault(factory['subscriptionId'], []).append(factory)
-
-    azure_arm_url = f'https://{globals.AZURE_ARM_URL}'
-    azure_arm_scope = f'{azure_arm_url}/.default'
-
-    for subscription in factory_map.keys():
-        data_factory_client = DataFactoryManagementClient(
-            credential=credentials,
-            subscription_id=subscription,
-            base_url=azure_arm_url,
-            credential_scopes=[azure_arm_scope],
-            transport=globals.SHARED_TRANSPORT
-        )
-
-        for factory in factory_map[subscription]:
-          async for poll in data_factory_client.          private_end_point_connections.list_by_factory(factory['resourceGroup'], factory['name']):
-              factory_data = {
-                  "name": factory['name'],
-                  "id": factory['id'],
-                            "privateEndpointId": poll.properties.private_endpoint.id,
-              }
-
-              factory_list.append(factory_data)
-
-        await data_factory_client.close()
-
-    return factory_list
-
 @router.get(
     "/subscription",
     summary = "Get All Subscriptions"
@@ -617,28 +583,6 @@ async def pe(
     results = await arg_query(token, argquery.PRIVATE_ENDPOINT, scope=scope)
 
     return results
-
-@router.get(
-    "/df",
-    summary = "Get All Data Factories"
-)
-async def df(
-    token: str = Depends(get_token_auth_header),
-    scope: AzureScope = Depends(get_azure_scope)
-):
-    """
-    Get a list of Azure Data Factories.
-    """
-
-    factories = await arg_query(token, argquery.DATA_FACTORY, scope=scope)
-
-    creds, _ = await get_scope_credentials(scope, token)
-
-    data_factory_list = await get_factory_endpoints_sdk(creds, factories)
-
-    await creds.close()
-
-    return data_factory_list
 
 @router.get(
     "/endpoint",
