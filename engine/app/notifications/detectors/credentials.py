@@ -2,14 +2,19 @@
 Engine credentials detector.
 
 Reports when Azure IPAM can't reach Azure as itself: its client secret has
-expired, isn't valid or isn't configured, Conditional Access blocks it, it has
-lost its Reader role, or it can't reach Azure at all.
+expired, isn't valid or isn't configured, its service principal is missing,
+Conditional Access blocks it, it has lost its Reader role, or it can't reach
+Azure at all.
 
 It makes no calls of its own. It reads what ``app.engine_access`` has recorded
 from the engine's real sign-ins and Resource Graph queries, which the
-reservation job alone makes every minute. A deleted or disabled app registration
-isn't reported here, because nobody can sign in to Azure IPAM to see it; those
-are logged and returned in error responses instead.
+reservation job alone makes every minute. A deleted app registration, a
+deactivated one or a disabled service principal isn't reported here, because
+Microsoft Entra ID then issues no tokens for Azure IPAM, so nobody can sign in
+to it to see a notification; those are logged and returned in error responses
+instead. A missing service principal is reported, as Microsoft Entra ID still
+issues tokens to the clients Azure IPAM pre-authorizes, Azure CLI and Azure
+PowerShell, so API callers can read it.
 """
 
 from app import engine_access
@@ -40,6 +45,16 @@ _NOTIFICATIONS = {
             needs to check it. {REASON}
         """,
         "aadsts7000215-engine-secret-invalid",
+        [],
+    ),
+    "servicePrincipalMissing": (
+        "engine-service-principal-missing",
+        "Azure IPAM's service principal is missing",
+        f"""
+            Azure IPAM can't sign in to Azure because its service principal is missing from the tenant. An
+            administrator needs to restore it, or create a new one if it was permanently deleted. {REASON}
+        """,
+        "aadsts7000229-engine-service-principal-missing",
         [],
     ),
     "secretUnresolved": (

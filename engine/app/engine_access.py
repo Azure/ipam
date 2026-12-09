@@ -10,9 +10,10 @@ reported as a notification without making any extra calls to Azure. The
 reservation job alone makes such calls every minute.
 
 Failures are told apart by whose fault they are. A problem with the engine's
-own secret, app registration or Reader role is the engine's, so it is recorded
-and returned as a server error. A problem with a user's own token or access
-belongs to that user and is neither recorded nor reported as the engine's.
+own secret, app registration, service principal or Reader role is the engine's,
+so it is recorded and returned as a server error. A problem with a user's own
+token or access belongs to that user and is neither recorded nor reported as the
+engine's.
 """
 
 import json
@@ -42,6 +43,7 @@ _ENGINE_CODES = {
     7000215: "secretInvalid",
     700016: "appNotFound",
     7000112: "appDisabled",
+    7000229: "servicePrincipalMissing",
 }
 
 # Conditional Access only blocks the engine when it signs in as itself. On a
@@ -57,6 +59,7 @@ _MESSAGES = {
     "secretMissing": "Azure IPAM's client secret isn't configured.",
     "appNotFound": "Azure IPAM's app registration wasn't found ({code}).",
     "appDisabled": "Azure IPAM's service principal is disabled ({code}).",
+    "servicePrincipalMissing": "Azure IPAM's service principal is missing ({code}).",
     "blockedConditionalAccess": "Conditional Access blocked Azure IPAM from signing in to Azure ({code}).",
     "signInFailed": "Azure IPAM couldn't sign in to Azure ({code}).",
     "noAzureAccess": "Azure IPAM doesn't have permission to read Azure resources. An administrator needs to restore its Reader role.",
