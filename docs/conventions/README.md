@@ -165,6 +165,16 @@ A parameter reaches Cosmos DB separately from the query and is only ever compare
 
 Ruff enforces this with `S608` in `engine/pyproject.toml`, which rejects query text built with `.format()`, an f-string or `+`, so you will catch it at lint time.
 
+## Querying Azure Resource Graph
+
+End every query in `engine/app/routers/argquery.py` with an `order by` on columns that together identify a row. That's the resource ID for a query that returns one row per resource, and the resource ID followed by the subnet and IP addresses for a query that returns one row per IP configuration. Lowercase IDs with `tolower()`, as Azure doesn't keep their capitalization consistent, and wrap `dynamic` values such as `privateIp` in `tostring()` so they sort as text.
+
+When a route combines several queries, keep the combined result in a fixed order too. Collect the results with `asyncio.gather()`, which returns them in the order given, rather than appending each as it finishes. Sort anything read from the Azure SDK instead of Resource Graph, such as Scale Sets outside Azure Public, by the same columns in Python.
+
+Resource Graph returns at most 1,000 rows per request, and `arg_query_helper()` in `engine/app/routers/common/resource_graph.py` fetches the rest page by page. Without an `order by`, Resource Graph doesn't keep the same order from one page to the next, so some rows come back twice and others never come back. The number of rows still matches the total Resource Graph reports, so nothing flags it. Microsoft's guidance on [working with large data sets](https://learn.microsoft.com/azure/governance/resource-graph/concepts/work-with-data) describes unordered results as random and not repeatable.
+
+The failure only appears where a query returns more than 1,000 rows, so it passes every test in a smaller tenant. Where it does appear, a missing virtual network looks deleted, and its address space looks free when a Reservation is allocated. To check a query in a small tenant, run it with `az graph query` and `--first 10`, follow each `--skip-token` to the end, and confirm every row comes back exactly once.
+
 ## Validating Names and Descriptions
 
 Check every name and description the API accepts with a rule from `engine/app/routers/common/validation.py`, such as `SPACE_NAME.validate(space.name)` in a handler, or `check=SPACE_DESC` and `error=SPACE_DESC.error` in a PATCH rule. Never write the pattern, the `re` call or the error message into a route.

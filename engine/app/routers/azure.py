@@ -169,6 +169,10 @@ async def get_vmss(token, *, scope):
 
     await creds.close()
 
+    # The SDK calls run concurrently and append as they finish, so sort by the same key the Resource Graph
+    # query uses to give the same order on every call.
+    vmss_vm_interfaces.sort(key=lambda x: (x['id'].lower(), x['subnetId'].lower(), x['privateIp'] or ''))
+
     return vmss_vm_interfaces
 
 async def get_vmss_list_sdk(credentials, subscriptions):
@@ -845,14 +849,6 @@ async def nic(
 
     return results
 
-async def multi_helper(func, list, **kwargs):
-    """Await the given coroutine function and append its result to the shared list (used to gather endpoint queries concurrently)."""
-
-    # Keyword arguments only: the route handlers take injected parameters, and a positional call can
-    # silently bind the admin flag to the wrong one.
-    results = await func(**kwargs)
-    list.append(results)
-
 @router.get(
     "/multi",
     summary = "Get All Endpoints"
@@ -865,24 +861,24 @@ async def multi(
     Get a consolidated list of all Azure endpoints.
     """
 
-    tasks = []
-    result_list = []
+    # gather() returns results in the order given rather than the order they finish, so the combined list
+    # has the same order on every call. Keyword arguments only: the route handlers take injected
+    # parameters, and a positional call can silently bind the admin flag to the wrong one.
+    results = await asyncio.gather(
+        endpoint(token=token, scope=scope),
+        vm(token=token, scope=scope),
+        vmss(token=token, scope=scope),
+        fwvnet(token=token, scope=scope),
+        bastion(token=token, scope=scope),
+        vnetgw(token=token, scope=scope),
+        appgw(token=token, scope=scope),
+        apim(token=token, scope=scope),
+        lb(token=token, scope=scope),
+        nic(token=token, scope=scope),
+        vhub_endpoint(token=token, scope=scope)
+    )
 
-    tasks.append(asyncio.create_task(multi_helper(endpoint, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(vm, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(vmss, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(fwvnet, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(bastion, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(vnetgw, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(appgw, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(apim, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(lb, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(nic, result_list, token=token, scope=scope)))
-    tasks.append(asyncio.create_task(multi_helper(vhub_endpoint, result_list, token=token, scope=scope)))
-
-    await asyncio.gather(*tasks)
-
-    return [item for sublist in result_list for item in sublist]
+    return [item for sublist in results for item in sublist]
 
 @cosmos_retry(
     max_retry = 5,

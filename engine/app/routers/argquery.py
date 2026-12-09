@@ -41,6 +41,7 @@ resourcecontainers
     | project mgId = id, mgName = name, mgDisplayName
 ) on mgName
 | project name, id, type, subscriptionId, managementGroupId = mgId, managementGroupName = mgDisplayName, tenantId
+| order by subscriptionId asc
 """
 
 SPACE = r"""
@@ -121,6 +122,7 @@ resources
 | summarize subnets = make_list(subnetBag) by id, tostring(peeringBag), name, tostring(prefixes), resourceGroup, subscriptionId, tenantId, resv
 | summarize peerings = make_list(todynamic(peeringBag)) by id, name, tostring(subnets), tostring(prefixes), resourceGroup, subscriptionId, tenantId, resv
 | project name, id, todynamic(prefixes), todynamic(subnets), peerings, resourceGroup, subscriptionId, tenantId, todynamic(resv)
+| order by tolower(id) asc
 """
 
 # This version gets both the IPv4 and IPv6 Subnet address space
@@ -152,6 +154,7 @@ resources
 | extend subnetPrefix = todynamic(subnet.properties.addressPrefix)
 | extend subnetPrefixes = todynamic(subnet.properties.addressPrefixes)
 | project name = subnet.name, id = subnet.id, prefix = iff(isnotnull(subnetPrefixes), subnetPrefixes, pack_array(subnetPrefix)), resourceGroup, subscriptionId, tenantId,vnetName = name, vnetId = id, used = (iif(isnull(subnetSize), 0, subnetSize) + 5), type = todynamic(subnetType)
+| order by tolower(tostring(id)) asc
 """
 
 # VWAN_HUBS = r"""
@@ -189,6 +192,7 @@ resources
     | extend vwanIdLower = tolower(vwanId)
 ) on vwanIdLower
 | project name, id, prefix, vwanName, vwanId, resourceGroup, subscriptionId, tenantId, resv
+| order by tolower(id) asc
 """
 
 NET_BASIC = r"""
@@ -203,6 +207,7 @@ resources
 )
 | where subscriptionId !in~ {}
 | project name, id, resourceGroup, subscriptionId, tenantId, prefixes, resv
+| order by tolower(id) asc
 """
 
 NETWORK_INTERFACE = r"""
@@ -231,6 +236,7 @@ resources
 ) on publicIpIdLower
 | extend metadata = pack('kind', 'Network Interface', 'orphaned', true, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
 | project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
 # The target and connection status are read from the private endpoint itself, so every caller who can
@@ -272,6 +278,7 @@ resources
 | extend targetParts = split(resolvedId, '/')
 | extend metadata = pack('kind', 'Private Endpoint', 'groupId', groupId, 'privateEndpointId', privateEndpointId, 'privateEndpointName', privateEndpointName, 'alias', iff(isnotempty(aliasLower), pack_array(targetId)[0], dynamic(null)), 'connectionStatus', connectionStatus, 'orphaned', iff(isempty(connectionStatus), bool(null), connectionStatus =~ 'Disconnected'))
 | project name = iff(isResourceId, tostring(targetParts[-1]), coalesce(privateEndpointName, nicName)), id = iff(isResourceId, resolvedId, privateEndpointId), privateIp, resourceGroup = iff(isResourceId, tolower(tostring(targetParts[4])), nicRg), subscriptionId = iff(isResourceId, tostring(targetParts[2]), nicSid), tenantId = nicTid, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(tostring(metadata.privateEndpointId)) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc
 """
 
 DATA_FACTORY = r"""
@@ -279,6 +286,7 @@ resources
 | where type =~ 'Microsoft.DataFactory/factories'
 | where subscriptionId !in~ {}
 | project id, name, resourceGroup, subscriptionId, tenantId
+| order by tolower(id) asc
 """
 
 VIRTUAL_MACHINE = r"""
@@ -315,6 +323,7 @@ resources
 ) on publicIpIdLower
 | extend metadata = pack('kind', 'Virtual Machine', 'size', size, 'publicIp', publicIp, 'networkInterfaceId', networkInterfaceId, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
 | project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
 # VM_SCALE_SET = r"""
@@ -375,6 +384,7 @@ ComputeResources
 | extend vmssId = replace(@'/virtualMachines.*', '', id)
 | extend metadata = pack('kind', 'VM Scale Set', 'vmssName', vmssName, 'vmssInstanceId', vmssInstanceId, 'vmssId', vmssId)
 | project name = strcat(vmssName, '_', vmssInstanceId), id, privateIps, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc
 """
 
 FIREWALL_VNET = r"""
@@ -403,6 +413,7 @@ resources
 ) on subnetIdLower
 | extend metadata = pack('kind', 'Firewall', 'size', size, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
 | project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
 # FIREWALL_VHUB = r"""
@@ -446,6 +457,7 @@ resources
 ) on subnetIdLower
 | extend metadata = pack('kind', 'Bastion', 'size', size, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
 | project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
 VNET_GATEWAY = r"""
@@ -482,6 +494,7 @@ resources
 | extend metadataVpn = pack('kind', 'Virtual Network Gateway', 'type', type, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
 | extend metadataExr = pack('kind', 'Virtual Network Gateway', 'type', type, 'publicIp', publicIp, 'publicIpId', publicIpId, 'publicIpAllocationMethod', publicIpAllocationMethod)
 | project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata = iff(tolower(type) == 'vpn', metadataVpn, metadataExr)
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
 APP_GATEWAY = r"""
@@ -517,6 +530,7 @@ resources
 ) on subnetIdLower
 | extend metadata = pack('kind', 'Application Gateway', 'size', size, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
 | project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
 APIM = r"""
@@ -538,6 +552,7 @@ resources
 ) on subnetIdLower
 | extend metadata = pack('kind', 'API Management', 'vnetType', vnetType, 'publicIp', publicIp)
 | project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tostring(privateIp) asc, tostring(metadata.publicIp) asc
 """
 
 LB = r"""
@@ -565,6 +580,7 @@ resources
 | extend type = iff(isnotnull(privateIp), 'Private', 'Public')
 | extend metadata = pack('kind', 'Load Balancer', 'type', type, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
 | project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
 VHUB_ENDPOINT = r"""
@@ -588,4 +604,5 @@ resources
 | extend privateIp = coalesce(vpnPrivateIp, exrPrivateIp, fwPrivateIp)
 | extend metadata = coalesce(vpnMetadata, exrMetadata, fwMetadata)
 | project name, id, todynamic(privateIp), resourceGroup, subscriptionId, tenantId, vnetName = vhubName, vnetId = vhubId, subnetName = dynamic(null), subnetId = dynamic(null), metadata
+| order by tolower(id) asc, tostring(privateIp) asc, tostring(metadata.publicIp) asc
 """
