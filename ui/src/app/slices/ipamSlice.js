@@ -58,11 +58,22 @@ const initialState = {
 
 // A private endpoint row carries its connected service's ID, and address spaces can overlap across
 // networks, so the ID and IP alone don't identify a row. The subnet makes the key unique.
+// Rows without a private IP, such as Bastions and public load balancer frontends, are told apart by their
+// public IP resource rather than their position, which changes whenever an endpoint before them is added
+// or removed.
 function withEndpointKeys(endpoints) {
-  return endpoints.map((endpoint, index) => {
-    // Use index as fallback when privateIp is null to ensure uniqueness
-    const ipPart = endpoint.privateIp ?? `idx${index}`;
-    endpoint.uniqueId = `${endpoint.id}@${endpoint.subnetId}@${ipPart}`;
+  const counts = {};
+
+  return endpoints.map((endpoint) => {
+    const publicIpId = endpoint.metadata?.publicIpId?.toLowerCase();
+    const base = `${endpoint.id}@${endpoint.subnetId}@`;
+    const key = endpoint.privateIp ? `${base}${endpoint.privateIp}` : publicIpId ? `${base}public:${publicIpId}` : base;
+
+    counts[key] = (counts[key] ?? 0) + 1;
+
+    // Rows with neither address are numbered, as are repeats of any key, since rows that are otherwise
+    // identical can't be told apart. Neither an IP address nor a resource ID can contain '#'.
+    endpoint.uniqueId = key !== base && counts[key] === 1 ? key : `${key}#${counts[key] - 1}`;
 
     return endpoint;
   });
