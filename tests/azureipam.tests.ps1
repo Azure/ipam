@@ -3416,8 +3416,8 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
         $role.permissions | Should -Not -BeNullOrEmpty
       }
 
-      $admin = $roles | Where-Object id -eq $script:adminRoleId
-      $user = $roles | Where-Object id -eq $script:userRoleId
+      $admin = $roles | Where-Object { $_.id -eq $script:adminRoleId }
+      $user = $roles | Where-Object { $_.id -eq $script:userRoleId }
 
       $user.permissions -join ',' | Should -Be 'associations/read,externals/read'
       $admin.permissions | Should -Contain 'spaces/create'
