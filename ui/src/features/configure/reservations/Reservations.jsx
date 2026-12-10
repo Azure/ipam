@@ -228,7 +228,8 @@ function ReservationId(props) {
 // for overlapping CIDRs, so the CIDR identifies those rows.
 const reservationKey = (resv) => resv.id ?? `pending:${resv.cidr}`;
 
-const isReservationSelectable = (node) => node.data?.id !== null;
+// Settled Reservations can't be canceled, so only pending Reservations with a visible ID are selectable.
+const isReservationSelectable = (node) => node.data?.id !== null && node.data?.settledAt === null;
 
 const Reservations = () => {
   const { enqueueSnackbar } = useSnackbar();

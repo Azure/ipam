@@ -531,6 +531,9 @@ const DataGrid = ({
       suppressAutoSize: true,
       resizable: false,
       headerComponent: HeaderMenuPlaceholder,
+      // Action renderers read the whole row, but AG Grid refreshes a cell only when its value changes.
+      // Using the row as the value refreshes the cell whenever the row is replaced.
+      valueGetter: (params) => params.data,
       cellRenderer: actionsCellRenderer || (() => ''),
       cellStyle: { display: 'flex', alignItems: 'center', justifyContent: 'center' },
     };
@@ -799,7 +802,7 @@ const DataGrid = ({
 
   // Handle cell double-click - copies value to clipboard by default
   const handleCellDoubleClick = useCallback((params) => {
-    if (copyOnDoubleClick) {
+    if (copyOnDoubleClick && params.colDef.field !== ACTIONS_COLUMN_FIELD) {
       const value = params.value;
       if (value !== undefined && value !== null) {
         navigator.clipboard.writeText(String(value));
