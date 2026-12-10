@@ -623,6 +623,8 @@ az ad app permission admin-consent --id "<engine-app-id>"
 
 Then check that admin consent exists, as described under **Verify** above.
 
+> **NOTE:** These steps were verified in Azure Public. In other Azure clouds, Azure Service Management can have a different name and application ID from those shown here. If granting admin consent doesn't resolve the error, [open an issue](https://github.com/Azure/ipam/issues/new?template=bug_report.yml).
+
 ### Notes
 
 The notification is based on the requests Azure IPAM handles, since Azure IPAM can't check consent without a user to act for. It appears once a request on a user's behalf fails, and stays until a later one succeeds or Azure IPAM restarts. After granting admin consent, the notification clears the next time a user who isn't an Azure IPAM administrator views their Azure resources. If Azure IPAM runs on more than one instance, each one keeps its own record, so the notification can come and go between requests until every instance has handled a successful one.
