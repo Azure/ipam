@@ -13,7 +13,11 @@ Failures are told apart by whose fault they are. A problem with the engine's
 own secret, app registration, service principal or Reader role is the engine's,
 so it is recorded and returned as a server error. A problem with a user's own
 token or access belongs to that user and is neither recorded nor reported as the
-engine's.
+engine's. Signing in on a user's behalf also needs the engine's own admin
+consent, which only an administrator can grant, so a missing consent is the
+engine's too. It's recorded separately, because only signing in on a user's
+behalf can show it, so only a successful sign-in of that kind or a restart
+clears it.
 """
 
 import json
@@ -52,6 +56,12 @@ _ENGINE_ONLY_CODES = {
     53003: "blockedConditionalAccess",
 }
 
+# On a user's behalf, the engine also needs its own admin consent to call Azure.
+# Only an administrator can grant it, so it's the engine's fault, not the user's.
+_DELEGATED_CODES = {
+    65001: "consentMissing",
+}
+
 _MESSAGES = {
     "secretExpired": "Azure IPAM's client secret has expired ({code}). An administrator needs to rotate it.",
     "secretInvalid": "Azure IPAM's client secret isn't valid ({code}). An administrator needs to check the secret it's using.",
@@ -61,6 +71,7 @@ _MESSAGES = {
     "appDisabled": "Azure IPAM's service principal is disabled ({code}).",
     "servicePrincipalMissing": "Azure IPAM's service principal is missing ({code}).",
     "blockedConditionalAccess": "Conditional Access blocked Azure IPAM from signing in to Azure ({code}).",
+    "consentMissing": "Azure IPAM is unable to access Azure on your behalf because its admin consent is missing ({code}). Please contact your administrator.",
     "signInFailed": "Azure IPAM couldn't sign in to Azure ({code}).",
     "noAzureAccess": "Azure IPAM doesn't have permission to read Azure resources. An administrator needs to restore its Reader role.",
     "entraUnreachable": "Azure IPAM couldn't reach Microsoft Entra ID.",
@@ -79,6 +90,8 @@ class AccessProblem:
     code: str | None = None
     engine: bool = True
     network: bool = False
+    # Only signing in on a user's behalf can show this problem, so only doing that again can clear it.
+    delegated: bool = False
 
 
 class EngineAccessError(Exception):
@@ -90,7 +103,7 @@ class EngineAccessError(Exception):
         self.problem = problem
 
 
-def _problem(cause, code=None, *, engine=True, network=False):
+def _problem(cause, code=None, *, engine=True, network=False, delegated=False):
     template = _MESSAGES[cause]
     message = template.format(code=code) if code else template.replace(" ({code})", "")
 
@@ -101,6 +114,7 @@ def _problem(cause, code=None, *, engine=True, network=False):
         code=code,
         engine=engine,
         network=network,
+        delegated=delegated,
     )
 
 
@@ -155,6 +169,10 @@ def classify_sign_in_error(exc, *, engine_identity):
 
         return _secret_problem() or _problem("signInFailed", code)
 
+    for number in codes:
+        if number in _DELEGATED_CODES:
+            return _problem(_DELEGATED_CODES[number], f"AADSTS{number}", delegated=True)
+
     return _problem("user", code, engine=False)
 
 
@@ -177,7 +195,7 @@ def problem_of(exc):
 
 @dataclass
 class _Facet:
-    """What has been observed about one part of the engine's access: signing in, or reading Azure."""
+    """What has been observed about one part of the engine's access: signing in as itself or on a user's behalf, or reading Azure."""
 
     problem: AccessProblem | None = None
     network: AccessProblem | None = None
@@ -201,6 +219,8 @@ class _Facet:
 
 _sign_in = _Facet()
 _access = _Facet()
+# Kept apart from _sign_in, which the engine's own sign-ins clear every minute.
+_delegated = _Facet()
 _reported = None
 
 
@@ -215,8 +235,12 @@ def _report_change():
     if cause == _reported:
         return
 
-    if problem:
+    if problem and problem.delegated:
+        logger.error(f"Azure IPAM can't access Azure on behalf of users: its admin consent is missing ({problem.code}).")
+    elif problem:
         logger.error(f"Azure IPAM can't reach Azure as itself: {problem.message}")
+    elif _reported in _DELEGATED_CODES.values():
+        logger.info("Azure IPAM can access Azure on behalf of users again.")
     elif _reported:
         logger.info("Azure IPAM can reach Azure as itself again.")
 
@@ -269,17 +293,25 @@ def record_access_problem(problem):
 
 
 def current_problem():
-    """The engine's current access problem, or None. Signing in is checked before reading Azure."""
+    """
+    The engine's current access problem, or None. Signing in as itself is checked
+    first, then reading Azure, then signing in on a user's behalf.
+    """
 
     now = time.monotonic()
 
-    return _sign_in.effective(now) or _access.effective(now)
+    return _sign_in.effective(now) or _access.effective(now) or _delegated.effective(now)
 
 
 def observed_on():
-    """When the oldest part of the record was last observed (Unix time), or None if nothing has been yet."""
+    """
+    When the oldest part of the record was last observed (Unix time), or None if
+    nothing has been yet. Signing in on a user's behalf counts only while it has a
+    problem, as nothing checks it in the background.
+    """
 
-    times = [facet.observed_on for facet in (_sign_in, _access) if facet.observed_on is not None]
+    facets = [_sign_in, _access] + ([_delegated] if _delegated.problem else [])
+    times = [facet.observed_on for facet in facets if facet.observed_on is not None]
 
     return min(times) if times else None
 
@@ -305,11 +337,14 @@ async def _observe(sign_in, *, engine_identity):
         e.ipam_access_problem = problem
 
         if problem.engine:
-            _record_problem(_sign_in, problem)
+            _record_problem(_delegated if problem.delegated else _sign_in, problem)
 
         raise
 
     _record_success(_sign_in)
+
+    if not engine_identity:
+        _record_success(_delegated)
 
     return token
 

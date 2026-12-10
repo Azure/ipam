@@ -4,7 +4,8 @@ Engine credentials detector.
 Reports when Azure IPAM can't reach Azure as itself: its client secret has
 expired, isn't valid or isn't configured, its service principal is missing,
 Conditional Access blocks it, it has lost its Reader role, or it can't reach
-Azure at all.
+Azure at all. Also reports when it can't access Azure on behalf of its users
+because its admin consent is missing.
 
 It makes no calls of its own. It reads what ``app.engine_access`` has recorded
 from the engine's real sign-ins and Resource Graph queries, which the
@@ -15,6 +16,11 @@ to it to see a notification; those are logged and returned in error responses
 instead. A missing service principal is reported, as Microsoft Entra ID still
 issues tokens to the clients Azure IPAM pre-authorizes, Azure CLI and Azure
 PowerShell, so API callers can read it.
+
+Missing admin consent only shows when Azure IPAM accesses Azure on behalf of a
+user who isn't an Azure IPAM administrator, which nothing does in the
+background. Once seen, it's reported until such a request succeeds or Azure IPAM
+restarts.
 """
 
 from app import engine_access
@@ -84,6 +90,17 @@ _NOTIFICATIONS = {
             to review the policy. {REASON}
         """,
         "aadsts53003-engine-blocked-by-conditional-access",
+        [],
+    ),
+    "consentMissing": (
+        "engine-consent-missing",
+        "Azure IPAM's admin consent is missing",
+        """
+            Azure IPAM can't access Azure on behalf of its users because its admin consent is missing. An
+            administrator needs to grant admin consent to the Engine application. Until it's fixed, users who
+            aren't Azure IPAM administrators won't see their Azure resources.
+        """,
+        "aadsts65001-engine-consent-missing",
         [],
     ),
     "noAzureAccess": (

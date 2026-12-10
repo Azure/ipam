@@ -767,7 +767,7 @@ Opening a notification shows its full message, along with whatever actions it of
 
 ![Notification Details](./images/ipam_notification_details.png)
 
-Some fixes restart Azure IPAM. When they do, a progress screen is shown while it restarts, and the page reloads once Azure IPAM is back. Once a problem is fixed, its notification disappears the next time Azure IPAM checks.
+Some fixes restart Azure IPAM. When they do, a progress screen is shown while it restarts, and the page reloads once Azure IPAM is back. Once a problem is fixed, its notification disappears the next time Azure IPAM checks. Some notifications reflect the outcome of Azure IPAM's requests to Azure rather than a separate check, and disappear after the next successful request. The troubleshooting entry for each of these describes when it clears.
 
 Some notifications are meant only for administrators, and are shown only to them.
 

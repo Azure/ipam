@@ -543,6 +543,94 @@ Ask whoever manages Conditional Access in your organization to do one of the fol
 
 Changing Conditional Access policies requires the [Conditional Access Administrator](https://learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference#conditional-access-administrator) or [Security Administrator](https://learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference#security-administrator) role.
 
+## AADSTS65001 (Engine Consent Missing)
+
+### Symptoms
+
+- A notification titled *Azure IPAM's admin consent is missing* appears in the notification center, once a user who isn't an Azure IPAM administrator has tried to view their Azure resources
+- For users who aren't Azure IPAM administrators, views of subscriptions, virtual networks, subnets and endpoints are empty, with an error stating *Azure IPAM is unable to access Azure on your behalf because its admin consent is missing (AADSTS65001). Please contact your administrator.* Spaces and Blocks, and administrators' views of Azure resources, keep working
+- Other requests these users make that read from Azure on their behalf, such as listing the virtual networks that can be associated with a Block, fail with the same error
+- Errors in the Application Log for the App Service stating *Azure IPAM can't access Azure on behalf of users*, and *Azure authentication failed*, followed by `AADSTS65001` and *The user or administrator has not consented to use the application with ID '...'*
+- The `arm` check returned by `/api/health` stays `ok`, because Azure IPAM's own access to Azure isn't affected
+
+### Verify
+
+Azure IPAM reads Azure on behalf of users who aren't Azure IPAM administrators, using the [on-behalf-of flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-on-behalf-of-flow), so each user sees only the Azure resources they have access to. That needs [tenant-wide admin consent](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-on-behalf-of-flow#gaining-consent-for-the-middle-tier-application) for the Engine's **user_impersonation** permission on **Azure Service Management**, which the deployment grants. Check that it still exists:
+
+#### Azure Portal
+
+Navigate to **Microsoft Entra ID** → **App registrations** → your Azure IPAM **Engine** application → **API permissions**. Admin consent is missing if the **Status** column for **user_impersonation** is empty rather than showing *Granted for* followed by your tenant's name.
+
+![Engine API Permissions Admin Consent](./images/engine_api_permissions_admin_consent.png)
+
+#### Azure PowerShell
+
+```powershell
+$engineAppId = "<engine-app-id>"
+
+# Microsoft Graph's address depends on the cloud you're signed in to
+$graphUrl = (Get-AzContext).Environment.ExtendedProperties.MicrosoftGraphUrl
+
+# List the Engine's Admin Consent
+$engineSp = Get-AzADServicePrincipal -ApplicationId $engineAppId
+$grants = ((Invoke-AzRestMethod -Method GET -Uri "$graphUrl/v1.0/servicePrincipals/$($engineSp.Id)/oauth2PermissionGrants").Content | ConvertFrom-Json).value
+$grants | Where-Object consentType -eq "AllPrincipals" | Select-Object @{ Name = "resource"; Expression = { (Get-AzADServicePrincipal -ObjectId $_.resourceId).DisplayName } }, scope
+```
+
+#### Azure CLI
+
+```bash
+az ad app permission list-grants --id "<engine-app-id>" --show-resource-name --query "[?consentType=='AllPrincipals'].{resource:resourceDisplayName, scope:scope}" --output table
+```
+
+Admin consent is missing if nothing is returned. When it's granted, both list `user_impersonation` for `Windows Azure Service Management API`.
+
+If the Engine's service principal is missing too, see [AADSTS7000229 (Engine Service Principal Missing)](#aadsts7000229-engine-service-principal-missing) instead. Deleting the service principal also removes its admin consent, so users who aren't Azure IPAM administrators get this error then too.
+
+### Resolve
+
+Grant admin consent to the Engine app registration again.
+
+#### Azure Portal
+
+On the Engine's **API permissions** page, select **Grant admin consent for** followed by your tenant's name, then select **Yes** ([Grant admin consent in App registrations](https://learn.microsoft.com/entra/identity/enterprise-apps/grant-admin-consent#grant-admin-consent-in-app-registrations-pane)).
+
+#### Azure PowerShell
+
+The Engine requests access to a single API, Azure Service Management, which has a different application ID in some clouds, so the example reads it from the Engine's app registration. The grant should return `201`:
+
+```powershell
+$engineAppId = "<engine-app-id>"
+
+# Microsoft Graph's address depends on the cloud you're signed in to
+$graphUrl = (Get-AzContext).Environment.ExtendedProperties.MicrosoftGraphUrl
+
+# Find the Engine and Azure Service Management
+$engineSp = Get-AzADServicePrincipal -ApplicationId $engineAppId
+$resourceAppId = (Get-AzADApplication -ApplicationId $engineAppId).RequiredResourceAccess[0].ResourceAppId
+$resourceSp = Get-AzADServicePrincipal -ApplicationId $resourceAppId
+
+# Grant Admin Consent
+$grant = @{ clientId = $engineSp.Id; consentType = "AllPrincipals"; resourceId = $resourceSp.Id; scope = "user_impersonation" } | ConvertTo-Json
+(Invoke-AzRestMethod -Method POST -Uri "$graphUrl/v1.0/oauth2PermissionGrants" -Payload $grant).StatusCode
+```
+
+#### Azure CLI
+
+```bash
+az ad app permission admin-consent --id "<engine-app-id>"
+```
+
+Then check that admin consent exists, as described under **Verify** above.
+
+### Notes
+
+The notification is based on the requests Azure IPAM handles, since Azure IPAM can't check consent without a user to act for. It appears once a request on a user's behalf fails, and stays until a later one succeeds or Azure IPAM restarts. After granting admin consent, the notification clears the next time a user who isn't an Azure IPAM administrator views their Azure resources. If Azure IPAM runs on more than one instance, each one keeps its own record, so the notification can come and go between requests until every instance has handled a successful one.
+
+Admin consent can be revoked under **Enterprise applications** → the Engine application → **Permissions** → **Admin consent** ([Review permissions granted to enterprise applications](https://learn.microsoft.com/entra/identity/enterprise-apps/manage-application-permissions)). It's sometimes revoked deliberately, for example during a review of application permissions. Check with whoever manages Microsoft Entra ID in your organization before granting it again.
+
+Granting admin consent requires [Cloud Application Administrator](https://learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference#cloud-application-administrator), [Application Administrator](https://learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference#application-administrator) or [Privileged Role Administrator](https://learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference#privileged-role-administrator) ([Grant tenant-wide admin consent to an application](https://learn.microsoft.com/entra/identity/enterprise-apps/grant-admin-consent)).
+
 ## AADSTS700016 (Engine Application Not Found)
 
 ### Symptoms
@@ -766,7 +854,7 @@ To be warned ahead of time in the future, see [Get Notified Before the Secret Ex
 
 - Signing in to Azure IPAM fails for every user. Azure IPAM shows *Unable to sign in*, with `invalid_client` and `AADSTS650052` (*The app is trying to access a service '...'(...) that your organization '...' lacks a service principal for.*)
 - A notification titled *Azure IPAM's service principal is missing* is returned by `GET /api/notifications`. Users can't sign in to see it, but Azure PowerShell and Azure CLI can still get access tokens for Azure IPAM, so API calls made with them still reach it
-- API calls that read from Azure fail. When Azure IPAM reads from Azure as itself, such as for Spaces and Blocks, the error states *Azure IPAM's service principal is missing (AADSTS7000229).*
+- API calls that read from Azure fail. When Azure IPAM reads from Azure as itself, such as for Spaces and Blocks, the error states *Azure IPAM's service principal is missing (AADSTS7000229).* When it reads from Azure on behalf of a user who isn't an Azure IPAM administrator, the error is the one for [AADSTS65001 (Engine Consent Missing)](#aadsts65001-engine-consent-missing), because the Engine's admin consent was deleted with its service principal
 - Errors in the Application Log for the App Service stating *Azure IPAM can't reach Azure as itself*, and *Azure authentication failed*, followed by `AADSTS7000229` and *The client application ... is missing service principal in the tenant ...*
 - The `arm` check returned by `/api/health` is not `ok`, reporting the same error
 
