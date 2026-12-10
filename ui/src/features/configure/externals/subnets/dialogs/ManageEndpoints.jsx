@@ -819,7 +819,7 @@ export default function ManageEndpoints(props) {
                       fontSize="small"
                       sx={{
                         pl: 0.5,
-                        color: 'lightgrey',
+                        color: 'lightgray',
                         cursor: 'default'
                       }}
                     />
@@ -882,7 +882,7 @@ export default function ManageEndpoints(props) {
                       fontSize="small"
                       sx={{
                         pl: 0.5,
-                        color: 'lightgrey',
+                        color: 'lightgray',
                         cursor: 'default'
                       }}
                     />
@@ -1002,7 +1002,7 @@ export default function ManageEndpoints(props) {
                         style={
                           theme.palette.mode === 'dark'
                           ? (hasError || sending || refreshing)
-                            ? { color: "lightgrey", opacity: 0.25 }
+                            ? { color: "lightgray", opacity: 0.25 }
                             : { color: "forestgreen", opacity: 1 }
                           : (hasError || sending || refreshing)
                             ? { color: "black", opacity: 0.25 }
@@ -1013,7 +1013,7 @@ export default function ManageEndpoints(props) {
                         style={
                           theme.palette.mode === 'dark'
                           ? (hasError || sending || refreshing)
-                            ? { color: "lightgrey", opacity: 0.25 }
+                            ? { color: "lightgray", opacity: 0.25 }
                             : { color: "forestgreen", opacity: 1 }
                           : (hasError || sending || refreshing)
                             ? { color: "black", opacity: 0.25 }

@@ -376,7 +376,7 @@ export default function Admins() {
                     {
                       borderRight: "unset",
                       borderRadius: "4px 0px 0px 4px",
-                      // MUI's outline colour for inputs, so the button matches the search box beside it
+                      // MUI's outline color for inputs, so the button matches the search box beside it
                       borderColor: "rgba(0, 0, 0, 0.23)",
                       padding: "8px",
                       left: "1px",

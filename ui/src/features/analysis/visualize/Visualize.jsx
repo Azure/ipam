@@ -68,8 +68,8 @@ const opt = {
     left: 'center',
     top: 'center',
     textStyle: {
-      color: 'lightgrey',
-      // textShadowColor: 'darkgrey',
+      color: 'lightgray',
+      // textShadowColor: 'darkgray',
       // textShadowBlur: 3,
       // textShadowOffsetX: 2,
       // textShadowOffsetY: 2,

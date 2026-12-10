@@ -1,5 +1,5 @@
 /**
- * The AG Grid theme shared by every grid in the application, and the border colour that goes with it.
+ * The AG Grid theme shared by every grid in the application, and the border color that goes with it.
  *
  * Define the theme here, once, rather than in each component, so every grid looks the same and keeps
  * the same theme object between renders.
@@ -8,7 +8,7 @@
 import { themeQuartz } from "ag-grid-community";
 
 /**
- * Border colour for grids in each theme mode: Quartz's own default, its text colour at 15% opacity.
+ * Border color for grids in each theme mode: Quartz's own default, its text color at 15% opacity.
  * App adds it to the MUI theme as palette.border.grid, so a title bar or frame drawn around a grid
  * can match the grid's border with borderColor: 'border.grid'.
  */

@@ -98,7 +98,7 @@ class NotificationList(BaseModel):
 
 
 class NotificationActionResult(BaseModel):
-    """Acknowledgement that a notification remediation has been accepted."""
+    """Acknowledgment that a notification remediation has been accepted."""
 
     status: str
     detail: str

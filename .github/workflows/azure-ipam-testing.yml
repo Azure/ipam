@@ -36,6 +36,12 @@ jobs:
         id: checkoutCode
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Runs before npm ci and the build, so it checks only what's in the repository. Settings are in
+      # .codespellrc.
+      - name: Check US English Spelling (codespell)
+        id: lintSpelling
+        uses: codespell-project/actions-codespell@e3258cca84ce02b0bb36a3d41f2c18f719a0cc1a # v2.4.3
+
       - name: Setup Node.js
         id: setupNode
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

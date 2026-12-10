@@ -231,7 +231,7 @@ export default function DiscoverTable(props) {
               height: "100%",
               width: "300px",
               backgroundColor: theme.palette.background.default,
-              borderLeft: "1px solid lightgrey"
+              borderLeft: "1px solid lightgray"
             }}
           >
             <ItemDetails title={config.title} map={detailsMap} setExpand={setMenuExpand}/>

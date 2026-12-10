@@ -45,7 +45,7 @@ async def web_client(subscription_id):
     """
     A WebSite management client authenticated as the deployment's managed identity (which holds
     Contributor on the resource group). The credential and the client are both closed on exit,
-    including when the caller is cancelled, as the credential opens an HTTP session of its own.
+    including when the caller is canceled, as the credential opens an HTTP session of its own.
     """
 
     azure_arm_url = f'https://{globals.AZURE_ARM_URL}'
