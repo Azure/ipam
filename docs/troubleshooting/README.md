@@ -547,83 +547,47 @@ Changing Conditional Access policies requires the [Conditional Access Administra
 
 ### Symptoms
 
-- Signing in to Azure IPAM fails for every user, with an error on the Microsoft sign-in page stating that the application or resource could not be found
-- An error in the Application Log for the App Service containing `AADSTS700016` and *Application with identifier '...' was not found in the directory '...'*
-- API calls to Azure IPAM fail, because access tokens can no longer be issued for it
+- Signing in to Azure IPAM fails for every user. Azure IPAM shows *Unable to sign in*, with `invalid_resource` and `AADSTS500011` (*The resource principal named api://... was not found in the tenant named ...*), or `AADSTS650054` for a user who was already signed in
+- Errors in the Application Log for the App Service stating *Azure IPAM can't reach Azure as itself*, and *Azure authentication failed*, followed by `AADSTS700016` and *Application with identifier '...' was not found in the directory '...'*
+- API calls to Azure IPAM fail with `AADSTS500011`, because Microsoft Entra ID can no longer issue access tokens for it
+
+![Unable to Sign In (Application Not Found)](./images/unable_to_sign_in_application_not_found.png)
 
 ### Verify
 
-Either the Engine app registration or its service principal has been deleted, or Azure IPAM is using the wrong application ID.
+The Engine app registration has been deleted, or Azure IPAM is using the wrong application ID.
 
 First, confirm the Key Vault references resolve, since an unresolved `ENGINE_APP_ID` reference produces this error too. See [Key Vault Reference Not Resolved (App Service)](#key-vault-reference-not-resolved-app-service).
 
-Then check that the app registration and its service principal (enterprise application) both exist:
+Then check that the app registration exists:
 
 #### Azure PowerShell
 
 ```powershell
 Get-AzADApplication -ApplicationId "<engine-app-id>"
-Get-AzADServicePrincipal -ApplicationId "<engine-app-id>"
 ```
 
 #### Azure CLI
 
 ```bash
 az ad app show --id "<engine-app-id>"
-az ad sp show --id "<engine-app-id>"
 ```
 
 If the app registration is missing, look for it under **Microsoft Entra ID** → **App registrations** → **Deleted applications**. Deleting an app registration also deletes its service principal.
 
 ![Deleted Applications](./images/deleted_applications.png)
 
-If the app registration exists but its service principal doesn't, only the service principal was deleted. The Microsoft Entra admin center doesn't list deleted service principals, so find and restore it with the commands under **Resolve** below.
+If the app registration exists, check that its **Application (client) ID** matches the `ENGINE-ID` secret in Key Vault.
 
 ### Resolve
 
-Deleted applications can be restored for 30 days.
+Deleted app registrations can be restored for 30 days. Select the Engine application under **Deleted applications**, then select **Restore app registration**.
 
-If the app registration was deleted, select the Engine application under **Deleted applications**, then select **Restore app registration**. Restoring the app registration also restores its service principal.
-
-If only the service principal was deleted, restore it with Azure PowerShell or Azure CLI.
-
-#### Azure PowerShell
-
-The restore should return `200`:
-
-```powershell
-$engineAppId = "<engine-app-id>"
-
-# Microsoft Graph's address depends on the cloud you're signed in to
-$graphUrl = (Get-AzContext).Environment.ExtendedProperties.MicrosoftGraphUrl
-
-# Find the Deleted Service Principal
-$deleted = Invoke-AzRestMethod -Method GET -Uri "$graphUrl/v1.0/directory/deletedItems/microsoft.graph.servicePrincipal?`$filter=appId eq '$engineAppId'"
-$servicePrincipal = ($deleted.Content | ConvertFrom-Json).value | Select-Object -First 1
-
-# Restore It
-(Invoke-AzRestMethod -Method POST -Uri "$graphUrl/v1.0/directory/deletedItems/$($servicePrincipal.id)/restore").StatusCode
-```
-
-#### Azure CLI
-
-```bash
-appId="<engine-app-id>"
-
-# Microsoft Graph's address depends on the cloud you're signed in to
-graphUrl=$(az cloud show --query endpoints.microsoftGraphResourceId --output tsv)
-graphUrl=${graphUrl%/}
-
-# Find the Deleted Service Principal
-spId=$(az rest --method get --url "$graphUrl/v1.0/directory/deletedItems/microsoft.graph.servicePrincipal?\$filter=appId eq '$appId'" --query "value[0].id" --output tsv)
-
-# Restore It
-az rest --method post --url "$graphUrl/v1.0/directory/deletedItems/$spId/restore"
-```
+Restoring the app registration usually restores its service principal too, but not always. When it doesn't, the Azure portal reports that the application's *app instance in Enterprise Applications was not restored*, and restoring the app registration another way, such as through Microsoft Graph, leaves its service principal deleted. Check that the service principal exists by following [AADSTS7000229 (Engine Service Principal Missing)](#aadsts7000229-engine-service-principal-missing), and restore it as described there if it doesn't.
 
 After restoring, confirm the Engine still has its Azure access by following [Check Reader Access](/maintenance/README.md#check-reader-access).
 
-If the application no longer appears under **Deleted applications**, or the commands above don't find its service principal, it has been permanently deleted. The app registrations must be recreated with the [Azure Identities (Only) Deployment](/deployment/README.md#azure-identities-only-deployment). The new registrations have different IDs, so the `ENGINE-ID`, `UI-ID` and `ENGINE-SECRET` secrets in Key Vault, and the UI app registration's redirect URI, must then be updated to match. [Open an issue](https://github.com/Azure/ipam/issues/new?template=bug_report.yml) if you need help.
+If the application no longer appears under **Deleted applications**, it has been permanently deleted. The app registrations must be recreated with the [Azure Identities (Only) Deployment](/deployment/README.md#azure-identities-only-deployment). The new registrations have different IDs, so the `ENGINE-ID`, `UI-ID` and `ENGINE-SECRET` secrets in Key Vault, and the UI app registration's redirect URI, must then be updated to match. [Open an issue](https://github.com/Azure/ipam/issues/new?template=bug_report.yml) if you need help.
 
 ### Notes
 
@@ -633,56 +597,112 @@ Restoring an application requires [Application Administrator](https://learn.micr
 
 ### Symptoms
 
-- Signing in to Azure IPAM fails for every user, with an error on the Microsoft sign-in page containing `AADSTS7000112` and *Application '...' is disabled*
-- The same error in the Application Log for the App Service
-- API calls to Azure IPAM fail, because access tokens can no longer be issued for it
+- Signing in to Azure IPAM fails for every user. Azure IPAM shows *Unable to sign in*, with `invalid_resource` and `AADSTS500014` (*The service principal for resource 'api://...' is disabled.*)
+- Errors in the Application Log for the App Service stating *Azure IPAM can't reach Azure as itself*, and *Azure authentication failed*, followed by `AADSTS7000112` and *Application '...' is disabled.*
+- API calls to Azure IPAM fail with `AADSTS500014`, because Microsoft Entra ID no longer issues access tokens for it
+
+![Unable to Sign In (Application Disabled)](./images/unable_to_sign_in_application_disabled.png)
 
 ### Verify
 
-The Engine's service principal has been disabled, which stops it from signing in.
+Microsoft Entra ID has stopped issuing tokens for the Engine application in one of [three ways](https://learn.microsoft.com/entra/identity/enterprise-apps/deactivate-app-registration#comparison-with-other-options), and more than one can apply:
+
+- **Sign-in disabled:** Sign-in to its enterprise application (service principal) has been disabled in your tenant.
+- **Deactivated:** Its app registration has been deactivated.
+- **Disabled by Microsoft:** Microsoft has disabled the application.
 
 #### Azure Portal
 
-Navigate to **Microsoft Entra ID** → **Enterprise applications** → your Azure IPAM **Engine** application → **Properties**, and check **Enabled for users to sign-in?**
+Navigate to **Microsoft Entra ID** → **Enterprise applications** → your Azure IPAM **Engine** application → **Properties**. **Activation status** shows **Deactivated** in all three cases ([Activation status](https://learn.microsoft.com/entra/identity/enterprise-apps/application-properties#activation-status)).
 
 ![Engine Enterprise Application](./images/engine_enterprise_app.png)
 ![Engine Enterprise Application Properties](./images/engine_enterprise_app_properties.png)
 
+If **Enabled for users to sign-in?** is **No**, sign-in has been disabled. If it's **Yes** but **Activation status** still shows **Deactivated**, the toggle isn't the cause: the app registration has been deactivated, or Microsoft has disabled the application.
+
+![Engine Enterprise Application Properties (Deactivated)](./images/engine_enterprise_app_properties_deactivated.png)
+
+To check whether the app registration has been deactivated, look for the Engine application under **Microsoft Entra ID** → **App registrations** → **Deactivated applications**. Whether Microsoft has disabled the application can only be checked with Azure PowerShell or Azure CLI.
+
 #### Azure PowerShell
 
 ```powershell
-(Get-AzADServicePrincipal -ApplicationId "<engine-app-id>").AccountEnabled
+$engineAppId = "<engine-app-id>"
+
+# Microsoft Graph's address depends on the cloud you're signed in to
+$graphUrl = (Get-AzContext).Environment.ExtendedProperties.MicrosoftGraphUrl
+
+# Service Principal
+(Invoke-AzRestMethod -Method GET -Uri "$graphUrl/v1.0/servicePrincipals(appId='$engineAppId')?`$select=accountEnabled,disabledByMicrosoftStatus").Content | ConvertFrom-Json | Select-Object accountEnabled, disabledByMicrosoftStatus
+
+# App Registration
+(Invoke-AzRestMethod -Method GET -Uri "$graphUrl/v1.0/applications(appId='$engineAppId')?`$select=isDisabled").Content | ConvertFrom-Json | Select-Object isDisabled
 ```
 
 #### Azure CLI
 
 ```bash
-az ad sp show --id "<engine-app-id>" --query accountEnabled
+appId="<engine-app-id>"
+
+# Service Principal
+az ad sp show --id "$appId" --query "{accountEnabled:accountEnabled, disabledByMicrosoftStatus:disabledByMicrosoftStatus}"
+
+# App Registration
+az ad app show --id "$appId" --query isDisabled
 ```
+
+`accountEnabled` is `false` when sign-in has been disabled, `isDisabled` is `true` when the app registration has been deactivated, and `disabledByMicrosoftStatus` has a value when Microsoft has disabled the application. `isDisabled` and `disabledByMicrosoftStatus` are empty for an application that has never been deactivated or disabled by Microsoft.
 
 ### Resolve
 
-Re-enable the service principal.
+Undo each one that applies. Re-enabling sign-in doesn't reactivate the app registration, and reactivating the app registration doesn't re-enable sign-in.
 
 #### Azure Portal
 
-Set **Enabled for users to sign-in?** to **Yes**, then select **Save**.
+- **Sign-in disabled:** On the Engine's enterprise application **Properties**, set **Enabled for users to sign-in?** to **Yes**, then select **Save**.
+- **Deactivated:** Under **Microsoft Entra ID** → **App registrations** → **Deactivated applications**, select the Engine's app registration, select **Activate**, then confirm.
+
+![Engine App Registration Deactivated](./images/engine_app_registration_deactivated.png)
+![Engine App Registration Activate](./images/engine_app_registration_activate.png)
 
 #### Azure PowerShell
 
+The reactivation should return `204`:
+
 ```powershell
-Update-AzADServicePrincipal -ApplicationId "<engine-app-id>" -AccountEnabled
+$engineAppId = "<engine-app-id>"
+
+# Microsoft Graph's address depends on the cloud you're signed in to
+$graphUrl = (Get-AzContext).Environment.ExtendedProperties.MicrosoftGraphUrl
+
+# Re-Enable Sign-In
+Update-AzADServicePrincipal -ApplicationId $engineAppId -AccountEnabled
+
+# Reactivate the App Registration
+(Invoke-AzRestMethod -Method PATCH -Uri "$graphUrl/v1.0/applications(appId='$engineAppId')" -Payload '{"isDisabled": false}').StatusCode
 ```
 
 #### Azure CLI
 
 ```bash
-az ad sp update --id "<engine-app-id>" --set accountEnabled=true
+appId="<engine-app-id>"
+
+# Re-Enable Sign-In
+az ad sp update --id "$appId" --set accountEnabled=true
+
+# Reactivate the App Registration
+az ad app update --id "$appId" --set isDisabled=false
 ```
+
+If Microsoft has disabled the application, you can't re-enable it yourself. See [If you believe Microsoft disabled an application in error](https://learn.microsoft.com/entra/identity/enterprise-apps/protect-against-consent-phishing#if-you-believe-microsoft-disabled-an-application-in-error).
+
+Changes can take a while to reach Microsoft Entra ID. Activating an app registration can take up to 60 minutes to take effect.
 
 ### Notes
 
-Service principals are sometimes disabled deliberately, for example by a security team responding to an alert. Check with whoever manages Microsoft Entra ID in your organization before re-enabling it.
+Applications are sometimes disabled or deactivated deliberately, for example by a security team responding to an alert. Check with whoever manages Microsoft Entra ID in your organization before reversing it.
+
+Re-enabling sign-in and reactivating an app registration both require [Cloud Application Administrator](https://learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference#cloud-application-administrator), [Application Administrator](https://learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference#application-administrator) or ownership of the application. See [Disable user sign-in for application](https://learn.microsoft.com/entra/identity/enterprise-apps/disable-user-sign-in-portal) and [Deactivate an app registration](https://learn.microsoft.com/entra/identity/enterprise-apps/deactivate-app-registration) for details.
 
 ## AADSTS7000215 (Engine Secret Invalid)
 
@@ -739,3 +759,101 @@ Create a new client secret and switch Azure IPAM over to it by following [Rotate
 ### Notes
 
 To be warned ahead of time in the future, see [Get Notified Before the Secret Expires](/maintenance/README.md#get-notified-before-the-secret-expires).
+
+## AADSTS7000229 (Engine Service Principal Missing)
+
+### Symptoms
+
+- Signing in to Azure IPAM fails for every user. Azure IPAM shows *Unable to sign in*, with `invalid_client` and `AADSTS650052` (*The app is trying to access a service '...'(...) that your organization '...' lacks a service principal for.*)
+- A notification titled *Azure IPAM's service principal is missing* is returned by `GET /api/notifications`. Users can't sign in to see it, but Azure PowerShell and Azure CLI can still get access tokens for Azure IPAM, so API calls made with them still reach it
+- API calls that read from Azure fail. When Azure IPAM reads from Azure as itself, such as for Spaces and Blocks, the error states *Azure IPAM's service principal is missing (AADSTS7000229).*
+- Errors in the Application Log for the App Service stating *Azure IPAM can't reach Azure as itself*, and *Azure authentication failed*, followed by `AADSTS7000229` and *The client application ... is missing service principal in the tenant ...*
+- The `arm` check returned by `/api/health` is not `ok`, reporting the same error
+
+![Unable to Sign In (Service Principal Missing)](./images/unable_to_sign_in_service_principal_missing.png)
+
+### Verify
+
+The Engine app registration exists, but its service principal (enterprise application) has been deleted. Check that the app registration exists and its service principal doesn't:
+
+#### Azure PowerShell
+
+```powershell
+Get-AzADApplication -ApplicationId "<engine-app-id>"
+Get-AzADServicePrincipal -ApplicationId "<engine-app-id>"
+```
+
+#### Azure CLI
+
+```bash
+az ad app show --id "<engine-app-id>"
+az ad sp show --id "<engine-app-id>"
+```
+
+The app registration is returned, while the service principal isn't. Azure CLI reports *Resource '...' does not exist or one of its queried reference-property objects are not present.* for the service principal.
+
+If the app registration is missing too, see [AADSTS700016 (Engine Application Not Found)](#aadsts700016-engine-application-not-found).
+
+### Resolve
+
+Deleted service principals can be restored for 30 days. Restoring one brings back the Engine's admin consent and Reader role assignment with it. The Azure portal doesn't list deleted service principals, so restore it with Azure PowerShell or Azure CLI.
+
+#### Azure PowerShell
+
+The restore should return `200`:
+
+```powershell
+$engineAppId = "<engine-app-id>"
+
+# Microsoft Graph's address depends on the cloud you're signed in to
+$graphUrl = (Get-AzContext).Environment.ExtendedProperties.MicrosoftGraphUrl
+
+# Find the Deleted Service Principal
+$deleted = Invoke-AzRestMethod -Method GET -Uri "$graphUrl/v1.0/directory/deletedItems/microsoft.graph.servicePrincipal?`$filter=appId eq '$engineAppId'"
+$servicePrincipal = ($deleted.Content | ConvertFrom-Json).value | Select-Object -First 1
+
+# Restore It
+(Invoke-AzRestMethod -Method POST -Uri "$graphUrl/v1.0/directory/deletedItems/$($servicePrincipal.id)/restore").StatusCode
+```
+
+If `$servicePrincipal` is empty, the service principal has been permanently deleted. Create a new one instead:
+
+```powershell
+New-AzADServicePrincipal -ApplicationId "<engine-app-id>"
+```
+
+#### Azure CLI
+
+```bash
+appId="<engine-app-id>"
+
+# Microsoft Graph's address depends on the cloud you're signed in to
+graphUrl=$(az cloud show --query endpoints.microsoftGraphResourceId --output tsv)
+graphUrl=${graphUrl%/}
+
+# Find the Deleted Service Principal
+spId=$(az rest --method get --url "$graphUrl/v1.0/directory/deletedItems/microsoft.graph.servicePrincipal?\$filter=appId eq '$appId'" --query "value[0].id" --output tsv)
+
+# Restore It
+az rest --method post --url "$graphUrl/v1.0/directory/deletedItems/$spId/restore"
+```
+
+If `spId` is empty, the service principal has been permanently deleted. Create a new one instead:
+
+```bash
+az ad sp create --id "<engine-app-id>"
+```
+
+After restoring, confirm the Engine still has its Azure access by following [Check Reader Access](/maintenance/README.md#check-reader-access).
+
+A new service principal starts without the Engine's admin consent and Reader role assignment, as both were deleted with the old one. Restore them:
+
+1. Grant admin consent to the **Engine** app registration, then to the **UI** app registration, unless you deployed with `-DisableUI`. For each, navigate to **Microsoft Entra ID** → **App registrations** → the application → **API permissions**, select **Grant admin consent for** followed by your tenant's name, then select **Yes** ([Grant admin consent in App registrations](https://learn.microsoft.com/entra/identity/enterprise-apps/grant-admin-consent#grant-admin-consent-in-app-registrations-pane)). The Engine's consent lets it access Azure on users' behalf, and the UI's consent lets users sign in to the Engine.
+
+   ![Engine API Permissions Admin Consent](./images/engine_api_permissions_admin_consent.png)
+
+2. Restore the Engine's **Reader** role assignment by following [Restore Reader Access](/maintenance/README.md#restore-reader-access). The new service principal has a different object ID, so the old assignment no longer applies. It's listed as *Identity not found* and can be removed ([Role assignments with identity not found](https://learn.microsoft.com/azure/role-based-access-control/troubleshooting#symptom---role-assignments-with-identity-not-found)).
+
+### Notes
+
+Restoring a service principal requires [Cloud Application Administrator](https://learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference#cloud-application-administrator), [Application Administrator](https://learn.microsoft.com/entra/identity/role-based-access-control/permissions-reference#application-administrator) or ownership of the service principal ([Restore a soft deleted enterprise application](https://learn.microsoft.com/entra/identity/enterprise-apps/restore-application)). Creating a new one and granting admin consent require Cloud Application Administrator or Application Administrator ([Create an enterprise application from a multitenant application](https://learn.microsoft.com/entra/identity/enterprise-apps/create-service-principal-cross-tenant), [Grant tenant-wide admin consent to an application](https://learn.microsoft.com/entra/identity/enterprise-apps/grant-admin-consent)).
