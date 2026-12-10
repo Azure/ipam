@@ -39,8 +39,8 @@ async def list_notifications(
     field that doesn't apply to that kind of action.
 
     Each check's result is reused for a short period, which varies by check, so
-    the response can be a few minutes old. ``checkedOn`` is the Unix time the
-    oldest result was produced, or ``null`` before the first check completes.
+    the response can be a few minutes old. ``checkedAt`` is when the oldest
+    result was produced, or ``null`` before the first check completes.
     Pass ``refresh=true`` to run every check again; a check that ran very
     recently isn't repeated.
 
@@ -54,7 +54,7 @@ async def list_notifications(
     if not grants.can(Permission.NOTIFICATIONS_READ_ALL):
         result = NotificationList(
             notifications=[item for item in result.notifications if item.audience != "admin"],
-            checkedOn=result.checkedOn,
+            checkedAt=result.checkedAt,
         )
 
     return result

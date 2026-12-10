@@ -29,6 +29,7 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from azure.cosmos.exceptions import (
     CosmosResourceExistsError,
@@ -39,7 +40,7 @@ from netaddr import IPAddress, IPNetwork
 
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
-from app.models import ViewSettings
+from app.models import ViewSettings, rfc3339
 from app.routers.common.addresses import assignable_addresses
 from app.routers.common.cosmos import (
     cosmos_query,
@@ -102,6 +103,36 @@ async def _finish_conversion(container, legacy_id, existing):
         await container.delete_item(legacy_id, partition_key=legacy_id)
     except CosmosResourceNotFoundError:
         pass
+
+
+def _stored_time(value, space, resv):
+    """A Reservation time as stored before v4, a Unix time, as an RFC 3339 timestamp, or ``None``."""
+
+    if value is None:
+        return None
+
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return rfc3339(datetime.fromtimestamp(value, UTC))
+
+    raise ValueError(
+        f"Reservation {resv.get('id')} in Space {space.get('name')} has a time that isn't a Unix time: {value!r}"
+    )
+
+
+def _with_timestamps(resv, space):
+    """A Reservation with createdOn and settledOn replaced, in place, by createdAt and settledAt."""
+
+    converted = {}
+
+    for key, value in resv.items():
+        if key == 'createdOn':
+            converted['createdAt'] = resv.get('createdAt') or _stored_time(value, space, resv)
+        elif key == 'settledOn':
+            converted['settledAt'] = resv.get('settledAt') or _stored_time(value, space, resv)
+        elif key not in converted:
+            converted[key] = value
+
+    return converted
 
 
 async def _baseline_v4():
@@ -248,8 +279,9 @@ async def _baseline_v4():
     else:
         logger.info("No existing admin objects to patch...")
 
-    # Backfill reservations missing the settled-on/by fields.
-    resv_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN resv in block.resv WHERE (c.type = 'space' AND NOT IS_DEFINED(resv.settledOn))", tenant_id)
+    # Backfill reservations missing the settled-on/by fields, which predate them. Reservations converted
+    # to settledAt below have no settledOn either, so both are checked.
+    resv_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN resv in block.resv WHERE (c.type = 'space' AND NOT IS_DEFINED(resv.settledOn) AND NOT IS_DEFINED(resv.settledAt))", tenant_id)
 
     if resv_fixup_query:
         for space in resv_fixup_query:
@@ -257,14 +289,14 @@ async def _baseline_v4():
 
             for block in space_data['blocks']:
                 for i, resv in enumerate(block['resv']):
-                    if 'settledOn' not in resv:
+                    if 'settledOn' not in resv and 'settledAt' not in resv:
                         block['resv'][i] = {
                             "id": resv['id'],
                             "cidr": resv['cidr'],
                             "desc": resv['desc'] if 'desc' in resv else None,
-                            "createdOn": resv['createdOn'],
+                            "createdAt": _stored_time(resv['createdOn'], space, resv),
                             "createdBy": resv['userId'],
-                            "settledOn": None,
+                            "settledAt": None,
                             "settledBy": None,
                             "status": resv['status']
                         }
@@ -274,6 +306,29 @@ async def _baseline_v4():
         logger.warning('Reservation patching complete!')
     else:
         logger.info("No existing reservations to patch...")
+
+    # Store Reservation times as RFC 3339 timestamps, as the API returns them, rather than as the Unix
+    # times in createdOn and settledOn that releases before v4 stored.
+    resv_time_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN resv IN block.resv WHERE (c.type = 'space' AND (IS_DEFINED(resv.createdOn) OR IS_DEFINED(resv.settledOn)))", tenant_id)
+
+    converted = 0
+
+    for space in resv_time_query:
+        space_data = copy.deepcopy(space)
+
+        for block in space_data['blocks']:
+            for i, resv in enumerate(block['resv']):
+                if 'createdOn' in resv or 'settledOn' in resv:
+                    block['resv'][i] = _with_timestamps(resv, space)
+
+                    converted += 1
+
+        await cosmos_replace(space, space_data)
+
+    if converted:
+        logger.warning("Converted the times of {} Reservation(s) to RFC 3339 timestamps.", converted)
+    else:
+        logger.info("No Reservation times to convert...")
 
     # Backfill blocks missing the 'externals' array.
     external_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks WHERE (c.type = 'space' AND NOT IS_DEFINED(block.externals))", tenant_id)

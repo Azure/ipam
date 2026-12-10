@@ -458,7 +458,7 @@ export default function ManageEndpoints(props) {
     initialState,
     onGridReady,
     onGridPreDestroyed,
-  } = useSavedView({ gridRef, viewSettingKey: 'extendpoints', columnDefs: columns });
+  } = useSavedView({ gridRef, viewSettingKey: 'externalEndpoints', columnDefs: columns });
 
   // Whether the subnet still has a free address for every <auto> endpoint in the list, as the Engine
   // assigns them when the list is saved

@@ -13,6 +13,8 @@ workstation, so we route the user to the migration guide rather than automating
 it from inside the running app.
 """
 
+from datetime import date
+
 from app.globals import globals
 from app.notifications.models import (
     Notification,
@@ -23,7 +25,7 @@ from app.notifications.models import (
 LEGACY_STACK = "LegacyCompose"
 
 # Hard retirement date for Docker Compose support on Azure App Service.
-RETIREMENT_DATE = "March 31, 2027"
+RETIREMENT_DATE = date(2027, 3, 31)
 
 # Step-by-step migration guide (auto-discovery + manual override methods).
 MIGRATION_DOCS_URL = "https://azure.github.io/ipam/#/migration/README"
@@ -42,11 +44,11 @@ async def detect():
             title="Migrate off the legacy Docker Compose platform",
             message=f"""
                 This deployment is running on the legacy Docker Compose App Service model, which Microsoft is
-                retiring on {RETIREMENT_DATE}. Migrate to the modern single-container deployment to keep receiving
-                Azure IPAM updates and avoid disruption.
+                retiring on {RETIREMENT_DATE:%B} {RETIREMENT_DATE.day}, {RETIREMENT_DATE.year}. Migrate to the modern
+                single-container deployment to keep receiving Azure IPAM updates and avoid disruption.
             """,
             dismissible=False,
-            data={"currentStack": LEGACY_STACK, "retirementDate": RETIREMENT_DATE},
+            data={"currentStack": LEGACY_STACK, "retirementDate": RETIREMENT_DATE.isoformat()},
             actions=[
                 NotificationAction(
                     id="migration-guide",

@@ -13,6 +13,7 @@ registration. Deployments that don't read the secret from Key Vault get nothing.
 
 import math
 import time
+from datetime import UTC, datetime
 
 from azure.core.exceptions import ClientAuthenticationError, HttpResponseError
 from azure.identity.aio import ManagedIdentityCredential
@@ -21,6 +22,7 @@ from azure.keyvault.secrets.aio import SecretClient
 from app import engine_access
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
+from app.models import rfc3339
 from app.notifications.models import Notification, NotificationAction
 
 SECRET_NAME = "ENGINE-SECRET"
@@ -87,6 +89,7 @@ def _rotate_action():
 
 def _expiring(expires_on, now):
     remaining = expires_on - now
+    expires_at = rfc3339(datetime.fromtimestamp(expires_on, UTC))
 
     if remaining > WARNING_DAYS * DAY:
         return []
@@ -107,7 +110,7 @@ def _expiring(expires_on, now):
                     stop reaching Azure at any time. Let an administrator know right away so they can rotate it.
                 """,
                 dismissible=False,
-                data={"expiresOn": expires_on},
+                data={"expiresAt": expires_at},
                 actions=[_rotate_action()],
             )
         ]
@@ -128,7 +131,7 @@ def _expiring(expires_on, now):
                     before then. {IMPACT}
                 """,
                 dismissible=True,
-                data={"expiresOn": expires_on},
+                data={"expiresAt": expires_at},
                 actions=[_rotate_action()],
             )
         ]
@@ -145,7 +148,7 @@ def _expiring(expires_on, now):
                 rotate it. {IMPACT}
             """,
             dismissible=False,
-            data={"expiresOn": expires_on},
+            data={"expiresAt": expires_at},
             actions=[_rotate_action()],
         )
     ]

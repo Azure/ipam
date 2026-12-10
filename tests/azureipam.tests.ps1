@@ -2215,7 +2215,8 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $script:spaceReservationA.Block | Should -Be 'TestBlockSpaceResv'
       $script:spaceReservationA.Desc | Should -Be 'Test Space Reservation A'
       $script:spaceReservationA.Cidr | Should -Be '100.64.0.0/26'
-      $script:spaceReservationA.SettledOn | Should -Be $null
+      $script:spaceReservationA.CreatedAt | Should -BeOfType [datetime]
+      $script:spaceReservationA.SettledAt | Should -Be $null
       $script:spaceReservationA.Status | Should -Be 'wait'
     }
 
@@ -2261,7 +2262,8 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $targetReservation | Should -Not -BeNullOrEmpty
 
       $targetReservation.Status | Should -Be 'canceledByUser'
-      $targetReservation.SettledOn | Should -Not -Be $null
+      $targetReservation.SettledAt | Should -BeOfType [datetime]
+      $targetReservation.SettledAt | Should -BeGreaterOrEqual $targetReservation.CreatedAt
     }
 
     # POST /api/spaces/{space}/blocks/{block}/reservations
@@ -2326,19 +2328,19 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $reservationA.Block | Should -Be "TestBlockA"
       $reservationA.Desc | Should -Be "Test Reservation A"
       $reservationA.Cidr | Should -Be "10.1.2.0/24"
-      $reservationA.SettledOn | Should -Be $null
+      $reservationA.SettledAt | Should -Be $null
 
       $reservationB.Space | Should -Be "TestSpaceA"
       $reservationB.Block | Should -Be "TestBlockA"
       $reservationB.Desc | Should -Be "Test Reservation B"
       $reservationB.Cidr | Should -Be "10.1.3.0/24"
-      $reservationB.SettledOn | Should -Be $null
+      $reservationB.SettledAt | Should -Be $null
 
       $reservationC.Space | Should -Be "TestSpaceA"
       $reservationC.Block | Should -Be "TestBlockA"
       $reservationC.Desc | Should -Be "Test Reservation C"
       $reservationC.Cidr | Should -Be "10.1.4.0/24"
-      $reservationC.SettledOn | Should -Be $null
+      $reservationC.SettledAt | Should -Be $null
     }
 
     # POST /api/spaces/{space}/blocks/{block}/reservations
@@ -2563,11 +2565,11 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $reservationBPending | Should -Not -BeNullOrEmpty
       $reservationCPending | Should -Not -BeNullOrEmpty
 
-      $reservationASettled.SettledOn | Should -Not -Be $null
+      $reservationASettled.SettledAt | Should -Not -Be $null
       $reservationASettled.Status | Should -Be "fulfilled"
-      $reservationBPending.SettledOn | Should -Be $null
+      $reservationBPending.SettledAt | Should -Be $null
       $reservationBPending.Status | Should -Be "wait"
-      $reservationCPending.SettledOn | Should -Be $null
+      $reservationCPending.SettledAt | Should -Be $null
       $reservationCPending.Status | Should -Be "wait"
     }
 
@@ -2596,11 +2598,11 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $reservationBCanceled | Should -Not -BeNullOrEmpty
       $reservationCWaiting | Should -Not -BeNullOrEmpty
 
-      $reservationAFulfilled.SettledOn | Should -Not -Be $null
+      $reservationAFulfilled.SettledAt | Should -Not -Be $null
       $reservationAFulfilled.Status | Should -Be "fulfilled"
-      $reservationBCanceled.SettledOn | Should -Not -Be $null
+      $reservationBCanceled.SettledAt | Should -Not -Be $null
       $reservationBCanceled.Status | Should -Be "canceledByUser"
-      $reservationCWaiting.SettledOn | Should -Be $null
+      $reservationCWaiting.SettledAt | Should -Be $null
       $reservationCWaiting.Status | Should -Be "wait"
     }
 
@@ -2615,7 +2617,17 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $reservation.Block | Should -Be "TestBlockA"
       $reservation.Desc | Should -Be "Test Reservation C"
       $reservation.Cidr | Should -Be "10.1.4.0/24"
-      $reservation.SettledOn | Should -Be $null
+      $reservation.SettledAt | Should -Be $null
+    }
+
+    # GET /api/spaces/{space}/blocks/{block}/reservations/{reservationId}
+    It 'Return Reservation Times as RFC 3339 Timestamps' {
+      # Invoke-RestMethod converts timestamps to dates, so the response is read as it was sent.
+      $response = Invoke-WebRequest -Method Get -Uri "${baseUrl}/spaces/TestSpaceA/blocks/TestBlockA/reservations/$($script:reservationC.Id)" -Authentication Bearer -Token (Get-ApiToken) -Headers $headers
+
+      $response.StatusCode | Should -Be 200
+      $response.Content | Should -Match '"createdAt":"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"'
+      $response.Content | Should -Match '"settledAt":null'
     }
 
     # DELETE /api/spaces/{space}/blocks/{block}/reservations/{reservationId}
@@ -2639,11 +2651,11 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $reservationBCanceled | Should -Not -BeNullOrEmpty
       $reservationCCanceled | Should -Not -BeNullOrEmpty
 
-      $reservationAFulfilled.SettledOn | Should -Not -Be $null
+      $reservationAFulfilled.SettledAt | Should -Not -Be $null
       $reservationAFulfilled.Status | Should -Be "fulfilled"
-      $reservationBCanceled.SettledOn | Should -Not -Be $null
+      $reservationBCanceled.SettledAt | Should -Not -Be $null
       $reservationBCanceled.Status | Should -Be "canceledByUser"
-      $reservationCCanceled.SettledOn | Should -Not -Be $null
+      $reservationCCanceled.SettledAt | Should -Not -Be $null
       $reservationCCanceled.Status | Should -Be "canceledByUser"
     }
   }
@@ -2905,8 +2917,8 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     }
   }
 
-  # Names that shipped in snake_case before v4.0.0 keep working alongside their camelCase replacements
-  # until v5.0.0, as do request bodies sent without a Content-Type header.
+  # Names that shipped in snake_case before v4.0.0, and timestamps that shipped as Unix times, keep working
+  # alongside their replacements until v5.0.0, as do request bodies sent without a Content-Type header.
   # Remove in v5.0.0: delete this Context along with the deprecated names and behavior it covers.
   Context 'Deprecated API Names' -Tag @('AzureLive', 'DeprecatedNames') {
     # POST /api/tools/nextAvailableSubnet
@@ -3036,6 +3048,25 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       { New-ApiResource '/spaces/ToolsSpace/blocks/ToolsBlockLarge/reservations' @{ cidr = '203.0.113.128/27'; reverse_search = $true; desc = 'Invalid Reservation Options' } } | Should -Throw -ExpectedMessage '*422*'
     }
 
+    # GET /api/spaces/{space}/blocks/{block}/reservations/{reservationId}
+    It 'Return Deprecated Unix Times for Reservations' {
+      $resv, $resvStatus = New-ApiResource '/spaces/ToolsSpace/blocks/ToolsBlockLarge/reservations' @{ size = 27; desc = 'Deprecated Unix Times Reservation' }
+
+      $resvStatus | Should -Be 201
+      $resv.createdOn | Should -BeOfType [double]
+      $resv.settledOn | Should -Be $null
+      $resv.createdOn | Should -Be ([DateTimeOffset]$resv.createdAt).ToUnixTimeSeconds()
+
+      Remove-ApiResource "/spaces/ToolsSpace/blocks/ToolsBlockLarge/reservations/$($resv.id)"
+
+      $settled, $settledStatus = Get-ApiResource "/spaces/ToolsSpace/blocks/ToolsBlockLarge/reservations/$($resv.id)"
+
+      $settledStatus | Should -Be 200
+      $settled.settledOn | Should -BeOfType [double]
+      $settled.settledOn | Should -Be ([DateTimeOffset]$settled.settledAt).ToUnixTimeSeconds()
+      $settled.createdOn | Should -Be $resv.createdOn
+    }
+
     # GET /api/status
     It 'Return Deprecated Container Image Names in Status' {
       $status, $statusCode = Get-ApiResource '/status'
@@ -3086,8 +3117,8 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       # The envelope always carries a 'notifications' collection (possibly empty).
       $notifications.PSObject.Properties.Name | Should -Contain 'notifications'
 
-      # The platform check always succeeds, so there is always a checkedOn time.
-      $notifications.checkedOn | Should -BeGreaterThan 0
+      # The platform check always succeeds, so there is always a checkedAt time.
+      $notifications.checkedAt | Should -BeOfType [datetime]
 
       # When notifications are present, each must be well-formed and self-describing.
       foreach ($notification in $notifications.notifications) {
@@ -3108,7 +3139,7 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $refreshedStatus | Should -Be 200
 
       $refreshed.PSObject.Properties.Name | Should -Contain 'notifications'
-      $refreshed.checkedOn | Should -BeGreaterThan 0
+      $refreshed.checkedAt | Should -BeOfType [datetime]
     }
 
     # GET /api/notifications
@@ -3209,7 +3240,7 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     BeforeAll {
       # The saved-view tests run as the suite's own identity, so whatever layout it already has saved
       # under this key is put back afterwards.
-      $script:testViewKey = 'extendpoints'
+      $script:testViewKey = 'externalEndpoints'
 
       $me, $null = Get-ApiResource '/users/me?expand=true'
       $script:originalView = $me.views.PSObject.Properties[$script:testViewKey]

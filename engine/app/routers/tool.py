@@ -210,7 +210,7 @@ async def next_available_vnet(
                 prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target['prefixes'])) if target else []
                 block_all_cidrs += prefixes
 
-            for r in (r for r in target_block['resv'] if not r['settledOn']):
+            for r in (r for r in target_block['resv'] if not r['settledAt']):
                 block_all_cidrs.append(r['cidr'])
 
             for e in (e for e in target_block['externals']):

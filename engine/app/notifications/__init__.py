@@ -52,7 +52,7 @@ RETRY_JITTER = 0.1
 @dataclass
 class _DetectorState:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    # Last successful result, and when it was produced (wall clock, for checkedOn).
+    # Last successful result, and when it was produced (wall clock, for checkedAt).
     result: list[Notification] | None = None
     checked_on: float | None = None
     # Monotonic times of the last success and the earliest next run.
@@ -167,7 +167,7 @@ async def get_notifications(force=False):
     Aggregate notifications from all registered detectors.
 
     With ``force``, every detector runs again unless it ran within its minimum
-    interval. ``checkedOn`` is when the oldest included result was produced.
+    interval. ``checkedAt`` is when the oldest included result was produced.
     """
 
     await asyncio.gather(*(_refresh(detector, force) for detector in DETECTORS))
@@ -177,7 +177,7 @@ async def get_notifications(force=False):
 
     return NotificationList(
         notifications=[item for state in succeeded for item in state.result],
-        checkedOn=min((state.checked_on for state in succeeded), default=None),
+        checkedAt=min((state.checked_on for state in succeeded), default=None),
     )
 
 

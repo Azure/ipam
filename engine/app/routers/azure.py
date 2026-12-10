@@ -1,7 +1,6 @@
 import asyncio
 import copy
 import re
-import time
 
 from azure.core.exceptions import ClientAuthenticationError, HttpResponseError
 from azure.mgmt.compute.aio import ComputeManagementClient
@@ -19,7 +18,7 @@ from app.dependencies import (
 )
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
-from app.models import VWanHub
+from app.models import VWanHub, timestamp_now
 from app.permissions import get_azure_scope
 from app.routers.common.cosmos import cosmos_query, cosmos_replace, cosmos_retry
 from app.routers.common.credentials import AzureScope, get_scope_credentials
@@ -869,7 +868,7 @@ async def match_resv_to_vnets():
             # print("Beginning Reservation Matching...")
             for index, resv in enumerate(block['resv']):
                 # print("Block {} has reservations...".format(block['name']))
-                if resv['settledOn'] is None:
+                if resv['settledAt'] is None:
                     # print("Reservation {} is not settled...".format(resv['id']))
                     if resv['id'] in stale_resv:
                         net = next((x for x in net_list if resv['id'] in str_to_list(x['resv'])), None)
@@ -897,7 +896,7 @@ async def match_resv_to_vnets():
                             net_resv_ids = str_to_list(net['resv'])
 
                             occupied_cidrs = [x['cidr'] for x in block['externals']]
-                            occupied_cidrs += [x['cidr'] for x in block['resv'] if x['settledOn'] is None and x['id'] not in net_resv_ids]
+                            occupied_cidrs += [x['cidr'] for x in block['resv'] if x['settledAt'] is None and x['id'] not in net_resv_ids]
 
                             for v in block['vnets']:
                                 if v['id'].lower() == net['id'].lower():
@@ -929,7 +928,7 @@ async def match_resv_to_vnets():
                             # del block['resv'][index]
 
                             resv['status'] = "fulfilled"
-                            resv['settledOn'] = time.time()
+                            resv['settledAt'] = timestamp_now()
                             resv['settledBy'] = "AzureIPAM"
                     else:
                         # print("Resetting status to 'wait'.")

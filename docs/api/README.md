@@ -12,7 +12,9 @@ You can call the API like any other REST API. The examples in this guide use [Po
 
 > **NOTE:** The Azure PowerShell examples use `Invoke-RestMethod -Authentication Bearer -Token`, which needs PowerShell 7 or later, and `Get-AzAccessToken -AsSecureString`, which needs Azure PowerShell 11.5 or later. Replace `<your-ipam-host>` with the host name of your Azure IPAM site, such as `ipam.contoso.com`, and `<engine-app-id>` with the application (client) ID of the Engine app registration.
 
-> **IMPORTANT:** Some names that shipped in snake_case before v4.0.0, such as `resource_group` and `reverse_search`, are deprecated and will be removed in v5.0.0, which also requires a `Content-Type` header on every request with a body. See [Deprecated Names](#deprecated-names) for each name and its replacement.
+Times are returned as [RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) timestamps in UTC, to the second, such as `2026-12-10T06:37:31Z`. PowerShell converts them to `DateTime` values in UTC, so call `ToLocalTime()` on one to see it in your own time zone.
+
+> **IMPORTANT:** Some names that shipped before v4.0.0, such as `resource_group`, `reverse_search` and the Unix times `createdOn` and `settledOn`, are deprecated and will be removed in v5.0.0, which also requires a `Content-Type` header on every request with a body. See [Deprecated Names](#deprecated-names) for each name and its replacement.
 
 <!-- Earlier versions of Azure IPAM link to this anchor from the Swagger UI, so keep it -->
 <span id="obtaining-an-azure-ad-token"></span>
@@ -637,9 +639,9 @@ space     : TestSpace
 block     : TestBlock
 cidr      : 10.1.5.0/24
 desc      : Reservation for Project Alpha virtual network
-createdOn : 1662514052.26623
+createdAt : 9/7/2022 1:27:32 AM
 createdBy : user@contoso.com
-settledOn :
+settledAt :
 settledBy :
 status    : wait
 tag       : @{X-IPAM-RES-ID=ABNsJjXXyTRDTRCdJEJThu}
@@ -1211,12 +1213,12 @@ The API base path for the Notifications endpoints is:
 
 ### The Notification Object
 
-`GET /notifications` returns the notifications that currently apply, along with `checkedOn`, the Unix time at which the oldest of them was last checked. `checkedOn` is `null` until Azure IPAM has finished checking for the first time after it starts.
+`GET /notifications` returns the notifications that currently apply, along with `checkedAt`, when the oldest of them was last checked. `checkedAt` is `null` until Azure IPAM has finished checking for the first time after it starts.
 
 ```jsonc
 {
   "notifications": [ /* Notification objects, described below */ ],
-  "checkedOn": 1794268800.418276
+  "checkedAt": "2026-11-10T00:00:00Z"
 }
 ```
 
@@ -1246,11 +1248,11 @@ Each action has an `id`, a `label` describing it, and a `kind` that says what it
 
 ### How Current Notifications Are
 
-Azure IPAM reuses the result of each check for a short time, which varies from one check to another, so a notification can take a few minutes to appear or clear. Use `checkedOn` to see how current the response is. Like `createdOn` on a Reservation, it's a Unix time, and the [List Notifications](#list-notifications) example shows how to convert it to a date.
+Azure IPAM reuses the result of each check for a short time, which varies from one check to another, so a notification can take a few minutes to appear or clear. Use `checkedAt` to see how current the response is.
 
 To check everything again right away, add `refresh=true`. A check that has only just run isn't repeated, so the response may still include some results from moments earlier.
 
-> **NOTE:** If Azure IPAM runs on more than one instance, each one checks independently, so consecutive calls can return slightly different values for `checkedOn`.
+> **NOTE:** If Azure IPAM runs on more than one instance, each one checks independently, so consecutive calls can return slightly different values for `checkedAt`.
 
 ### Resolving a Notification
 
@@ -1301,10 +1303,10 @@ $response = Invoke-RestMethod `
 $response.notifications | Select-Object severity, title, id
 ```
 
-`checkedOn` is a Unix time. To see when the results were checked as a local date and time:
+To see when the results were checked, in your own time zone:
 
 ```powershell
-[DateTimeOffset]::FromUnixTimeSeconds([long]$response.checkedOn).LocalDateTime
+$response.checkedAt.ToLocalTime()
 ```
 
 #### Check Everything Again
@@ -1467,11 +1469,11 @@ Invoke-RestMethod `
 
 ## Deprecated Names
 
-The API names every field, parameter and path in camelCase. A few names that shipped in snake_case before v4.0.0 still work alongside their replacements, so automation written for earlier versions keeps running. They'll be removed in v5.0.0, so update your automation to the current names before you upgrade to it.
+The API names every field, parameter and path in camelCase, and returns every time as an RFC 3339 timestamp. A few names that shipped before v4.0.0, in snake_case or holding a Unix time, still work alongside their replacements, so automation written for earlier versions keeps running. They'll be removed in v5.0.0, so update your automation to the current names before you upgrade to it.
 
 Until then:
 
-- Responses include both names, with the same value. The examples in this guide show only the current names.
+- Responses include both names. They have the same value, apart from `createdOn` and `settledOn`, which hold the same time as `createdAt` and `settledAt` as a Unix time. The examples in this guide show only the current names.
 - Requests accept either name. If you send both, they must have the same value, or the request returns `422 Unprocessable Entity`, since Azure IPAM can't tell which one you meant.
 - `POST /api/tools/nextAvailableVNet` works the same as `POST /api/tools/nextAvailableVnet`.
 - A request body sent without a `Content-Type` header is read as JSON. From v5.0.0, send `Content-Type: application/json` with every request that has a body, or it returns `422 Unprocessable Entity`. Some HTTP clients, such as Go's `net/http`, don't add it for you.
@@ -1488,6 +1490,8 @@ The API documentation at `/api/docs` marks each deprecated field. It doesn't lis
 | `reverse_search` | `reverseSearch` | Reservation by size, `nextAvailableVnet` and `nextAvailableSubnet` requests |
 | `smallest_cidr` | `smallestCidr` | Reservation by size, `nextAvailableVnet` and `nextAvailableSubnet` requests |
 | `vnet_id` | `vnetId` | `nextAvailableSubnet` requests |
+| `createdOn` | `createdAt` | Reservations in Space, Block and Reservation responses |
+| `settledOn` | `settledAt` | Reservations in Space, Block and Reservation responses |
 | `/tools/nextAvailableVNet` | `/tools/nextAvailableVnet` | Path |
 
 > **NOTE:** Names added in v4.0.0 are camelCase only, with no deprecated form. These include the `includeBlocked` parameter and the `blockedBy` field of `/available`, whose responses use only the current names, and the `startTime` and `serverTime` fields of `/api/status`.

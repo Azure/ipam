@@ -1,5 +1,4 @@
 import copy
-import time
 import uuid
 
 import jsonpatch
@@ -49,6 +48,7 @@ from app.models import (
     SpaceUtil,
     VNet,
     VNetsUpdate,
+    timestamp_now,
 )
 from app.permissions import (
     Grants,
@@ -110,7 +110,7 @@ def visible_reservations(reservations, grants, user_name):
     for resv in reservations:
         if resv['createdBy'] == user_name:
             visible.append(resv)
-        elif not resv['settledOn']:
+        elif not resv['settledAt']:
             visible.append({**resv, 'id': None, 'desc': None})
 
     return visible
@@ -242,7 +242,7 @@ async def valid_block_cidr_update(cidr, space_name, block_name, tenant_id):
                 block_cidrs.append(external['cidr'])
 
             for resv in block['resv']:
-                not resv['settledOn'] and block_cidrs.append(resv['cidr'])
+                not resv['settledAt'] and block_cidrs.append(resv['cidr'])
 
     update_set = IPSet([cidr])
     space_set = IPSet(space_cidrs)
@@ -316,7 +316,7 @@ async def valid_ext_network_cidr_update(cidr, space_name, block_name, external_n
             block_cidrs += target_net['prefixes']
 
     for resv in target_block['resv']:
-        not resv['settledOn'] and block_cidrs.append(resv['cidr'])
+        not resv['settledAt'] and block_cidrs.append(resv['cidr'])
 
     for external in externals:
         if external['name'] != external_name:
@@ -799,7 +799,7 @@ async def get_multi_block_reservations(
         if settled:
             reservations = block['resv']
         else:
-            reservations = [r for r in block['resv'] if not r['settledOn']]
+            reservations = [r for r in block['resv'] if not r['settledAt']]
 
         for resv in reservations:
             resv['space'] = target_space['name']
@@ -878,7 +878,7 @@ async def create_multi_block_reservation(
                 prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target['prefixes'])) if target else []
                 block_all_cidrs += prefixes
 
-            for r in (r for r in target_block['resv'] if not r['settledOn']):
+            for r in (r for r in target_block['resv'] if not r['settledAt']):
                 block_all_cidrs.append(r['cidr'])
 
             for e in (e for e in target_block['externals']):
@@ -908,9 +908,9 @@ async def create_multi_block_reservation(
         "id": shortuuid.uuid(),
         "cidr": str(next_cidr),
         "desc": req.desc,
-        "createdOn": time.time(),
+        "createdAt": timestamp_now(),
         "createdBy": creator_id,
-        "settledOn": None,
+        "settledAt": None,
         "settledBy": None,
         "status": "wait"
     }
@@ -1285,7 +1285,7 @@ async def available_block_nets(
     # Occupants are kept individually as well as merged, so a blocked Network can be reported
     # against the specific External Network or Reservation standing in its way. A Reservation is
     # named by its ID, so it goes through the same visibility rules as the Reservation lists.
-    pending = [x for x in target_block['resv'] if not x['settledOn']]
+    pending = [x for x in target_block['resv'] if not x['settledAt']]
 
     occupants = [
         {'type': 'reservation', 'name': x['id'], 'cidr': x['cidr']}
@@ -1433,7 +1433,7 @@ async def create_block_net(
 
     block_net_cidrs = []
 
-    resv_cidrs = list(x['cidr'] for x in target_block['resv'] if not x['settledOn'])
+    resv_cidrs = list(x['cidr'] for x in target_block['resv'] if not x['settledAt'])
     block_net_cidrs += resv_cidrs
 
     ext_cidrs = list(x['cidr'] for x in target_block['externals'])
@@ -1509,7 +1509,7 @@ async def update_block_vnets(
     resv_overlap = []
     ext_overlap = []
     net_ipset = IPSet([])
-    resv_cidrs = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledOn'])
+    resv_cidrs = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledAt'])
     ext_cidrs = IPSet(x['cidr'] for x in target_block['externals'])
 
     for v in vnets:
@@ -1722,7 +1722,7 @@ async def create_external_network(
             block_net_cidrs += prefixes
 
     block_set = IPSet(block_net_cidrs)
-    resv_set = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledOn'])
+    resv_set = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledAt'])
     external_set = IPSet(x['cidr'] for x in target_block['externals'])
     available_set = IPSet([target_block['cidr']]) - (resv_set | external_set | block_set)
 
@@ -2776,7 +2776,7 @@ async def get_block_reservations(
     if settled:
         reservations = target_block['resv']
     else:
-        reservations = [r for r in target_block['resv'] if not r['settledOn']]
+        reservations = [r for r in target_block['resv'] if not r['settledAt']]
 
     for resv in reservations:
         resv['space'] = target_space['name']
@@ -2883,7 +2883,7 @@ async def create_block_reservation(
         prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target['prefixes'])) if target else []
         block_all_cidrs += prefixes
 
-    for r in (r for r in target_block['resv'] if not r['settledOn']):
+    for r in (r for r in target_block['resv'] if not r['settledAt']):
         block_all_cidrs.append(r['cidr'])
 
     for e in (e for e in target_block['externals']):
@@ -2928,9 +2928,9 @@ async def create_block_reservation(
         "id": shortuuid.uuid(),
         "cidr": str(next_cidr),
         "desc": req.desc,
-        "createdOn": time.time(),
+        "createdAt": timestamp_now(),
         "createdBy": creator_id,
-        "settledOn": None,
+        "settledAt": None,
         "settledBy": None,
         "status": "wait"
     }
@@ -2992,7 +2992,7 @@ async def delete_block_reservations(
     if not ids_exist:
         raise HTTPException(status_code=400, detail="List contains one or more invalid id's.")
 
-    # settled_reservations = list(o['id'] for o in target_block['resv'] if o['settledOn'])
+    # settled_reservations = list(o['id'] for o in target_block['resv'] if o['settledAt'])
     # contains_settled = all(elem in settled_reservations for elem in req)
 
     # if contains_settled:
@@ -3004,12 +3004,12 @@ async def delete_block_reservations(
         if not_owned:
             raise HTTPException(status_code=403, detail="Users can only delete their own reservations.")
 
-    filtered_req = [r['id'] for r in target_block['resv'] if not r['settledOn'] if r['id'] in req]
+    filtered_req = [r['id'] for r in target_block['resv'] if not r['settledAt'] if r['id'] in req]
 
     for id in filtered_req:
         index = next((i for i, item in enumerate(target_block['resv']) if item['id'] == id), None)
         # del target_block['resv'][index]
-        target_block['resv'][index]['settledOn'] = time.time()
+        target_block['resv'][index]['settledAt'] = timestamp_now()
         target_block['resv'][index]['settledBy'] = user_name
         target_block['resv'][index]['status'] = "canceledByUser"
 
@@ -3110,8 +3110,8 @@ async def delete_block_reservation(
         if target_reservation['createdBy'] != user_name:
             raise HTTPException(status_code=403, detail="Users can only delete their own reservations.")
 
-    if not target_reservation['settledOn']:
-        target_reservation['settledOn'] = time.time()
+    if not target_reservation['settledAt']:
+        target_reservation['settledAt'] = timestamp_now()
         target_reservation['settledBy'] = user_name
         target_reservation['status'] = "canceledByUser"
 

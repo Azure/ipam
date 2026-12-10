@@ -21,6 +21,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.models import Timestamp
+
 Severity = Literal["critical", "warning", "information"]
 Audience = Literal["all", "admin"]
 ActionKind = Literal["resolve", "link", "navigate"]
@@ -91,8 +93,8 @@ class NotificationList(BaseModel):
     """Envelope returned by ``GET /api/notifications``."""
 
     notifications: list[Notification] = []
-    # Unix time (seconds) the oldest included result was produced. Null when no detector has succeeded yet.
-    checkedOn: float | None = None
+    # When the oldest included result was produced. Null when no detector has succeeded yet.
+    checkedAt: Timestamp | None = None
 
 
 class NotificationActionResult(BaseModel):
@@ -102,8 +104,8 @@ class NotificationActionResult(BaseModel):
     detail: str
     # Stamped as the resolver accepts the request, before any restart it schedules runs. Whole seconds,
     # matching the startTime in /api/status it's compared with.
-    acceptedAt: datetime = Field(
-        default_factory=lambda: datetime.now(UTC).replace(microsecond=0),
+    acceptedAt: Timestamp = Field(
+        default_factory=lambda: datetime.now(UTC),
         description=(
             "When Azure IPAM accepted the request, in UTC. A remediation that restarts the service has done so "
             "once `/api/status` reports a later `startTime`."

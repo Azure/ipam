@@ -128,18 +128,32 @@ For guidance on obtaining a token and calling the API, see the [API](/api/README
 
 ## Naming API Fields
 
-Use camelCase for every name the API exposes: JSON fields, query parameters and path segments. The same applies to the columns an Azure Resource Graph query returns and to the fields the UI adds to API data, since both end up beside the API's own fields.
+Use camelCase for every name the API exposes: JSON fields, query parameters and path segments, and names clients send or read as values, such as map keys and the paths in a JSON Patch, like a saved view's name. The same applies to the columns an Azure Resource Graph query returns and to the fields the UI adds to API data, since both end up beside the API's own fields.
 
 - **Write acronyms as ordinary words.** Use `privateIp` and `vnetId`, not `privateIP` or `vNetId`. This follows the [Azure REST API Guidelines](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#json-field-name-casing).
-- **Spell out abbreviations.** Use `managementGroupId` and `privateEndpointName`, not `mgId` or `peName`. Keep the Azure terms Azure IPAM already uses throughout its API: `vnet`, `vhub`, `vwan`, `vmss`, `ip`, `id` and `cidr`.
+- **Spell out abbreviations.** Use `managementGroupId` and `privateEndpointName`, not `mgId` or `peName`. Keep the Azure terms Azure IPAM already uses throughout its API: `vnet`, `vhub`, `vwan`, `vmss`, `ip`, `id` and `cidr`. `desc` and `resv` are also accepted at this time, as long-standing field names on Spaces, Blocks, External Networks and Reservations, but don't use them as a model for new names.
 - **Keep Resource Graph's own column names.** Project `resourceGroup`, `subscriptionId` and `tenantId` as they are, rather than renaming them.
 - **Keep each language's own style for code.** Python variables and functions follow PEP 8, so only the names that cross the API boundary are camelCase. In the UI, everything is camelCase, apart from values defined elsewhere, such as MSAL error codes.
 
 Clients convert names mechanically, and only words convert cleanly in both directions. A converter turns `vNetName` into `v_net_name`, so a client that maps names by rule, such as the Azure IPAM Terraform provider, reads the wrong field. A published name can't change without breaking that automation, so choose it with this rule before the endpoint is published.
 
-Cosmos DB documents are the exception. Every document keeps its `tenant_id` field, because `/tenant_id` is the container's partition key path, and changing it means moving every document to a new container. The response models never return it.
+Cosmos DB documents follow the same rules, with one exception. Every document keeps its `tenant_id` field, because `/tenant_id` is the container's partition key path, and changing it means moving every document to a new container. The response models never return it.
 
 > **NOTE:** Some published names, such as `resource_group` on expanded networks, shipped in snake_case before this rule. They're deprecated, and each is marked `remove in v5.0.0` in the code. Until then, response models repeat each old name with `deprecated_name()`, and request models accept it with `accepts_deprecated_name()`. A request model with deprecated names derives from `AcceptsDeprecatedNames`, which rejects a request whose two names have different values. If you ever need to rename a published name, use the same helpers so the old name keeps working until the next major release. The [Deprecated Names](/api/README.md#deprecated-names) section of the API documentation lists them for clients.
+
+## Returning Times
+
+Return every time as an [RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) timestamp in UTC, to the second, such as `2026-12-10T06:37:31Z`, as the [Azure REST API Guidelines](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#json-date-time-is-rfc3339) require, and store it the same way. Declare the field as `Timestamp` from `app/models.py`, which accepts a `datetime`, an RFC 3339 string or a Unix time and returns it in this form. Format any other time with `rfc3339()`, or `timestamp_now()` for the current time, including values that don't pass through a response model, such as `serverTime` in `/api/status`, a time in a notification's `data` and the times stored in Cosmos DB. A date with no time of day is an RFC 3339 full date, such as `2027-03-31`.
+
+Name each one for what it records, following Azure Resource Manager's [common types](https://github.com/Azure/azure-rest-api-specs/blob/main/specification/common-types/resource-management/v5/types.json):
+
+- **When something happened to a record:** End the name in `At`, such as `createdAt`, `settledAt` and `checkedAt`. Azure Resource Manager's `systemData` uses `createdAt` and `lastModifiedAt`.
+- **When a process started or ended:** Use `startTime` and `endTime`, as Azure Resource Manager's operation status does. `serverTime` in `/api/status`, the server's current time, follows the same form.
+- **A date with no time of day:** End the name in `Date`, such as `retirementDate`.
+
+A Unix time reads as a plain number, so a client has to know what it is before it can show it as a date. An RFC 3339 timestamp says what it is, and most languages parse it directly. PowerShell converts it to a `DateTime` without being asked. A time published in the wrong form can't be corrected in place, as a field can't hold a number for old clients and a string for new ones, so the fix needs a new name and a release of overlap.
+
+> **NOTE:** `createdOn` and `settledOn` on Reservations shipped as Unix times before this rule. They're deprecated in favor of `createdAt` and `settledAt`, and computed from them by `deprecated_unix_time()` until they're removed in v5.0.0. The v4 baseline converts the Unix times stored by earlier releases into `createdAt` and `settledAt`.
 
 ## HTTP Clients and Sovereign Clouds
 

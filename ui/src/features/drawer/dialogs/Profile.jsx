@@ -78,9 +78,9 @@ const SAVED_VIEW_LABELS = {
   reservations: "Reservations",
   admins: "Admins",
   exclusions: "Exclusions",
-  extnetworks: "External Networks",
-  extsubnets: "External Subnets",
-  extendpoints: "External Endpoints",
+  externalNetworks: "External Networks",
+  externalSubnets: "External Subnets",
+  externalEndpoints: "External Endpoints",
 };
 
 const TOGGLE_BUTTON_SX = {

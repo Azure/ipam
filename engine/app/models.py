@@ -1,9 +1,11 @@
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from netaddr import IPAddress, IPNetwork
 from pydantic import (
     AliasChoices,
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     EmailStr,
@@ -11,7 +13,9 @@ from pydantic import (
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
     OnErrorOmit,
+    PlainSerializer,
     ValidationError,
+    WithJsonSchema,
     computed_field,
     model_validator,
 )
@@ -29,8 +33,9 @@ POOL_DESCRIPTION = (
 
 # Generic building blocks that don't describe an Azure IPAM resource or belong to one area of the API.
 
-# Names that shipped in snake_case before v4.0.0 keep working alongside their camelCase replacements
-# until v5.0.0, so existing automation has a release to move over. Each use is marked "remove in v5.0.0".
+# Names that shipped in snake_case before v4.0.0, and timestamps that shipped as Unix times, keep working
+# alongside their replacements until v5.0.0, so existing automation has a release to move over. Each use is
+# marked "remove in v5.0.0".
 
 def deprecated_name(name: str, return_type: Any) -> Any:
     """Return a response field repeating the field ``name`` under its deprecated snake_case name."""
@@ -40,6 +45,21 @@ def deprecated_name(name: str, return_type: Any) -> Any:
         property(lambda self: getattr(self, name)),
         return_type=return_type,
         description=f"Deprecated: use `{name}` instead. This name will be removed in v5.0.0.",
+        json_schema_extra={"deprecated": True}
+    )
+
+def deprecated_unix_time(name: str, return_type: Any) -> Any:
+    """Return a response field repeating the timestamp ``name`` as the Unix time it replaces."""
+
+    def unix_time(self):
+        value = getattr(self, name)
+
+        return value.timestamp() if value is not None else None
+
+    return computed_field(
+        property(unix_time),
+        return_type=return_type,
+        description=f"Deprecated: use `{name}` instead. A Unix time, which will be removed in v5.0.0.",
         json_schema_extra={"deprecated": True}
     )
 
@@ -70,6 +90,24 @@ class AcceptsDeprecatedNames(BaseModel):
                         raise AssertionError(f"'{sent[0]}' and '{sent[1]}' have different values, send only '{sent[0]}'")
 
         return data
+
+def rfc3339(value: datetime) -> str:
+    """Format ``value`` as an RFC 3339 timestamp in UTC, in whole seconds, such as ``2026-12-10T06:37:31Z``."""
+
+    return value.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+def timestamp_now() -> str:
+    """The current time as an RFC 3339 timestamp, as Azure IPAM stores and returns times."""
+
+    return rfc3339(datetime.now(UTC))
+
+# Every timestamp the API returns, in the form ``rfc3339`` describes, as Azure IPAM also stores them. A
+# ``datetime`` or a Unix time is accepted too, for times the engine produces itself.
+Timestamp = Annotated[
+    AwareDatetime,
+    PlainSerializer(rfc3339, return_type=str),
+    WithJsonSchema({"type": "string", "format": "date-time"})
+]
 
 class IPv4Network(str):
     """
@@ -342,11 +380,15 @@ class Reservation(BaseModel):
     id: str | None
     cidr: str
     desc: str | None = None
-    createdOn: float
+    createdAt: Timestamp
     createdBy: str
-    settledOn: float | None = None
+    settledAt: Timestamp | None = None
     settledBy: str | None = None
     status: str
+
+    # Deprecated names, remove in v5.0.0
+    createdOn = deprecated_unix_time("createdAt", float)
+    settledOn = deprecated_unix_time("settledAt", float | None)
 
 class ReservationExpand(BaseModel):
     """A CIDR reservation enriched with its parent space, block, and a derived IPAM reservation ID tag."""
@@ -357,12 +399,16 @@ class ReservationExpand(BaseModel):
     block: str | None = None
     cidr: str
     desc: str | None = None
-    createdOn: float
+    createdAt: Timestamp
     createdBy: str
-    settledOn: float | None = None
+    settledAt: Timestamp | None = None
     settledBy: str | None = None
     status: str
     tag: dict | None = None
+
+    # Deprecated names, remove in v5.0.0
+    createdOn = deprecated_unix_time("createdAt", float)
+    settledOn = deprecated_unix_time("settledAt", float | None)
 
     @model_validator(mode='before')
     @classmethod
@@ -851,8 +897,8 @@ class Status(BaseModel):
     version: str
     stack: str
     environment: str
-    startTime: str
-    serverTime: str
+    startTime: Timestamp
+    serverTime: Timestamp
     mode: str | None = None
     container: ImageDetails | None = None
 

@@ -26,7 +26,7 @@ from app.routers.common.cosmos import (
 )
 from app.routers.common.patch import PatchRule, scrub_patch
 
-VIEW_NAMES = "spaces|blocks|vnets|vhubs|subnets|endpoints|networks|reservations|admins|exclusions|extnetworks|extsubnets|extendpoints"
+VIEW_NAMES = "spaces|blocks|vnets|vhubs|subnets|endpoints|networks|reservations|admins|exclusions|externalNetworks|externalSubnets|externalEndpoints"
 
 API_REFRESH_INTERVALS = (5, 10, 15, 30)
 
@@ -201,7 +201,7 @@ async def update_user(
         - **replace**: how often the UI refreshes its data, in minutes: `5`, `10`, `15` or `30`
     - **/views/{view}**: the saved layout of a table, where **{view}** is one of
       `spaces`, `blocks`, `vnets`, `vhubs`, `subnets`, `endpoints`, `networks`, `reservations`,
-      `admins`, `exclusions`, `extnetworks`, `extsubnets` or `extendpoints`. A layout holds the
+      `admins`, `exclusions`, `externalNetworks`, `externalSubnets` or `externalEndpoints`. A layout holds the
       `columnOrder`, `columnSizing`, `columnVisibility`, `columnPinning` and `sort` sections of
       AG Grid's grid state, along with the `version` of AG Grid that saved it. Other sections are
       dropped, and a section that isn't in AG Grid's shape returns **400**

@@ -156,7 +156,7 @@ export default function EditNetwork(props) {
       cidrInBlock = isSubnetOf(newCidr, block.cidr);
 
       const openResv = block?.resv.reduce((acc, curr) => {
-        if(!curr['settledOn']) {
+        if(!curr['settledAt']) {
           acc.push(curr['cidr']);
         }
 

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.globals import globals
-from app.models import Status
+from app.models import Status, rfc3339
 
 router = APIRouter(
     prefix="/status",
@@ -35,7 +35,7 @@ async def get_status(request: Request):
         "startTime": globals.START_TIME,
         # Lets a client judge any instance's startTime against a moment it recorded, such as just
         # before an action that restarts the service, rather than against another instance's startTime.
-        "serverTime": datetime.now(UTC).isoformat(timespec='seconds').replace('+00:00', 'Z'),
+        "serverTime": rfc3339(datetime.now(UTC)),
         "mode": mode
     }
 

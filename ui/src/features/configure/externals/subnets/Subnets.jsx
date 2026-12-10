@@ -198,7 +198,7 @@ const Subnets = (props) => {
         </Box>
         <Box sx={{ display: 'flex', height: '100%', border: 1, borderColor: 'border.grid' }}>
           <DataGrid
-            viewSettingKey="extsubnets"
+            viewSettingKey="externalSubnets"
             idProperty="id"
             rowData={gridData}
             columnDefs={columns}

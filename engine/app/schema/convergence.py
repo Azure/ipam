@@ -60,9 +60,9 @@ from azure.cosmos.exceptions import (
 
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
+from app.models import rfc3339
 from app.schema.control import (
     create_schema_item,
-    iso,
     now,
     read_schema_doc,
     read_schema_item,
@@ -202,14 +202,14 @@ async def run_convergence():
                     "Waiting for {} to converge the schema to v{} (claim expires {}).",
                     waiting_on,
                     claim.get("target"),
-                    claim.get("expiresOn"),
+                    claim.get("expiresAt"),
                 )
         elif remaining >= MIN_BUDGET_SECONDS:
             if claim and claim.get("owner") != owner:
                 logger.warning(
                     "Schema convergence claim by {} expired at {}; taking it over.",
                     claim.get("owner"),
-                    claim.get("expiresOn"),
+                    claim.get("expiresAt"),
                 )
 
             budget = min(CLAIM_BUDGET_SECONDS, remaining)
@@ -235,7 +235,7 @@ async def run_convergence():
 
 def _claim_expired(claim):
     try:
-        return now() >= datetime.fromisoformat(claim["expiresOn"])
+        return now() >= datetime.fromisoformat(claim["expiresAt"])
     except (KeyError, TypeError, ValueError):
         # A claim this build can't read can't be relied on, so treat it as lapsed.
         return True
@@ -254,8 +254,8 @@ async def _claim(doc, owner, target, budget):
     claim = {
         "owner": owner,
         "target": target,
-        "claimedOn": iso(claimed_on),
-        "expiresOn": iso(expires_on),
+        "claimedAt": rfc3339(claimed_on),
+        "expiresAt": rfc3339(expires_on),
     }
 
     try:

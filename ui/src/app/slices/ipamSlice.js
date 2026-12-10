@@ -850,7 +850,7 @@ export const ipamSlice = createSlice({
         if(blockIndex > -1) {
           const updatedResv = state.spaces[spaceIndex].blocks[blockIndex].resv.map((resv) => {
             if(resvList.includes(resv.id)) {
-              resv.settledOn = (Date.now() / 1000);
+              resv.settledAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
               resv.settledBy = state.userId;
               resv.status = "canceledByUser";
             }

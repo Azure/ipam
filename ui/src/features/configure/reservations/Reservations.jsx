@@ -189,7 +189,7 @@ function ReservationId(props) {
           Only the creator of this Reservation
           <br />and administrators can see its ID
         </div> :
-        value.settledOn === null ?
+        value.settledAt === null ?
         <div style={{ textAlign: "center" }}>
           Click to Copy
           <br />
@@ -211,7 +211,7 @@ function ReservationId(props) {
                 padding: 0
               }}
               onClick={onClick}
-              disabled={hidden || value.settledOn !== null}
+              disabled={hidden || value.settledAt !== null}
             >
               <ContentCopy fontSize="inherit" />
             </IconButton>
@@ -262,15 +262,15 @@ const Reservations = () => {
     { field: "createdBy", headerName: "Created By", flex: 1 },
     { field: "desc", headerName: "Description", flex: 1.5 },
     {
-      field: "createdOn",
+      field: "createdAt",
       headerName: "Creation Date",
       flex: 0.75,
-      valueFormatter: (params) => params.value ? dayjs.unix(params.value).format('lll') : null,
+      valueFormatter: (params) => params.value ? dayjs(params.value).format('lll') : null,
       filter: 'agDateColumnFilter',
       filterParams: {
         comparator: (filterDate, cellValue) => {
           if (!cellValue) return -1;
-          const cellDate = dayjs.unix(cellValue).startOf('day').toDate();
+          const cellDate = dayjs(cellValue).startOf('day').toDate();
           const filterDateStart = dayjs(filterDate).startOf('day').toDate();
           if (cellDate < filterDateStart) return -1;
           if (cellDate > filterDateStart) return 1;
@@ -279,16 +279,16 @@ const Reservations = () => {
       }
     },
     {
-      field: "settledOn",
+      field: "settledAt",
       headerName: "Settled Date",
       flex: 0.75,
       hide: true,
-      valueFormatter: (params) => params.value ? dayjs.unix(params.value).format('lll') : null,
+      valueFormatter: (params) => params.value ? dayjs(params.value).format('lll') : null,
       filter: 'agDateColumnFilter',
       filterParams: {
         comparator: (filterDate, cellValue) => {
           if (!cellValue) return -1;
-          const cellDate = dayjs.unix(cellValue).startOf('day').toDate();
+          const cellDate = dayjs(cellValue).startOf('day').toDate();
           const filterDateStart = dayjs(filterDate).startOf('day').toDate();
           if (cellDate < filterDateStart) return -1;
           if (cellDate > filterDateStart) return 1;
@@ -336,7 +336,7 @@ const Reservations = () => {
   // Derive filtered grid data synchronously to prevent a flash of
   // the no-rows overlay when reservations or filter state changes.
   const gridData = useMemo(() => {
-    const visible = filterActive ? reservations.filter(x => x.settledOn === null) : reservations;
+    const visible = filterActive ? reservations.filter(x => x.settledAt === null) : reservations;
 
     return visible.map(x => ({ ...x, rowKey: reservationKey(x) }));
   }, [reservations, filterActive]);

@@ -27,6 +27,7 @@ from azure.core import MatchConditions
 from azure.cosmos.exceptions import CosmosResourceNotFoundError
 
 from app.globals import globals
+from app.models import rfc3339
 from app.routers.common.cosmos import get_cosmos_container
 
 SCHEMA_DOC_ID = "schema"
@@ -34,10 +35,6 @@ SCHEMA_DOC_ID = "schema"
 
 def now():
     return datetime.now(UTC)
-
-
-def iso(value):
-    return value.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 async def read_schema_doc():
@@ -76,7 +73,7 @@ def schema_body(current, min_readable, claim=None):
         "current": int(current),
         "minReadable": int(min_readable),
         "appVersion": globals.IPAM_VERSION,
-        "updatedOn": iso(now()),
+        "updatedAt": rfc3339(now()),
     }
 
     if claim is not None:
