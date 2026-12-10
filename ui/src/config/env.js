@@ -2,7 +2,10 @@
  * Settings the UI reads when it starts: the app registrations it signs in with, and where the Engine is.
  *
  * Each one comes from a VITE_ environment variable when you run the UI with npm start, or from the
- * window.env object that init.sh writes to env.js when the container starts.
+ * window.env object in env.js, which is written when Azure IPAM starts:
+ *
+ * - By ipam_init() in engine/app/main.py, in deployments where the Engine serves the UI
+ * - By ui/init.sh, in the ipam-ui image of legacy multi-container deployments
  */
 
 export const UI_APP_ID = import.meta.env.VITE_UI_ID || window['env'].VITE_UI_ID;

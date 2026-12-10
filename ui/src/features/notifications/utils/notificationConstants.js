@@ -1,8 +1,6 @@
-// Notification framework constants + mock catalog (UI prototype)
-//
-// NOTE: The mock catalog below is only used to drive the dev harness so we can
-// rapidly prototype the look & feel before the backend providers exist. Each
-// entry mirrors the server-side Notification shape we'll produce later.
+// Values the notification center shares with the Engine's notification API: severities, audiences
+// and the IDs of notifications the UI handles specially, along with how the UI ranks and colors them.
+// They must match engine/app/notifications/models.py and the detectors that produce each ID.
 
 export const NOTIFICATION_SEVERITY = {
   CRITICAL: 'critical',
