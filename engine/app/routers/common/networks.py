@@ -51,9 +51,12 @@ def subnet_fixup(subnet_list: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Reduce each subnet to its IPv4 prefix. Updates the list in place and returns it."""
 
     for subnet in subnet_list:
-        # Subnet IPv4 & IPv6 prefix
-        ipv4_prefix = subnet['prefix'][0]
-        # ipv6_prefix = subnet['prefix'][1] if len(subnet['prefix']) > 1 else None
+        prefixes = subnet['prefix']
+
+        # Azure doesn't promise to list a dual-stack subnet's IPv4 prefix first. A subnet without
+        # one keeps its first prefix, as before.
+        ipv4_prefix = next((prefix for prefix in prefixes if valid_ipv4(prefix)), prefixes[0])
+        # ipv6_prefix = next((prefix for prefix in prefixes if valid_ipv6(prefix)), None)
 
         subnet['prefix'] = ipv4_prefix
         # subnet['prefix_v6'] = ipv6_prefix
