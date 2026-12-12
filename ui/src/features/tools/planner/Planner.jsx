@@ -167,6 +167,12 @@ const Planner = () => {
                 return bAcc;
               }, []);
 
+              // A vNet with no address space in the Block, such as one whose address space changed after it
+              // was associated, has nothing to plan there
+              if (!blockPrefixes.length) {
+                return;
+              }
+
               const temp = {
                 ...vCurr,
                 parentSpace: container.space,
@@ -219,7 +225,8 @@ const Planner = () => {
   }, [showAll, vNetData]);
 
   useEffect(() => {
-    if (selectedVNet) {
+    // A vNet without address space has no prefix or mask to offer, so it's treated as no selection
+    if (selectedVNet?.prefixes?.length) {
       let exclusions = selectedVNet.subnets.map((sub) => sub.prefix);
       let currentMask = getCidrMask(selectedVNet.prefixes[0]);
       let availableMasks = cidrMasks.filter((opt) => opt.value > currentMask && opt.value <= currentMask + 10);
@@ -323,13 +330,13 @@ const Planner = () => {
           />
           <FormControl size="small">
             <InputLabel
-              disabled={selectedVNet === null}
+              disabled={!prefixOptions}
               id="prefix-select-label"
             >
               Address Space
             </InputLabel>
             <Select
-              disabled={selectedVNet === null}
+              disabled={!prefixOptions}
               labelId="prefix-select-label"
               id="vnet-select"
               value={selectedPrefix}
