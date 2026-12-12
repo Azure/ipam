@@ -549,7 +549,7 @@ Example of the full response body:
 | `staging` | Running on a deployment slot that hasn't been swapped into production yet |
 | `incompatible` | This release is too old for the data in the database |
 
-In every mode except `production`, every API route except `/api/status` and `/api/health` returns `503 Service Unavailable`, while the interface itself still loads. While `upgrading`, the response includes a `Retry-After` header with the number of seconds to wait before trying again. New modes may be added.
+In every mode except `production`, every API route except `/api/status` and `/api/health` returns `503 Service Unavailable`, and the interface shows a notice explaining why it isn't available. It loads automatically once Azure IPAM is serving again. While `upgrading`, the response includes a `Retry-After` header with the number of seconds to wait before trying again. New modes may be added.
 
 The `image_id`, `image_version`, `image_codename` and `image_pretty_name` fields repeat the `container` details under the names earlier versions used. They're deprecated and will be removed in v5.0.0, as described in [Deprecated Names](/api/README.md#deprecated-names).
 
@@ -664,7 +664,8 @@ If you encounter issues not covered in this guide:
 - Schedule updates during maintenance windows to reduce the impact
 - For container deployments, expect a few minutes of downtime while the application restarts
 - For ZIP deployments, allow up to 10 minutes for the whole update, including about 5 minutes of downtime while the package deploys
-- After an update that changes how data is stored, allow a few more minutes while Azure IPAM prepares its database. The interface loads, but the API returns `503` until it completes, as described in [Version Verification](/update/README.md#version-verification)
+- After an update that changes how data is stored, allow a few more minutes while Azure IPAM prepares its database. The interface shows *Preparing the database* and the API returns `503` until it completes, as described in [Version Verification](/update/README.md#version-verification)
+- Once the new release is serving, Azure IPAM reloads the page for anyone who had it open during the update, or prompts them to reload it, so their browser doesn't continue to run the previous release's interface
 
 ### Testing Updates
 

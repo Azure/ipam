@@ -22,6 +22,7 @@ import Login from "./features/login/Login";
 import SignInError from "./features/login/SignInError";
 
 import NavDrawer from './features/drawer/NavDrawer';
+import ServiceModeGate from './features/serviceMode/ServiceModeGate';
 import AuthHandler from './msal/AuthHandler';
 
 import {
@@ -103,7 +104,9 @@ function App() {
           <Router>
             <ThemeProvider theme={ipamTheme}>
               <CssBaseline />
-              <NavDrawer />
+              <ServiceModeGate>
+                <NavDrawer />
+              </ServiceModeGate>
             </ThemeProvider>
           </Router>
         </SnackbarProvider>

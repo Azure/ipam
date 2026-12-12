@@ -20,6 +20,7 @@ import { getInitials } from "@/utils/initials";
 
 import NotificationCenter from "@/features/notifications/NotificationCenter";
 import ServiceRestartGate from "@/features/restart/ServiceRestartGate";
+import { getRestart } from "@/features/restart/restartSlice";
 
 import {
   AppBar,
@@ -31,8 +32,7 @@ import {
   MenuItem,
   Autocomplete,
   TextField,
-  InputAdornment,
-  Backdrop
+  InputAdornment
 } from "@mui/material";
 
 import { createFilterOptions } from '@mui/material/Autocomplete';
@@ -66,7 +66,7 @@ import {
   Settings as SettingsIcon,
 } from "@mui/icons-material";
 
-import { SpinnerCircular } from 'spinners-react';
+import LoadingScreen from "@/components/LoadingScreen";
 
 import Home from "@/img/Home";
 import Discover from "@/img/Discover";
@@ -154,6 +154,7 @@ export default function NavDrawer() {
 
   const isAdmin = useSelector(getAdminStatus);
   const meLoaded = useSelector(getMeLoaded);
+  const { active: restarting } = useSelector(getRestart);
   const vNets = useSelector(selectUpdatedVNets);
   const vHubs = useSelector(selectUpdatedVHubs);
   const subnets = useSelector(selectSubnets);
@@ -793,17 +794,19 @@ export default function NavDrawer() {
     </Menu>
   );
 
+  // While the loading screen or the restart gate covers the interface, it's inert, so keyboard focus and
+  // screen readers can't reach controls the user can't see.
+  const loading = !meLoaded || !graphData;
+  const covered = loading || restarting;
+
   return (
     <Fragment>
-      <Backdrop
-        sx={{ color: '#fff', backgroundColor: 'rgba(192, 200, 200, 1)', zIndex: (theme) => theme.zIndex.drawer + 1 }}
+      <LoadingScreen
+        open={loading}
         transitionDuration={{ appear: 0, enter: 0, exit: 500 }}
-        open={!meLoaded || !graphData}
-      >
-        <SpinnerCircular size={250} thickness={100} speed={100} color="#33ccff" />
-      </Backdrop>
+      />
       <Refresh />
-      <Box sx={{ flexGrow: 1 }}>
+      <Box inert={covered} sx={{ flexGrow: 1 }}>
         <AppBar position="static">
           <Toolbar>
             <IconButton
@@ -927,7 +930,7 @@ export default function NavDrawer() {
           </ListItemButton>
         </Box>
       </Drawer>
-      <Box sx={{ height: "calc(100vh - 64px)", overflow: "hidden" }}>
+      <Box inert={covered} sx={{ height: "calc(100vh - 64px)", overflow: "hidden" }}>
         <Profile
           open={profileOpen}
           handleClose={handleProfileClose}

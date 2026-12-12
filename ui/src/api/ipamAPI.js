@@ -2,6 +2,7 @@ import axios from 'axios';
 
 import { getApiToken } from '@/msal/tokenService';
 import { getEngineURL } from '@/config/env';
+import { isServiceUnavailable, reportServiceUnavailable } from '@/features/serviceMode/serviceEvents';
 
 const ENGINE_URL = getEngineURL();
 
@@ -57,6 +58,11 @@ api.interceptors.response.use(
   error => {
     console.log("ERROR CALLING IPAM API");
     console.log(error);
+
+    // A canceled request isn't a sign of anything wrong with the service.
+    if (!axios.isCancel(error) && isServiceUnavailable(error)) {
+      reportServiceUnavailable();
+    }
 
     if (error.response) {
       return Promise.reject(new Error(getErrorMessage(error)));

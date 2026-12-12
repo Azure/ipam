@@ -4,7 +4,6 @@ import { useSelector, useDispatch } from 'react-redux';
 import { useMsal } from '@azure/msal-react';
 import { InteractionStatus } from '@azure/msal-browser';
 
-import Backdrop from '@mui/material/Backdrop';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
@@ -12,10 +11,9 @@ import Typography from '@mui/material/Typography';
 
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 
-import { SpinnerCircular } from 'spinners-react';
-
 import { getRestart, endServiceRestart } from './restartSlice';
 import { fetchStatus } from '@/api/ipamAPI';
+import ServiceOverlay, { OverlayIcon, OverlaySpinner } from '@/components/ServiceOverlay';
 import { hasRestarted, restartBaseline } from '@/utils/serviceRestart';
 
 // --- Recovery detection ---------------------------------------------------
@@ -188,63 +186,46 @@ function ServiceRestartGate() {
   }
 
   return (
-    <Backdrop
-      open
-      sx={{
-        zIndex: (theme) => theme.zIndex.tooltip + 100,
-        color: '#fff',
-        flexDirection: 'column',
-        textAlign: 'center',
-        px: 3,
-        backgroundColor: 'rgba(15, 23, 33, 0.92)',
-      }}
-    >
-      {isFailed ? (
-        <WarningAmberIcon sx={{ fontSize: 72, color: 'warning.main', mb: 2 }} />
-      ) : (
-        <SpinnerCircular
-          size={110}
-          thickness={120}
-          speed={120}
-          color="#33ccff"
-          secondaryColor="rgba(255,255,255,0.2)"
-        />
-      )}
+    <ServiceOverlay>
+      <Box role="status" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+        {isFailed ? <OverlayIcon icon={WarningAmberIcon} color="warning.main" /> : <OverlaySpinner />}
 
-      <Typography variant="h6" sx={{ mt: 3, fontWeight: 600 }}>
-        {isFailed ? failureCopy[failureReason]?.title : phaseCopy[phase]?.title}
-      </Typography>
-      <Typography variant="body2" sx={{ mt: 1, maxWidth: 440, color: 'rgba(255,255,255,0.8)' }}>
-        {isFailed ? failureCopy[failureReason]?.subtitle : phaseCopy[phase]?.subtitle}
-      </Typography>
-
-      {phase === 'restarting' && waitPhrase && (
-        <Typography variant="caption" sx={{ mt: 2, color: 'rgba(255,255,255,0.6)' }}>
-          {waitPhrase}
+        <Typography variant="h6" sx={{ mt: 3, fontWeight: 600 }}>
+          {isFailed ? failureCopy[failureReason]?.title : phaseCopy[phase]?.title}
         </Typography>
-      )}
-
-      {phase === 'restarting' && elapsed >= slowThreshold && !prolonged && (
-        <Typography variant="body2" sx={{ mt: 3, maxWidth: 440, color: 'rgba(255,255,255,0.8)' }}>
-          This is taking longer than usual. We&apos;ll bring you back automatically as soon as Azure IPAM is online.
+        <Typography variant="body2" sx={{ mt: 1, maxWidth: 440, color: 'rgba(255,255,255,0.8)' }}>
+          {isFailed ? failureCopy[failureReason]?.subtitle : phaseCopy[phase]?.subtitle}
         </Typography>
-      )}
 
-      {prolonged && (
-        <Box sx={{ mt: 3, maxWidth: 460 }}>
-          <Typography variant="body2" sx={{ mb: 1.5, color: 'rgba(255,255,255,0.8)' }}>
+        {phase === 'restarting' && waitPhrase && (
+          <Typography variant="caption" sx={{ mt: 2, color: 'rgba(255,255,255,0.6)' }}>
+            {waitPhrase}
+          </Typography>
+        )}
+
+        {phase === 'restarting' && elapsed >= slowThreshold && !prolonged && (
+          <Typography variant="body2" sx={{ mt: 3, maxWidth: 440, color: 'rgba(255,255,255,0.8)' }}>
+            This is taking longer than usual. We&apos;ll bring you back automatically as soon as Azure IPAM is online.
+          </Typography>
+        )}
+
+        {prolonged && (
+          <Typography variant="body2" sx={{ mt: 3, maxWidth: 460, color: 'rgba(255,255,255,0.8)' }}>
             This is taking longer than expected — something may have gone wrong. We&apos;ll keep
             checking on your behalf. If you believe Azure IPAM is already back, you can try reloading.
           </Typography>
-          <Stack direction="row" spacing={1.5} justifyContent="center">
-            <Button variant="contained" color="primary" disableElevation onClick={handleManualReload}>
-              Try it anyway
-            </Button>
-            <Button variant="outlined" color="inherit" onClick={() => dispatch(endServiceRestart())}>
-              Dismiss
-            </Button>
-          </Stack>
-        </Box>
+        )}
+      </Box>
+
+      {prolonged && (
+        <Stack direction="row" spacing={1.5} sx={{ mt: 1.5, justifyContent: 'center' }}>
+          <Button variant="contained" color="primary" disableElevation onClick={handleManualReload}>
+            Try it anyway
+          </Button>
+          <Button variant="outlined" color="inherit" onClick={() => dispatch(endServiceRestart())}>
+            Dismiss
+          </Button>
+        </Stack>
       )}
 
       {isFailed && (
@@ -257,7 +238,7 @@ function ServiceRestartGate() {
           </Button>
         </Stack>
       )}
-    </Backdrop>
+    </ServiceOverlay>
   );
 }
 

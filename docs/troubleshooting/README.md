@@ -316,10 +316,13 @@ Microsoft does not support running from a package for Python apps on App Service
 
 ### Symptoms
 
-- After an update, Azure IPAM's API returns `503` with *Azure IPAM couldn't prepare its database. An administrator can identify the cause in /api/health and the Application Log.*
+- After an update, Azure IPAM shows *Database preparation failed* instead of loading
+- The API returns `503` with *Azure IPAM couldn't prepare its database. An administrator can identify the cause in /api/health and the Application Log.*
 - `/api/status` reports `mode` as `upgradeFailed`
 - The `schema` check returned by `/api/health` is not `ok`, stating that the database update failed, with the time, the step and the type of error
 - An error in the Application Log stating *Schema convergence to v… failed in step …*, followed by the error and where it occurred
+
+![Database Preparation Failed](./images/database_preparation_failed.png)
 
 ### Verify
 
@@ -327,7 +330,7 @@ After an update that changes how data is stored, Azure IPAM converts its existin
 
 ### Resolve
 
-Restart Azure IPAM. When it starts, it retries the update and keeps the work already completed. Deploying a newer release also retries it.
+Restart Azure IPAM. When it starts, it retries the update and keeps the work already completed. Deploying a newer release also retries it. Once the update completes, Azure IPAM loads for anyone who has it open, without them reloading the page.
 
 #### Azure PowerShell
 
