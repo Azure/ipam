@@ -1,8 +1,8 @@
-import { Fragment, memo, useEffect, useMemo, useState } from "react";
+import { Fragment, memo, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 import { alpha, getOverlayAlpha, styled } from "@mui/material/styles";
 
-import { find,isEqual, orderBy } from "lodash-es";
+import { orderBy } from "lodash-es";
 
 import {
   Box,
@@ -117,158 +117,143 @@ const SubnetTiles = memo(function SubnetTiles({ subnets }) {
   ));
 });
 
+// Identifies a network in the list, which names alone can't, as they repeat across subscriptions. In the
+// Space and Block view, a network associated with several Blocks is listed once for each, so the Space and
+// Block are part of its key.
+const vNetKey = (vNet) => `${vNet.id}|${vNet.parentSpace ?? ''}|${vNet.parentBlock ?? ''}`;
+
+const maskValue = (mask) => mask.value;
+
+// The masks worth offering for a CIDR, from one bit smaller down to ten
+const masksBelow = (cidr) => {
+  const mask = getCidrMask(cidr);
+
+  return cidrMasks.filter((opt) => opt.value > mask && opt.value <= mask + 10);
+};
+
 const Planner = () => {
-  const [vNetData, setVNetData] = useState(null);
-
-  const [vNetInput, setVNetInput] = useState('');
-  const [maskInput, setMaskInput] = useState('');
-
-  const [selectedVNet, setSelectedVNet] = useState(null);
-  const [selectedPrefix, setSelectedPrefix] = useState('');
-  const [selectedMask, setSelectedMask] = useState(null);
-  const [exclusions, setExclusions] = useState([]);
-
-  const [vNetOptions, setVNetOptions] = useState([]);
-  const [prefixOptions, setPrefixOptions] = useState(null);
-  const [maskOptions, setMaskOptions] = useState([]);
-
   const [showAll, setShowAll] = useState(false);
+
+  // Only the user's choices are state. Everything else is derived from them and the data while rendering,
+  // so it can never fall out of step. A prefix or mask that isn't (or is no longer) on offer falls back to
+  // the first one, and undefined means the user hasn't chosen a mask, while null means they cleared it.
+  const [selectedKey, setSelectedKey] = useState(null);
+  const [selectedPrefix, setSelectedPrefix] = useState(null);
+  const [selectedMask, setSelectedMask] = useState(undefined);
 
   const blocks = useSelector(selectBlocks);
   const vNets = useSelector(selectUpdatedVNets);
 
-  useEffect(() => {
-    if (vNets) {
-      if (showAll) {
-        setVNetData(vNets);
-      } else {
-        // Don't process if blocks haven't loaded yet
-        if (!blocks) {
-          setVNetData(null);
-          return;
-        }
+  // Every network, or in the Space and Block view, one entry for each Block a network is associated with,
+  // holding only its address space in that Block
+  const vNetData = useMemo(() => {
+    if (!vNets) {
+      return null;
+    }
 
-        const data = vNets.reduce((vAcc, vCurr) => {
-          if (vCurr['parentContainers']?.length) {
-            vCurr['parentContainers'].forEach((container) => {
-              const block = blocks.find((block) => block.name === container.block && block['parentSpace'] === container.space);
+    if (showAll) {
+      return vNets;
+    }
 
-              // Guard against block not being found
-              if (!block) {
-                console.warn(`Block not found: ${container.block} in space ${container.space} for VNet ${vCurr.name}`);
-                return;
-              }
+    // Don't process if blocks haven't loaded yet
+    if (!blocks) {
+      return null;
+    }
 
-              const blockPrefixes = vCurr.prefixes.reduce((bAcc, bCurr) => {
-                if (isSubnetOverlap(bCurr, [block.cidr])) {
-                  bAcc.push(bCurr);
-                }
+    return vNets.reduce((vAcc, vCurr) => {
+      if (vCurr['parentContainers']?.length) {
+        vCurr['parentContainers'].forEach((container) => {
+          const block = blocks.find((block) => block.name === container.block && block['parentSpace'] === container.space);
 
-                return bAcc;
-              }, []);
-
-              // A vNet with no address space in the Block, such as one whose address space changed after it
-              // was associated, has nothing to plan there
-              if (!blockPrefixes.length) {
-                return;
-              }
-
-              const temp = {
-                ...vCurr,
-                parentSpace: container.space,
-                parentBlock: container.block,
-                prefixes: blockPrefixes
-              };
-
-              vAcc.push(temp)
-            });
-          } else {
-            const temp = {
-              ...vCurr,
-              parentSpace: null,
-              parentBlock: null
-            }
-
-            vAcc.push(temp)
+          // Guard against block not being found
+          if (!block) {
+            console.warn(`Block not found: ${container.block} in space ${container.space} for VNet ${vCurr.name}`);
+            return;
           }
 
-          return vAcc;
-        }, []);
+          const blockPrefixes = vCurr.prefixes.reduce((bAcc, bCurr) => {
+            if (isSubnetOverlap(bCurr, [block.cidr])) {
+              bAcc.push(bCurr);
+            }
 
-        setVNetData(data);
+            return bAcc;
+          }, []);
+
+          // A vNet with no address space in the Block, such as one whose address space changed after it
+          // was associated, has nothing to plan there
+          if (!blockPrefixes.length) {
+            return;
+          }
+
+          vAcc.push({
+            ...vCurr,
+            parentSpace: container.space,
+            parentBlock: container.block,
+            prefixes: blockPrefixes
+          });
+        });
+      } else {
+        vAcc.push({
+          ...vCurr,
+          parentSpace: null,
+          parentBlock: null
+        });
       }
-    } else {
-      setVNetData(null);
-    }
+
+      return vAcc;
+    }, []);
   }, [blocks, vNets, showAll]);
 
-  useEffect(() => {
-    if(!find(vNetData, selectedVNet)) {
-      setSelectedVNet(null);
-      setVNetInput('');
+  const vNetOptions = useMemo(() => {
+    if (!vNetData) {
+      return [];
     }
-  }, [vNetData, selectedVNet]);
 
-  useEffect(() => {
-    setSelectedVNet(null);
-    setVNetInput('');
-  }, [showAll]);
-
-  useEffect(() => {
-    if(vNetData) {
-      showAll
-      ? setVNetOptions(orderBy(vNetData, ['subscriptionName', 'name'], ['asc', 'asc']))
-      : setVNetOptions(orderBy(vNetData.filter(v => v.parentSpace !== null), ['parentSpace', 'parentBlock', 'name'], ['asc', 'asc', 'asc']));
-    } else {
-      setVNetOptions([]);
-    }
+    return showAll
+      ? orderBy(vNetData, ['subscriptionName', 'name'], ['asc', 'asc'])
+      : orderBy(vNetData.filter(v => v.parentSpace !== null), ['parentSpace', 'parentBlock', 'name'], ['asc', 'asc', 'asc']);
   }, [showAll, vNetData]);
 
-  useEffect(() => {
-    // A vNet without address space has no prefix or mask to offer, so it's treated as no selection
-    if (selectedVNet?.prefixes?.length) {
-      let exclusions = selectedVNet.subnets.map((sub) => sub.prefix);
-      let currentMask = getCidrMask(selectedVNet.prefixes[0]);
-      let availableMasks = cidrMasks.filter((opt) => opt.value > currentMask && opt.value <= currentMask + 10);
+  // Kept by key, the selection follows the network through each refresh of the data, and clears if it's gone
+  const selectedVNet = vNetOptions.find((v) => vNetKey(v) === selectedKey) ?? null;
 
-      setExclusions(exclusions);
-      setPrefixOptions(selectedVNet.prefixes);
-      setSelectedPrefix(selectedVNet.prefixes[0]);
-      setMaskOptions(availableMasks);
-      setSelectedMask(availableMasks[0]);
-    } else {
-      setExclusions([]);
-      setPrefixOptions(null);
-      setSelectedPrefix("");
-      setSelectedMask(null);
-      setMaskInput("");
-      setMaskOptions([]);
-    }
-  }, [selectedVNet]);
+  // A vNet without address space has no prefix or mask to offer, so it's treated as no selection
+  const prefixOptions = selectedVNet?.prefixes?.length ? selectedVNet.prefixes : null;
+  const prefix = prefixOptions?.includes(selectedPrefix) ? selectedPrefix : (prefixOptions?.[0] ?? '');
 
-  useEffect(() => {
-    if (selectedPrefix) {
-      let currentMask = getCidrMask(selectedPrefix);
-      let availableMasks = cidrMasks.filter((opt) => opt.value > currentMask && opt.value <= currentMask + 10);
+  const maskOptions = useMemo(() => (prefix ? masksBelow(prefix) : []), [prefix]);
+  const mask = selectedMask === undefined
+    ? (maskOptions[0] ?? null)
+    : (maskOptions.find((opt) => opt.value === selectedMask) ?? null);
 
-      setMaskOptions(availableMasks);
-      setSelectedMask(availableMasks[0]);
-    } else {
-      setSelectedMask(null);
-      setMaskInput("");
-      setMaskOptions([]);
-    }
-  }, [selectedPrefix]);
+  const exclusions = useMemo(() => (
+    prefixOptions ? selectedVNet.subnets.map((sub) => sub.prefix) : []
+  ), [selectedVNet, prefixOptions]);
 
   const subnetData = useMemo(() => (
-    (selectedVNet && selectedPrefix && selectedMask)
-      ? availableSubnets(selectedPrefix, selectedMask.value, exclusions)
-      : null
-  ), [selectedVNet, selectedPrefix, selectedMask, exclusions]);
+    (prefix && mask) ? availableSubnets(prefix, mask.value, exclusions) : null
+  ), [prefix, mask, exclusions]);
+
+  // Choosing a network, or a prefix, starts the choices that depend on it from their defaults
+  const handleVNetChange = (event, newKey) => {
+    setSelectedKey(newKey);
+    setSelectedPrefix(null);
+    setSelectedMask(undefined);
+  };
+
+  const handlePrefixChange = (event) => {
+    setSelectedPrefix(event.target.value);
+    setSelectedMask(undefined);
+  };
+
+  const handleMaskChange = (event, newMask) => {
+    setSelectedMask(newMask);
+  };
 
   const handleShowAll = (event, newFilter) => {
     if (newFilter !== null) {
       setShowAll(newFilter);
+      handleVNetChange(event, null);
     }
   };
 
@@ -282,11 +267,10 @@ const Planner = () => {
             options={vNetOptions}
             groupBy={(option) => showAll ? option.subscriptionName : `${option.parentSpace} ➜ ${option.parentBlock}`}
             getOptionLabel={(option) => option.name}
-            inputValue={vNetInput}
-            onInputChange={(event, newInputValue) => setVNetInput(newInputValue)}
-            value={selectedVNet}
-            onChange={(event, newValue) => setSelectedVNet(newValue)}
-            isOptionEqualToValue={(option, value) => isEqual(option, value)}
+            getOptionKey={vNetKey}
+            getOptionValue={vNetKey}
+            value={selectedVNet ? selectedKey : null}
+            onChange={handleVNetChange}
             sx={{ width: 300 }}
             renderInput={(params) => (
               <TextField
@@ -314,16 +298,6 @@ const Planner = () => {
                 <ul style={{ padding: 0 }}>{params.children}</ul>
               </li>
             )}
-            renderOption={(props, option) => {
-              // MUI passes a key built from the option's label, which would override our own once spread
-              const { key, ...optionProps } = props;
-
-              return (
-                <li key={option.id} {...optionProps}>
-                  {option.name}
-                </li>
-              );
-            }}
             slots={{
               popper: AutocompleteWidePopper
             }}
@@ -339,9 +313,9 @@ const Planner = () => {
               disabled={!prefixOptions}
               labelId="prefix-select-label"
               id="vnet-select"
-              value={selectedPrefix}
+              value={prefix}
               label="Address Space"
-              onChange={(event) => setSelectedPrefix(event.target.value)}
+              onChange={handlePrefixChange}
               sx={{ width: '22ch' }}
               MenuProps={{
                 slotProps: {
@@ -367,15 +341,14 @@ const Planner = () => {
           </FormControl>
           <Autocomplete
             forcePopupIcon={false}
-            disabled={selectedPrefix === ''}
+            disabled={!prefix}
             id="cidr-mask-max"
             size="small"
             options={maskOptions}
             getOptionLabel={(option) => option.name}
-            inputValue={maskInput}
-            onInputChange={(event, newInputValue) => setMaskInput(newInputValue)}
-            value={selectedMask}
-            onChange={(event, newValue) => setSelectedMask(newValue)}
+            getOptionValue={maskValue}
+            value={mask?.value ?? null}
+            onChange={handleMaskChange}
             sx={{ width: '5ch' }}
             renderInput={(params) => (
               <TextField
