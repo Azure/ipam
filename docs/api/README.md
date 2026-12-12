@@ -71,7 +71,7 @@ Your token is held only in the current browser session. Reloading the page clear
 
 > **NOTE:** Access tokens are short-lived. If requests that worked before start returning `401`, your token has most likely expired. Repeat the steps above with a new one.
 
-> **NOTE:** A `503` with a `Retry-After` header means Azure IPAM couldn't retrieve the token signing keys from Microsoft Entra ID, so it can't validate any access token yet. This can happen briefly after Azure IPAM starts. Wait the number of seconds in `Retry-After`, then repeat the request with the same token.
+> **NOTE:** A `503` with a `Retry-After` header means Azure IPAM can't serve the request yet. Its `error` says why: either Azure IPAM couldn't retrieve the token signing keys from Microsoft Entra ID, which can happen briefly after it starts, or it's preparing its database after an update. Wait the number of seconds in `Retry-After`, then repeat the request with the same token. A `503` without `Retry-After` means Azure IPAM isn't serving its API, and `mode` in `/api/status` says why, as described in [Version Verification](/update/README.md#version-verification).
 
 > **NOTE:** A `500` stating *Azure IPAM is unable to validate access tokens due to a configuration issue* means a setting Azure IPAM needs to validate tokens is missing or couldn't be read. A new token won't help. Azure IPAM names the setting in its log, each time it starts and with each request it rejects. For App Service and Function App deployments, see [Key Vault Reference Not Resolved (App Service)](/troubleshooting/README.md#key-vault-reference-not-resolved-app-service).
 

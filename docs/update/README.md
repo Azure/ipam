@@ -537,7 +537,19 @@ Example of the full response body:
 }
 ```
 
-`startTime` is when the engine instance that answered started, and `serverTime` is its current time, both in UTC. To confirm the application restarted, note `serverTime` before you restart it, then check that `startTime` is later. Comparing two `startTime` values isn't enough when the application runs on more than one instance, as each instance reports its own. `mode` is `production` when the engine is serving normally, `staging` on a deployment slot that hasn't been swapped into production yet, or `incompatible` when this build is too old for the data in the database.
+`startTime` is when the engine instance that answered started, and `serverTime` is its current time, both in UTC. To confirm the application restarted, note `serverTime` before you restart it, then check that `startTime` is later. Comparing two `startTime` values isn't enough when the application runs on more than one instance, as each instance reports its own.
+
+`mode` tells you whether Azure IPAM is serving its API:
+
+| Mode | Meaning |
+|------|---------|
+| `production` | Serving normally |
+| `upgrading` | Preparing its database for the release you've deployed. This happens once after an update that changes how data is stored, and on a new deployment's first start. It usually completes within a few minutes, and Azure IPAM resumes serving as soon as it does |
+| `upgradeFailed` | Preparing the database stopped on an error. `/api/health` reports the cause and the Application Log contains the full error. See [Database Preparation Failed (Update)](/troubleshooting/README.md#database-preparation-failed-update) |
+| `staging` | Running on a deployment slot that hasn't been swapped into production yet |
+| `incompatible` | This release is too old for the data in the database |
+
+In every mode except `production`, every API route except `/api/status` and `/api/health` returns `503 Service Unavailable`, while the interface itself still loads. While `upgrading`, the response includes a `Retry-After` header with the number of seconds to wait before trying again. New modes may be added.
 
 The `image_id`, `image_version`, `image_codename` and `image_pretty_name` fields repeat the `container` details under the names earlier versions used. They're deprecated and will be removed in v5.0.0, as described in [Deprecated Names](/api/README.md#deprecated-names).
 
@@ -652,6 +664,7 @@ If you encounter issues not covered in this guide:
 - Schedule updates during maintenance windows to reduce the impact
 - For container deployments, expect a few minutes of downtime while the application restarts
 - For ZIP deployments, allow up to 10 minutes for the whole update, including about 5 minutes of downtime while the package deploys
+- After an update that changes how data is stored, allow a few more minutes while Azure IPAM prepares its database. The interface loads, but the API returns `503` until it completes, as described in [Version Verification](/update/README.md#version-verification)
 
 ### Testing Updates
 

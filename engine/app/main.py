@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
@@ -32,6 +33,7 @@ from app.config_check import log_config_check
 from app.dependencies import close_jwks_session, prefetch_signing_keys
 from app.engine_access import EngineAccessError
 from app.globals import globals
+from app.jobs import scheduled_job
 from app.logs.logs import ipam_logger as logger
 from app.openapi import build_openapi
 from app.routers import (
@@ -45,7 +47,16 @@ from app.routers import (
     tool,
     user,
 )
-from app.schema import check_compatibility, run_convergence
+from app.schema import check_compatibility, read_upgrade_status
+from app.service_mode import (
+    SERVICE_MODE_INCOMPATIBLE,
+    SERVICE_MODE_PRODUCTION,
+    SERVICE_MODE_STAGING,
+    UPGRADE_MODES,
+    blocked_response,
+    mode_for,
+    set_mode,
+)
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -63,15 +74,6 @@ except Exception:
 description = """
 Azure IPAM is a lightweight solution developed on top of the Azure platform designed to help Azure customers manage their enterprise IP Address space easily and effectively.
 """
-
-# Operational modes set during startup and enforced by the service-mode gate.
-SERVICE_MODE_PRODUCTION = "production"
-SERVICE_MODE_STAGING = "staging"
-SERVICE_MODE_INCOMPATIBLE = "incompatible"
-
-# API paths that remain reachable even when the engine is not in production mode
-# (so a deploy pipeline can verify health/version on the staging slot).
-ALLOWED_API_PATHS = {"/api/status", "/api/health"}
 
 async def ipam_init():
     global BUILD_DIR
@@ -174,25 +176,6 @@ async def ipam_init():
         except Exception:
             pass
 
-async def find_reservations():
-    """Reconcile Reservations with Azure, as the App Service scheduler's job. Function Apps use their own timer."""
-
-    if os.environ.get("FUNCTIONS_WORKER_RUNTIME"):
-        return
-
-    try:
-        await azure.match_resv_to_vnets()
-    except asyncio.CancelledError:
-        # The scheduler can't wait for a run in progress when the engine shuts down, so it cancels it and
-        # discards the task. Each Space is saved in a single conditional write, so the next run finishes the rest.
-        logger.info("Reservation check interrupted by shutdown, it will run again after startup")
-    # Each failure is logged here rather than raised, which would have the scheduler report it again
-    except HTTPException as e:
-        # Classified where it was raised, such as an expired secret or throttling, with any Azure error logged there
-        logger.error("Reservation check failed: {}", e)
-    except Exception as e:
-        logger.exception("Reservation check failed: {!r}", e)
-
 _engine_start_lock = asyncio.Lock()
 _engine_started = False
 
@@ -200,9 +183,10 @@ async def start_engine(app: FastAPI):
     """
     Run the startup checks once per process and set the service mode.
 
-    Function Apps start the FastAPI lifespan on the first HTTP request, but the timer that reconciles
-    Reservations can fire before it, so both call this and whichever runs first does the work. A failed
-    start isn't recorded, so the next caller tries again.
+    Function Apps start the FastAPI lifespan on the first HTTP request, but the timer function can fire
+    before it, so both call this and whichever runs first does the work. A failed start isn't recorded,
+    so the next caller tries again. It never waits for the database to be converged, which the
+    once-a-minute job does, so the engine answers requests as soon as it's started.
     """
 
     global _engine_started
@@ -232,11 +216,19 @@ async def start_engine(app: FastAPI):
                 globals.SLOT_NAME,
             )
         else:
-            app.state.service_mode = SERVICE_MODE_PRODUCTION
+            # Production slot only: the API serves once the data is converged to this build's
+            # schema, which the once-a-minute job does. Staging never mutates the shared database.
+            status = await read_upgrade_status()
 
-            # Production slot only: bring the data up to this build's schema before any
-            # background work. Staging never mutates the shared database.
-            await run_convergence()
+            set_mode(app, mode_for(status))
+
+            if app.state.service_mode != SERVICE_MODE_PRODUCTION:
+                logger.warning(
+                    "Engine starting while the database is prepared for schema v{} (database at v{});"
+                    " API disabled until it completes.",
+                    status.target,
+                    status.current,
+                )
 
         _engine_started = True
 
@@ -246,15 +238,19 @@ async def lifespan(app: FastAPI):
 
     scheduler = None
 
-    if app.state.service_mode == SERVICE_MODE_PRODUCTION:
+    if app.state.service_mode == SERVICE_MODE_PRODUCTION or app.state.service_mode in UPGRADE_MODES:
         # Fetched now, as Microsoft's signing key guidance recommends, so the first
         # request after a start doesn't wait for it. A failure is logged and retried
         # when requests arrive, so it doesn't stop the engine from starting.
         await prefetch_signing_keys()
 
-        scheduler = AsyncIOScheduler()
-        scheduler.add_job(func=find_reservations, trigger='interval', minutes=1)
-        scheduler.start()
+        # Function Apps run the job from their timer function instead.
+        if not os.environ.get("FUNCTIONS_WORKER_RUNTIME"):
+            scheduler = AsyncIOScheduler()
+
+            # Also run now, so preparing the database starts as soon as the engine does.
+            scheduler.add_job(func=scheduled_job, args=[app], trigger='interval', minutes=1, next_run_time=datetime.now(UTC))
+            scheduler.start()
 
     yield
 
@@ -400,33 +396,12 @@ async def azure_exception_handler(request, exc):
 
 @app.middleware("http")
 async def service_mode_gate(request: Request, call_next):
-    """
-    When the engine is not in production mode (running in a staging slot, or
-    incompatible with the database schema), short-circuit all /api requests
-    except the status endpoint. Static UI paths are unaffected.
-    """
+    """Refuse API requests the service mode doesn't allow (see app.service_mode)."""
 
-    mode = getattr(request.app.state, "service_mode", SERVICE_MODE_PRODUCTION)
+    blocked = await blocked_response(request)
 
-    if mode != SERVICE_MODE_PRODUCTION:
-        path = request.url.path
-
-        if path.startswith("/api") and path not in ALLOWED_API_PATHS:
-            if mode == SERVICE_MODE_INCOMPATIBLE:
-                compat = getattr(request.app.state, "compat", None)
-
-                return JSONResponse(
-                    {
-                        "error": "Azure IPAM is running code incompatible with the current database schema.",
-                        "detail": compat.detail if compat else None,
-                    },
-                    status_code=503,
-                )
-
-            return JSONResponse(
-                {"error": "Azure IPAM is currently in staging mode."},
-                status_code=503,
-            )
+    if blocked is not None:
+        return blocked
 
     return await call_next(request)
 

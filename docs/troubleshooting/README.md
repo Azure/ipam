@@ -312,6 +312,45 @@ Running directly from a package is only used for internet-restricted clouds, whe
 
 Microsoft does not support running from a package for Python apps on App Service, because the platform expects its build automation to create the virtual environment. Azure IPAM ships its dependencies inside the archive and adds them to `PYTHONPATH` at startup instead. As a result, `Could not find virtual environment directory /home/site/wwwroot/antenv` appears in the Application Log on every start. This is expected and is not an error.
 
+## Database Preparation Failed (Update)
+
+### Symptoms
+
+- After an update, Azure IPAM's API returns `503` with *Azure IPAM couldn't prepare its database. An administrator can identify the cause in /api/health and the Application Log.*
+- `/api/status` reports `mode` as `upgradeFailed`
+- The `schema` check returned by `/api/health` is not `ok`, stating that the database update failed, with the time, the step and the type of error
+- An error in the Application Log stating *Schema convergence to v… failed in step …*, followed by the error and where it occurred
+
+### Verify
+
+After an update that changes how data is stored, Azure IPAM converts its existing data before it serves its API again. The `schema` check in `/api/health` reports the progress of that conversion and, if it failed, identifies the step and the type of error. The Application Log contains the full error, which describes what the step couldn't process, such as a stored value in a format it doesn't recognize.
+
+### Resolve
+
+Restart Azure IPAM. When it starts, it retries the update and keeps the work already completed. Deploying a newer release also retries it.
+
+#### Azure PowerShell
+
+```powershell
+# Restart Azure IPAM
+Restart-AzWebApp -ResourceGroupName "<your-ipam-rg>" -Name "<your-ipam-app>"
+```
+
+#### Azure CLI
+
+```bash
+# Restart Azure IPAM
+az webapp restart --resource-group "<your-ipam-rg>" --name "<your-ipam-app>"
+```
+
+If the update fails again with the same error, [report an issue](https://github.com/Azure/ipam/issues/new?template=bug_report.yml) on GitHub and include the error from the Application Log.
+
+### Notes
+
+A temporary error, such as Cosmos DB throttling requests or a brief network interruption, doesn't stop the update. `mode` remains `upgrading`, `/api/health` reports the error and when the next attempt is scheduled, and Azure IPAM retries automatically, waiting longer after each consecutive error, up to five minutes.
+
+While the update runs, `/api/health` reports when it started and when it last reported progress. A large database or a Cosmos DB account with low throughput takes longer, but the update isn't limited to a fixed time.
+
 ## SSH Connection Fails (Container Deployments)
 
 ### Symptoms

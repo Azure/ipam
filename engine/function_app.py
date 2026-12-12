@@ -11,10 +11,12 @@ from datetime import UTC, datetime
 
 import azure.functions as func
 
+from app.jobs import run_minute_job
 from app.logs.logs import ipam_logger as logger
-from app.main import SERVICE_MODE_PRODUCTION, start_engine
 from app.main import app as ipam
-from app.routers.azure import match_resv_to_vnets
+from app.main import start_engine
+from app.schema.convergence import FUNCTION_RUN_LIMIT_SECONDS
+from app.service_mode import SERVICE_MODE_PRODUCTION, UPGRADE_MODES
 
 azureLogger = logging.getLogger('azure')
 azureLogger.setLevel(logging.ERROR)
@@ -39,14 +41,19 @@ async def ipam_sentinel(mytimer: func.TimerRequest) -> None:
 
     try:
         # The timer can fire before the first HTTP request starts the engine, so it runs the same
-        # startup checks and only reconciles once they've put the engine in production mode.
+        # startup checks. On the production slot it then runs the engine's once-a-minute work within
+        # this invocation, as Azure Functions expects work to complete before an invocation returns:
+        # preparing the database for this build if it isn't yet, then reconciling Reservations.
         await start_engine(ipam)
 
-        if ipam.state.service_mode != SERVICE_MODE_PRODUCTION:
-            logger.info("Skipping reservation reconciliation in '{}' mode.", ipam.state.service_mode)
+        mode = ipam.state.service_mode
+
+        if mode != SERVICE_MODE_PRODUCTION and mode not in UPGRADE_MODES:
+            logger.info("Skipping reservation reconciliation in '{}' mode.", mode)
             return
 
-        await match_resv_to_vnets()
+        if not await run_minute_job(ipam, run_limit=FUNCTION_RUN_LIMIT_SECONDS):
+            logger.info("Skipping reservation reconciliation in '{}' mode.", ipam.state.service_mode)
     except Exception as e:
         logger.error('Error running network check loop!')
         tb = traceback.format_exc()

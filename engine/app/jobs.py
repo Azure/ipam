@@ -1,0 +1,59 @@
+"""
+The engine's once-a-minute work on the production slot.
+
+App Service and containers run it with APScheduler, registered in the FastAPI
+lifespan (``app.main``). Function Apps run it from the timer function in
+``function_app.py``, within the invocation, as Azure Functions expects work to
+complete before an invocation returns.
+"""
+
+import asyncio
+
+from fastapi import FastAPI, HTTPException
+
+from app.logs.logs import ipam_logger as logger
+from app.routers import azure
+from app.schema import run_upgrade
+from app.service_mode import SERVICE_MODE_PRODUCTION, UPGRADE_MODES, refresh_mode
+
+
+async def run_minute_job(app: FastAPI, run_limit=None):
+    """
+    Bring the database up to this build's schema if it isn't yet, then, once it's current,
+    reconcile Reservations with Azure. Returns whether reconciliation ran. A Function App passes
+    a ``run_limit`` for preparing the database, so its invocation ends inside the execution timeout.
+    """
+
+    if app.state.service_mode in UPGRADE_MODES:
+        try:
+            await run_upgrade(run_limit)
+        except Exception as e:
+            # Only reading the schema document raises. The next run, or a request, reads it again.
+            logger.warning("Couldn't read the database schema version: {!r}", e)
+
+        await refresh_mode(app, force=True)
+
+    if app.state.service_mode != SERVICE_MODE_PRODUCTION:
+        return False
+
+    await azure.match_resv_to_vnets()
+
+    return True
+
+
+async def scheduled_job(app: FastAPI):
+    """The once-a-minute job, as APScheduler runs it on App Service and in containers."""
+
+    try:
+        await run_minute_job(app)
+    except asyncio.CancelledError:
+        # The scheduler can't wait for a run in progress when the engine shuts down, so it cancels it and
+        # discards the task. Each Space is saved in a single conditional write and convergence keeps its
+        # completed work, so the next run finishes the rest.
+        logger.info("Scheduled work interrupted by shutdown, it will run again after startup")
+    # Each failure is logged here rather than raised, which would have the scheduler report it again
+    except HTTPException as e:
+        # Classified where it was raised, such as an expired secret or throttling, with any Azure error logged there
+        logger.error("Reservation check failed: {}", e)
+    except Exception as e:
+        logger.exception("Reservation check failed: {!r}", e)

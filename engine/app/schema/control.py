@@ -16,8 +16,9 @@ The document lives in the same container as everything else, partitioned by
 ``tenant_id``, with a dedicated ``type`` ("schema") so type-filtered queries
 never pick it up.
 
-While an instance converges the data, the document also carries its ``claim``
-(see ``app.schema.convergence``). Every write here is conditional, so two
+While an instance converges the data, the document also carries its ``claim``, and
+after a run that didn't finish, the transient fault (``retry``) or ``failure`` that
+stopped it (see ``app.schema.convergence``). Every write here is conditional, so two
 instances can never both act on the same version of the document.
 """
 
@@ -63,8 +64,11 @@ async def read_schema_item():
         return None
 
 
-def schema_body(current, min_readable, claim=None):
-    """Build the schema control document, with the convergence claim when one is held."""
+def schema_body(current, min_readable, claim=None, retry=None, failure=None):
+    """
+    Build the schema control document, with the convergence claim when one is held, and the
+    transient fault or failure that stopped the last run, if any.
+    """
 
     body = {
         "id": SCHEMA_DOC_ID,
@@ -78,6 +82,12 @@ def schema_body(current, min_readable, claim=None):
 
     if claim is not None:
         body["claim"] = claim
+
+    if retry is not None:
+        body["retry"] = retry
+
+    if failure is not None:
+        body["failure"] = failure
 
     return body
 

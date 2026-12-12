@@ -2,8 +2,20 @@
 
 from app.schema.convergence import (
     CompatibilityResult,
+    UpgradeState,
+    UpgradeStatus,
     check_compatibility,
-    run_convergence,
+    read_upgrade_status,
+    run_upgrade,
+    upgrade_status,
 )
 
-__all__ = ["CompatibilityResult", "check_compatibility", "run_convergence"]
+__all__ = [
+    "CompatibilityResult",
+    "UpgradeState",
+    "UpgradeStatus",
+    "check_compatibility",
+    "read_upgrade_status",
+    "run_upgrade",
+    "upgrade_status",
+]

@@ -1,8 +1,8 @@
 """
 Schema compatibility gate and production-slot convergence.
 
-Two entry points, both called from the engine's startup (``start_engine`` in
-``app.main``, run by the FastAPI lifespan and by the Functions timer):
+Three entry points, used by the engine's startup (``app.main``), its service mode
+(``app.service_mode``) and its once-a-minute job (``app.jobs``):
 
 * ``check_compatibility()`` runs on EVERY boot, in any slot. It compares this
   build's schema version (``globals.SCHEMA_VERSION``) against the database's
@@ -10,40 +10,54 @@ Two entry points, both called from the engine's startup (``start_engine`` in
   what makes an accidentally-old build fail gracefully instead of misreading a
   newer database.
 
-* ``run_convergence()`` runs ONLY on the production slot, after a swap. It walks
-  the data forward to this build's schema version and updates the schema control
-  document. Staging never converges, so the shared database is never mutated
-  while the previous version is still live in production.
+* ``read_upgrade_status()`` reports where the data stands against this build,
+  read from the schema control document alone, so every instance gives the same
+  answer whatever it's doing. The engine serves its API only once the data is
+  current, so a partly converged database is never read.
 
-Only one instance converges at a time. Several can start together (a scaled-out
-App Service or Function App, or container replicas), so the first to write a
-``claim`` into the schema control document runs the steps, and the rest wait for
-it. Every write to that document is conditional on its ETag, so only one claim
-can succeed. This follows the Leader Election pattern in the Azure Architecture
-Center, with Cosmos DB's optimistic concurrency as the lock:
+* ``run_upgrade()`` runs ONLY on the production slot, from the once-a-minute job:
+  APScheduler on App Service and in containers, the timer function on Function
+  Apps, as Azure Functions expects work to complete within an invocation. It
+  walks the data forward to this build's schema version and updates the schema
+  control document. Staging never converges, so the shared database is never
+  mutated while the previous version is still live in production. Requests never
+  wait for it, so how long it takes doesn't affect the engine's start.
 
-* The claim expires, so an owner that dies can't block convergence for good.
-* The owner stops when its time budget runs out, which is shorter than its claim,
-  so it never runs steps after another instance could have taken over.
-* An instance waits a fixed time for the owner, then fails its start with a clear
-  error. Nothing loops indefinitely, and the platform's restart tries again.
-* Steps aren't retried. Each step is idempotent and its writes are kept, so the
-  next owner resumes the work rather than repeating it. A document changed
-  during a step stops convergence, as with a single owner nothing else should
-  be writing.
+Only one instance converges at a time. Several can run the job together (a
+scaled-out App Service or Function App, or container replicas), so the first to
+write a ``claim`` into the schema control document runs the steps, and the rest
+leave it to that instance. Every write to that document is conditional on its
+ETag, so only one claim can succeed. This follows the Leader Election pattern in
+the Azure Architecture Center, with Cosmos DB's optimistic concurrency as the lock:
+
+* The owner renews its claim while it works, and a claim that isn't renewed
+  expires, so an owner that dies can't block convergence for good.
+* The owner stops once it hasn't renewed for ``HOLD_SECONDS``, before its claim
+  could expire, so it never runs steps after another instance could have taken
+  over. Every step write is also conditional on the document it changes, so a
+  write from an owner that lost its claim can't overwrite another's.
+* Each Cosmos DB request is bounded by the SDK's timeouts and retries, so a step
+  can't stall indefinitely while its claim is renewed.
+* On a Function App, a run stops after ``FUNCTION_RUN_LIMIT_SECONDS`` and the
+  next one continues, so a run stays well inside the execution timeout. Elsewhere
+  a run isn't limited.
+
+Steps aren't retried within a run. Each step is idempotent and its writes are kept,
+so the next run resumes the work rather than repeating it. A transient fault, such as
+throttling or a document changed by another writer, is recorded and the work resumes
+after a back-off. Any other fault, such as data a step can't convert, is recorded as a
+failure, and the upgrade waits for the engine to restart or a new build to try again.
 
 This relies on:
 
 * A Cosmos DB account with a single write region, as Azure IPAM deploys it.
   Conditional writes aren't checked across regions with multi-region writes.
-* Instance clocks agreeing to within ``CLAIM_MARGIN_SECONDS``, as the claim's
+* Instance clocks agreeing to within ``CLOCK_MARGIN_SECONDS``, as the claim's
   expiry is a wall-clock time.
-* A converging instance answering within App Service's start time limit (230
-  seconds by default), which ``WAIT_LIMIT_SECONDS`` keeps it inside.
 
 The claim coordinates instances of builds that use it. An older build that's
 still serving can change documents while a step runs; its changes are never
-overwritten, but convergence stops and resumes on the next start.
+overwritten, and the work resumes after a back-off.
 """
 
 import asyncio
@@ -52,9 +66,13 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 
+import aiohttp
+from azure.core.exceptions import ServiceRequestError, ServiceResponseError
 from azure.cosmos.exceptions import (
     CosmosAccessConditionFailedError,
+    CosmosHttpResponseError,
     CosmosResourceExistsError,
 )
 
@@ -71,32 +89,61 @@ from app.schema.control import (
 )
 from app.schema.steps import STEPS
 
-# The owner must finish converging within this, or it stops. Completed work is kept,
-# so a budget that runs out costs another start, not the work already done.
-CLAIM_BUDGET_SECONDS = 90
+# A claim lasts this long unless its owner renews it.
+CLAIM_SECONDS = 60
 
-# A claim outlives its owner's budget by this, covering clock differences between
-# instances and the owner's last write.
-CLAIM_MARGIN_SECONDS = 30
+# How often the owner renews its claim, and how soon it tries again after a renewal fails.
+RENEW_SECONDS = 15
+RENEW_RETRY_SECONDS = 5
 
-# An instance won't take a claim with less time than this left to wait.
-MIN_BUDGET_SECONDS = 30
+# The owner stops if it hasn't renewed for this long, leaving the rest of its claim to
+# cover clock differences between instances.
+CLOCK_MARGIN_SECONDS = 30
+HOLD_SECONDS = CLAIM_SECONDS - CLOCK_MARGIN_SECONDS
 
-# How long an instance waits for convergence before failing its start. It must exceed
-# CLAIM_BUDGET_SECONDS + CLAIM_MARGIN_SECONDS + MIN_BUDGET_SECONDS (plus a second for
-# rounding the expiry up), so an instance that starts alongside an owner that dies can
-# still take over. With the engine's other startup work, it stays inside App Service's
-# 230 second start time limit.
-WAIT_LIMIT_SECONDS = 180
+# The Function App timer stops a run after this and its next run continues, so a run stays well inside
+# the 30 minute execution timeout that Premium, Dedicated, Flex Consumption and Container Apps hosting
+# default to. host.json doesn't set it, as the host rejects anything over 10 minutes wherever it takes
+# itself for Linux Consumption. App Service and containers don't limit a run.
+FUNCTION_RUN_LIMIT_SECONDS = 25 * 60
 
-# How often a waiting instance reads the schema control document.
-POLL_SECONDS = 5
+# After a transient fault, the work resumes after this, doubling with each consecutive fault.
+RETRY_SECONDS = 60
+MAX_RETRY_SECONDS = 300
+
+# Cosmos DB status codes worth retrying, as Cosmos DB's own guidance classes them, plus 412:
+# a document changed by another writer, such as an older build that's still serving.
+TRANSIENT_STATUS_CODES = {408, 410, 412, 429, 449, 500, 502, 503, 504}
 
 _OWNER_ID = None
 
+# Whether this process has run the upgrade yet. A recorded failure is tried again once by
+# each process, so restarting the engine retries it.
+_FIRST_RUN = True
 
-class ConvergenceError(Exception):
-    """Convergence didn't complete. Completed work is kept, and the next start resumes it."""
+
+class ClaimLost(Exception):
+    """The claim changed or couldn't be renewed, so this instance stopped converging."""
+
+
+class UpgradeState(StrEnum):
+    CURRENT = "current"
+    REQUIRED = "required"
+    IN_PROGRESS = "inProgress"
+    RETRYING = "retrying"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class UpgradeStatus:
+    """Where the data stands against this build, from the schema control document."""
+
+    state: UpgradeState
+    current: int
+    target: int
+    claim: dict | None = None
+    retry: dict | None = None
+    failure: dict | None = None
 
 
 def _owner_id():
@@ -162,75 +209,124 @@ async def check_compatibility():
     )
 
 
-async def run_convergence():
-    """
-    Bring the data up to this build's schema version. MUST only be called on the
-    production slot. A no-op when already up to date; otherwise this instance either
-    claims and runs the steps or waits for the instance that has. Raises
-    ``ConvergenceError`` when convergence doesn't complete within the time limits.
-    """
+def _record(doc, key, target):
+    """A retry or failure record from the schema control document, if it applies to this target."""
+
+    record = doc.get(key) if doc else None
+
+    if not isinstance(record, dict) or record.get("target") != target:
+        return None
+
+    return record
+
+
+def _failure(doc, target):
+    """The recorded failure, if this build recorded it. A different build tries again."""
+
+    failure = _record(doc, "failure", target)
+
+    if failure is None or failure.get("appVersion") != globals.IPAM_VERSION:
+        return None
+
+    return failure
+
+
+def _live_claim(doc):
+    claim = doc.get("claim") if doc else None
+
+    if isinstance(claim, dict) and not _claim_expired(claim):
+        return claim
+
+    return None
+
+
+def upgrade_status(doc):
+    """Where the data stands against this build, given the schema control document as stored."""
 
     target = globals.SCHEMA_VERSION
+    current = int(doc.get("current", 0)) if doc else 0
+
+    if current >= target:
+        return UpgradeStatus(UpgradeState.CURRENT, current, target)
+
+    claim = _live_claim(doc)
+    retry = _record(doc, "retry", target)
+    failure = _failure(doc, target)
+
+    if claim:
+        state = UpgradeState.IN_PROGRESS
+    elif failure:
+        state = UpgradeState.FAILED
+    elif retry:
+        state = UpgradeState.RETRYING
+    else:
+        state = UpgradeState.REQUIRED
+
+    return UpgradeStatus(state, current, target, claim=claim, retry=retry, failure=failure)
+
+
+async def read_upgrade_status():
+    """Read the schema control document and report where the data stands against this build."""
+
+    return upgrade_status(await read_schema_item())
+
+
+async def run_upgrade(run_limit=None):
+    """
+    Bring the data up to this build's schema version, if no other instance is. MUST only be
+    called on the production slot. Returns once the data is current, another instance holds
+    the claim, the work is waiting to resume after a fault or this run has used ``run_limit``
+    seconds, if given. Only a failure to read the schema control document is raised.
+    """
+
+    global _FIRST_RUN
+
+    first_run, _FIRST_RUN = _FIRST_RUN, False
+
+    target = globals.SCHEMA_VERSION
+    doc = await read_schema_item()
+    current = int(doc.get("current", 0)) if doc else 0
+
+    if current >= target:
+        return
+
     owner = _owner_id()
-    deadline = time.monotonic() + WAIT_LIMIT_SECONDS
-    waiting_on = None
+    claim = doc.get("claim") if doc else None
+    failure = _failure(doc, target)
+    retry = _record(doc, "retry", target)
 
-    while True:
-        doc = await read_schema_item()
-        current = int(doc.get("current", 0)) if doc else 0
+    if not isinstance(claim, dict):
+        claim = None
 
-        if current >= target:
-            if waiting_on:
-                logger.warning("Schema converged to v{} by {}.", current, waiting_on)
-            else:
-                logger.info("Database schema already at v{}; no convergence needed.", current)
+    if claim and claim.get("owner") != owner and not _claim_expired(claim):
+        return
 
-            return
+    # A restart, which starts a new process, is how a failure is tried again.
+    if failure and not first_run:
+        return
 
-        claim = doc.get("claim") if doc else None
+    if retry and not first_run and not _retry_due(retry):
+        return
 
-        if not isinstance(claim, dict):
-            claim = None
+    if failure:
+        logger.warning(
+            "Trying the schema upgrade to v{} again after it failed at {} ({}).",
+            target,
+            failure.get("failedAt"),
+            failure.get("error"),
+        )
 
-        remaining = deadline - time.monotonic()
+    if claim and claim.get("owner") != owner:
+        logger.warning(
+            "Schema convergence claim by {} expired at {}; taking it over.",
+            claim.get("owner"),
+            claim.get("expiresAt"),
+        )
 
-        if claim and claim.get("owner") != owner and not _claim_expired(claim):
-            if waiting_on != claim.get("owner"):
-                waiting_on = claim.get("owner")
+    claimed = await _claim(doc, owner, target, retry)
 
-                logger.warning(
-                    "Waiting for {} to converge the schema to v{} (claim expires {}).",
-                    waiting_on,
-                    claim.get("target"),
-                    claim.get("expiresAt"),
-                )
-        elif remaining >= MIN_BUDGET_SECONDS:
-            if claim and claim.get("owner") != owner:
-                logger.warning(
-                    "Schema convergence claim by {} expired at {}; taking it over.",
-                    claim.get("owner"),
-                    claim.get("expiresAt"),
-                )
-
-            budget = min(CLAIM_BUDGET_SECONDS, remaining)
-            claimed = await _claim(doc, owner, target, budget)
-
-            if claimed is not None:
-                await _converge(claimed, owner, target, budget)
-                return
-
-        if remaining <= 0:
-            detail = (
-                f"Schema convergence to v{target} didn't complete within {WAIT_LIMIT_SECONDS} seconds"
-                f" (database at v{current}). "
-                + (f"Instance {waiting_on} holds the claim. " if waiting_on else "")
-                + "Completed work is kept, and the next start resumes it."
-            )
-
-            logger.error(detail)
-            raise ConvergenceError(detail)
-
-        await asyncio.sleep(min(POLL_SECONDS, remaining))
+    if claimed is not None:
+        await _converge(claimed, owner, target, retry, run_limit)
 
 
 def _claim_expired(claim):
@@ -241,128 +337,294 @@ def _claim_expired(claim):
         return True
 
 
-async def _claim(doc, owner, target, budget):
+def _retry_due(retry):
+    try:
+        return now() >= datetime.fromisoformat(retry["retryAt"])
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
+def _expiry(start):
+    # Times are stored to the whole second, so round the expiry up rather than lose part of the claim.
+    expires_on = start + timedelta(seconds=CLAIM_SECONDS)
+
+    if expires_on.microsecond:
+        expires_on = expires_on.replace(microsecond=0) + timedelta(seconds=1)
+
+    return expires_on
+
+
+async def _claim(doc, owner, target, retry):
     """Write this instance's claim, returning the claimed document or ``None`` if another instance won."""
 
     claimed_on = now()
-    expires_on = claimed_on + timedelta(seconds=budget + CLAIM_MARGIN_SECONDS)
-
-    # Times are stored to the whole second, so round the expiry up rather than lose part of the margin.
-    if expires_on.microsecond:
-        expires_on = expires_on.replace(microsecond=0) + timedelta(seconds=1)
 
     claim = {
         "owner": owner,
         "target": target,
         "claimedAt": rfc3339(claimed_on),
-        "expiresAt": rfc3339(expires_on),
+        "renewedAt": rfc3339(claimed_on),
+        "expiresAt": rfc3339(_expiry(claimed_on)),
     }
 
     try:
         if doc is None:
             return await create_schema_item(schema_body(0, 0, claim))
 
-        body = schema_body(doc.get("current", 0), doc.get("minReadable", 0), claim)
+        # A recorded failure is dropped, as this attempt replaces it.
+        body = schema_body(doc.get("current", 0), doc.get("minReadable", 0), claim, retry=retry)
 
         return await replace_schema_item(doc, body)
     except (CosmosResourceExistsError, CosmosAccessConditionFailedError):
         return None
 
 
-async def _converge(doc, owner, target, budget):
-    """Run the outstanding steps as the claim's owner, then release the claim."""
+class _Lease:
+    """
+    The owner's hold on its claim: the latest schema control document, written one change at
+    a time, as renewals and recorded progress both replace it.
+    """
 
-    current = int(doc.get("current", 0))
-    min_readable = int(doc.get("minReadable", 0))
+    def __init__(self, doc):
+        self.doc = doc
+        self.claim = doc["claim"]
+        self.lock = asyncio.Lock()
+        self.renewed = time.monotonic()
+        self.lost = False
 
-    logger.warning(
-        "Claimed schema convergence from v{} to v{} as {} ({} second budget).",
-        current,
-        target,
-        owner,
-        int(budget),
-    )
+        # Whether the owner stopped because it couldn't renew, rather than finding the claim taken.
+        self.held_out = False
 
-    budget_scope = asyncio.timeout(budget)
+    async def write(self, current, min_readable, *, keep_claim=True, retry=None, failure=None):
+        """Replace the document, renewing the claim or releasing it. Raises ``ClaimLost`` if it changed."""
 
-    try:
-        async with budget_scope:
-            for step in STEPS:
-                if step.version <= current:
-                    continue
+        async with self.lock:
+            renewed_on = now()
+            claim = None
 
-                if step.version > target:
-                    break
+            if keep_claim:
+                claim = self.claim | {"renewedAt": rfc3339(renewed_on), "expiresAt": rfc3339(_expiry(renewed_on))}
 
-                logger.warning(
-                    "Converging schema to v{} ({}, {})...",
-                    step.version,
-                    step.name,
-                    "breaking" if step.breaking else "additive",
-                )
+            body = schema_body(current, min_readable, claim, retry=retry, failure=failure)
 
-                try:
-                    await step.apply()
-                except CosmosAccessConditionFailedError as e:
-                    detail = (
-                        f"A document changed while converging the schema to v{step.version}, so convergence"
-                        " stopped rather than overwrite it. Another writer, such as an older build that's still"
-                        " serving, may be active. Completed work is kept, and the next start resumes it."
-                    )
+            try:
+                self.doc = await replace_schema_item(self.doc, body)
+            except CosmosAccessConditionFailedError as e:
+                self.lost = True
+                raise ClaimLost() from e
 
-                    logger.error(detail)
-                    raise ConvergenceError(detail) from e
+            if claim:
+                self.claim = claim
+                self.renewed = time.monotonic()
 
-                current = step.version
 
-                if step.breaking:
-                    min_readable = step.version
+async def _keep_claim(lease, steps, progress, retry):
+    """
+    Renew the claim while the steps run. Every wait and renewal attempt ends by the time the claim
+    has gone HOLD_SECONDS without a renewal, when the steps are stopped, so they always stop before
+    the claim could expire for another instance.
+    """
 
-                doc = await _record_progress(doc, current, min_readable)
+    pause = RENEW_SECONDS
 
-                logger.warning("Converged to schema v{}.", step.version)
-    except TimeoutError:
-        # A Cosmos DB request that times out raises TimeoutError too, which isn't the budget.
-        if not budget_scope.expired():
-            raise
+    while True:
+        stop_at = lease.renewed + HOLD_SECONDS
 
-        detail = (
-            f"Schema convergence to v{target} didn't finish within its {int(budget)} second budget"
-            f" (reached v{current}). Completed work is kept, and the next start resumes it."
+        await asyncio.wait([steps], timeout=max(0.0, min(pause, stop_at - time.monotonic())))
+
+        if steps.done():
+            return
+
+        remaining = stop_at - time.monotonic()
+
+        if remaining <= 0:
+            logger.error(
+                "Couldn't renew the schema convergence claim for {} seconds, so convergence stopped"
+                " before another instance could take over.",
+                HOLD_SECONDS,
+            )
+            lease.lost = True
+            lease.held_out = True
+            steps.cancel()
+            return
+
+        try:
+            await asyncio.wait_for(
+                lease.write(progress["current"], progress["minReadable"], retry=retry),
+                timeout=remaining,
+            )
+
+            pause = RENEW_SECONDS
+        except ClaimLost:
+            # Logged when the run finishes, as a step's own write can find the claim lost too.
+            steps.cancel()
+            return
+        except Exception as e:
+            logger.warning("Couldn't renew the schema convergence claim: {!r}", e)
+            pause = RENEW_RETRY_SECONDS
+
+
+async def _apply_steps(lease, progress, target):
+    """Run the outstanding steps, recording each one as it completes."""
+
+    for step in STEPS:
+        if step.version <= progress["current"]:
+            continue
+
+        if step.version > target:
+            break
+
+        logger.warning(
+            "Converging schema to v{} ({}, {})...",
+            step.version,
+            step.name,
+            "breaking" if step.breaking else "additive",
         )
 
-        logger.error(detail)
-        raise ConvergenceError(detail) from None
+        progress["step"] = step.name
+
+        await step.apply()
+
+        progress["current"] = step.version
+
+        if step.breaking:
+            progress["minReadable"] = step.version
+
+        await lease.write(progress["current"], progress["minReadable"])
+
+        logger.warning("Converged to schema v{}.", step.version)
+
+
+def _is_transient(error):
+    if isinstance(error, CosmosHttpResponseError):
+        return error.status_code in TRANSIENT_STATUS_CODES
+
+    return isinstance(error, ServiceRequestError | ServiceResponseError | aiohttp.ClientError | ConnectionError | TimeoutError)
+
+
+def _describe(error):
+    """A description of a fault that's safe to show any signed-in user. The full error is logged."""
+
+    if isinstance(error, CosmosHttpResponseError) and error.status_code:
+        return f"Cosmos DB returned HTTP {error.status_code}"
+
+    return type(error).__name__
+
+
+async def _converge(doc, owner, target, retry, run_limit):
+    """Run the outstanding steps as the claim's owner, then release the claim and record the outcome."""
+
+    lease = _Lease(doc)
+    progress = {"current": int(doc.get("current", 0)), "minReadable": int(doc.get("minReadable", 0)), "step": None}
+
+    logger.warning("Claimed schema convergence from v{} to v{} as {}.", progress["current"], target, owner)
+
+    steps = asyncio.create_task(_apply_steps(lease, progress, target))
+    keeper = asyncio.create_task(_keep_claim(lease, steps, progress, retry))
+    outcome = None
+
+    try:
+        done, _ = await asyncio.wait([steps], timeout=run_limit)
+
+        if not done:
+            steps.cancel()
+            outcome = "paused"
+
+        try:
+            await steps
+        except asyncio.CancelledError:
+            if lease.lost:
+                outcome = "lost"
+            elif outcome is None:
+                raise
+        except ClaimLost:
+            outcome = "lost"
+        except Exception as e:
+            outcome = e
+        else:
+            outcome = "done"
     finally:
-        await _release(doc, owner)
+        keeper.cancel()
+        steps.cancel()
+
+        await asyncio.gather(keeper, steps, return_exceptions=True)
+
+        await _finish(lease, progress, target, retry, outcome, run_limit)
 
 
-async def _record_progress(doc, current, min_readable):
-    """Record a completed step, keeping the claim. Fails if the claim was lost."""
+async def _finish(lease, progress, target, retry, outcome, run_limit):
+    """Release the claim, recording a fault for the next run, or leave it to expire if it was lost."""
 
-    try:
-        return await replace_schema_item(doc, schema_body(current, min_readable, doc["claim"]))
-    except CosmosAccessConditionFailedError as e:
-        detail = (
-            f"Lost the schema convergence claim after converging to v{current}, so convergence stopped."
-            " Another instance may have taken over."
-        )
+    current, min_readable = progress["current"], progress["minReadable"]
+    record = {}
 
-        logger.error(detail)
-        raise ConvergenceError(detail) from e
+    if outcome == "lost":
+        if not lease.held_out:
+            logger.error(
+                "Lost the schema convergence claim (reached v{}), so convergence stopped. Another instance may"
+                " have taken over, and completed work is kept.",
+                current,
+            )
 
-
-async def _release(doc, owner):
-    """Remove this instance's claim. If that fails, the claim expires on its own."""
-
-    if doc.get("claim", {}).get("owner") != owner:
         return
 
+    if outcome == "done":
+        logger.warning("Schema convergence to v{} complete.", target)
+    elif outcome == "paused":
+        logger.warning(
+            "Schema convergence to v{} paused after {} seconds (reached v{}). The next run continues it.",
+            target,
+            run_limit,
+            current,
+        )
+    elif isinstance(outcome, Exception) and _is_transient(outcome):
+        attempts = int(retry.get("attempts", 0)) + 1 if retry else 1
+        delay = min(RETRY_SECONDS * 2 ** (attempts - 1), MAX_RETRY_SECONDS)
+        faulted_on = now()
+
+        record["retry"] = {
+            "target": target,
+            "attempts": attempts,
+            "error": _describe(outcome),
+            "faultedAt": rfc3339(faulted_on),
+            "retryAt": rfc3339(faulted_on + timedelta(seconds=delay)),
+        }
+
+        logger.warning(
+            "Schema convergence to v{} stopped by a transient fault (attempt {}, reached v{}); it resumes in {}"
+            " seconds. Completed work is kept: {!r}",
+            target,
+            attempts,
+            current,
+            delay,
+            outcome,
+        )
+    elif isinstance(outcome, Exception):
+        record["failure"] = {
+            "target": target,
+            "appVersion": globals.IPAM_VERSION,
+            "step": progress["step"],
+            "error": _describe(outcome),
+            "failedAt": rfc3339(now()),
+        }
+
+        logger.opt(exception=outcome).error(
+            "Schema convergence to v{} failed in step {} (reached v{}). Completed work is kept. The engine"
+            " retries it when it restarts or a new build is deployed.",
+            target,
+            progress["step"],
+            current,
+        )
+    else:
+        # Canceled, such as when the engine shuts down. Release the claim so another instance can start sooner.
+        logger.warning("Schema convergence to v{} interrupted (reached v{}).", target, current)
+        record["retry"] = retry
+
     try:
-        await replace_schema_item(doc, schema_body(doc.get("current", 0), doc.get("minReadable", 0)))
+        await lease.write(current, min_readable, keep_claim=False, **record)
 
         logger.info("Released the schema convergence claim.")
-    except CosmosAccessConditionFailedError:
+    except ClaimLost:
         logger.warning("The schema convergence claim had already changed, so it was left as it is.")
     except Exception as e:
         logger.warning("Couldn't release the schema convergence claim, so it will expire instead: {!r}", e)

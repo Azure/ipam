@@ -10,7 +10,8 @@ from app.engine_access import EngineAccessError
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
 from app.routers.common.resource_graph import arg_query_client
-from app.schema.control import read_schema_doc
+from app.schema import UpgradeState, upgrade_status
+from app.schema.control import read_schema_doc, read_schema_item
 
 router = APIRouter(
     prefix="/health",
@@ -87,25 +88,55 @@ async def _run_check(check):
         return {"ok": False, "detail": "Unexpected error, see the Application Log for details."}
 
 
+def _describe_upgrade(status, versions):
+    """The production slot's schema check, describing where preparing the database stands."""
+
+    if status.state == UpgradeState.CURRENT:
+        return {"ok": True, "detail": versions}
+
+    update = f"Database update to v{status.target}"
+
+    if status.state == UpgradeState.IN_PROGRESS:
+        claim = status.claim
+        detail = f"{update} in progress since {claim.get('claimedAt')}, last renewed {claim.get('renewedAt')}"
+    elif status.state == UpgradeState.RETRYING:
+        retry = status.retry
+        detail = (
+            f"{update} retrying after a temporary error ({retry.get('error')}) at {retry.get('faultedAt')},"
+            f" next attempt {retry.get('retryAt')}"
+        )
+    elif status.state == UpgradeState.FAILED:
+        failure = status.failure
+        detail = (
+            f"{update} failed at {failure.get('failedAt')} in step {failure.get('step')} ({failure.get('error')})."
+            " The Application Log contains the full error. Azure IPAM retries the update when it restarts"
+        )
+    else:
+        detail = f"{update} required and not yet started"
+
+    return {"ok": False, "detail": f"{detail} ({versions})."}
+
+
 async def _evaluate_schema():
     """
     Report code-vs-data schema compatibility as its own check (distinct from
     ``cosmos`` so a version mismatch isn't misread as a connectivity failure).
 
-    Mode-aware: "convergence pending" (data behind this build) is a real problem
-    in production but is EXPECTED on a staging slot, which never converges until
-    after the swap. Always carries the version numbers in ``detail``.
+    Mode-aware: data behind this build is a real problem in production, where it
+    says how preparing the database is going, but is EXPECTED on a staging slot,
+    which never converges until after the swap. Always carries the version numbers
+    in ``detail``.
     """
 
     try:
-        doc = await asyncio.wait_for(read_schema_doc(), timeout=HEALTH_CHECK_TIMEOUT)
+        doc = await asyncio.wait_for(read_schema_item(), timeout=HEALTH_CHECK_TIMEOUT)
     except Exception as e:
         logger.error("Health check could not read the schema version: {}", e)
 
         return {"ok": False, "detail": f"Unable to read schema version. {_cosmos_detail(e)}"}
 
-    current = doc["current"] if doc else 0
-    min_readable = doc["minReadable"] if doc else 0
+    current = int(doc.get("current", 0)) if doc else 0
+    min_readable = int(doc.get("minReadable", 0)) if doc else 0
     code = globals.SCHEMA_VERSION
 
     versions = f"code v{code}, current v{current}, minReadable v{min_readable}"
@@ -113,13 +144,10 @@ async def _evaluate_schema():
     if code < min_readable:
         return {"ok": False, "detail": f"Incompatible — this build is older than the data ({versions})."}
 
-    if current < code:
-        if globals.IS_PRODUCTION_SLOT:
-            return {"ok": False, "detail": f"Convergence pending — data is behind this build ({versions})."}
-
+    if current < code and not globals.IS_PRODUCTION_SLOT:
         return {"ok": True, "detail": f"Convergence pending, expected pre-swap in staging ({versions})."}
 
-    return {"ok": True, "detail": versions}
+    return _describe_upgrade(upgrade_status(doc), versions)
 
 
 @router.get(
