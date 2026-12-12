@@ -636,6 +636,70 @@ function Get-IpamVersionState {
   return [IpamVersionState]::Older
 }
 
+function Get-IpamRegistrySwitch {
+  <#
+    For a container image on the legacy or development public registry, which configuration drift
+    switches to the official registry, whether that switch would run an older release. Returns $null
+    when no switch is planned, or the image references, versions and one of these states:
+
+    - Allowed: the official image isn't older than the running release
+    - Older: the official image is older than the running release
+    - Unverified: the running version couldn't be determined, for example because the app is stopped
+
+    Releases from v4.0.0 label their images with their version, so an official image without a
+    readable version is treated as one from before v4.0.0.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    $ExistingApp,
+    [Parameter(Mandatory = $true)]
+    [string]$LinuxFxVersion
+  )
+
+  $imageRef = $LinuxFxVersion.Split('|')[1]
+  $registry = $imageRef.Split('/')[0]
+
+  if (($registry -notin $IPAM_PUBLIC_ACR) -or ($registry -eq $IPAM_PUBLIC_ACR[0])) {
+    return $null
+  }
+
+  $repoAndTag = $imageRef.Substring($imageRef.IndexOf('/') + 1)
+  $repository = $repoAndTag.Split(':')[0]
+  $tag = ($repoAndTag -split ':', 2)[1]
+  if ([string]::IsNullOrWhiteSpace($tag)) { $tag = 'latest' }
+
+  $runningVersion = Get-RunningVersion -ExistingApp $ExistingApp
+  $targetVersion = Get-RegistryImageVersion -Registry $IPAM_PUBLIC_ACR[0] -Repository $repository -Tag $tag
+
+  $targetState = Get-IpamVersionState -Current $runningVersion -Target $targetVersion
+
+  $runningSemVer = $null
+  $runningKnown = [System.Management.Automation.SemanticVersion]::TryParse(("$runningVersion" -replace '^v', ''), [ref]$runningSemVer)
+
+  $state = if (-not $runningKnown) {
+    'Unverified'
+  }
+  elseif ($targetState -eq [IpamVersionState]::Older) {
+    'Older'
+  }
+  elseif ($targetState -eq [IpamVersionState]::Unknown) {
+    # Without a version label the official image predates v4.0.0, so it's older than any v4 build,
+    # including a pre-release
+    ($runningSemVer.Major -lt 4) ? 'Allowed' : 'Older'
+  }
+  else {
+    'Allowed'
+  }
+
+  return [PSCustomObject]@{
+    Registry       = $registry
+    TargetImage    = "$($IPAM_PUBLIC_ACR[0])/${repository}:$tag"
+    RunningVersion = $runningVersion
+    TargetVersion  = $targetVersion
+    State          = $state
+  }
+}
+
 function Get-UserConfirmation {
   param(
     [Parameter(Mandatory = $false)]
@@ -684,7 +748,9 @@ function Get-IpamTargetSiteConfig {
     [Parameter(Mandatory = $true)]
     [bool]$IsContainer,
     [Parameter(Mandatory = $true)]
-    [string]$PythonVersion
+    [string]$PythonVersion,
+    [Parameter(Mandatory = $false)]
+    [bool]$KeepRegistry
   )
 
   $target = [ordered]@{}
@@ -693,7 +759,7 @@ function Get-IpamTargetSiteConfig {
     # Containers pin the runtime inside the image; only the registry host is ours to correct.
     $registryHost = $LinuxFxVersion.Split('|')[1].Split('/')[0]
 
-    if (($registryHost -in $IPAM_PUBLIC_ACR) -and ($registryHost -ne $IPAM_PUBLIC_ACR[0])) {
+    if (-not $KeepRegistry -and ($registryHost -in $IPAM_PUBLIC_ACR) -and ($registryHost -ne $IPAM_PUBLIC_ACR[0])) {
       $target['LinuxFxVersion'] = $LinuxFxVersion.Replace($registryHost, $IPAM_PUBLIC_ACR[0])
     }
     else {
@@ -1271,7 +1337,9 @@ function Get-IpamDriftPlan {
     [Parameter(Mandatory = $false)]
     [bool]$ForceRunFromPackage,
     [Parameter(Mandatory = $false)]
-    [switch]$SkipInfra
+    [switch]$SkipInfra,
+    [Parameter(Mandatory = $false)]
+    [switch]$KeepRegistry
   )
 
   $engineVersionFile = Join-Path -Path $ROOT_DIR -ChildPath 'engine' -AdditionalChildPath 'app', 'version.json'
@@ -1307,7 +1375,8 @@ function Get-IpamDriftPlan {
     -LinuxFxVersion $ExistingApp.SiteConfig.LinuxFxVersion `
     -IsFunction $IsFunction `
     -IsContainer $IsContainer `
-    -PythonVersion $pythonVersion
+    -PythonVersion $pythonVersion `
+    -KeepRegistry $KeepRegistry.IsPresent
 
   $targetAppSettings = Get-IpamTargetAppSettingMap `
     -AppSettings $appSettings `
@@ -1643,10 +1712,42 @@ try {
     }
   }
 
+  # The configuration changes below switch a container on the legacy or development public registry
+  # to the official registry, which restarts it on the official image. The switch is held back when
+  # that image is older than the running release, and the update stops when the running release
+  # can't be determined. -Force switches the registry regardless.
+  $registrySwitch = $null
+
+  if ($isContainer -and -not $Force) {
+    $registrySwitch = Get-IpamRegistrySwitch -ExistingApp $existingApp -LinuxFxVersion $existingApp.SiteConfig.LinuxFxVersion
+
+    if ($registrySwitch.State -eq 'Unverified') {
+      Write-Section -Title "Azure IPAM Update Stopped"
+      Write-Host "⚠️  This update switches the container registry from $($registrySwitch.Registry) to $($IPAM_PUBLIC_ACR[0]), but the running version could not be determined" -ForegroundColor Yellow
+      Write-Host "ℹ️  Nothing was changed; start the application and run the update again, or re-run with -Force to switch the registry anyway" -ForegroundColor Cyan
+      Write-Host
+      Write-LogFile -Message "Registry switch from $($registrySwitch.Registry) to $($registrySwitch.TargetImage) stopped: the running version could not be determined." -Level "WARNING"
+
+      # The update wasn't applied, so automation must not read it as a success
+      exit 1
+    }
+  }
+
   # Configuration drift: compare the deployment against what a fresh deployment would produce
   # today, present the plan, then converge on approval. Production converges before the slot so
   # a newly created slot inherits corrected values instead of mirroring stale ones.
   Write-Section -Title "Checking for Configuration Drift"
+
+  $keepRegistry = $registrySwitch.State -eq 'Older'
+
+  if ($keepRegistry) {
+    $targetLabel = $registrySwitch.TargetVersion ? "v$($registrySwitch.TargetVersion -replace '^v', '')" : 'from before v4.0.0'
+
+    Write-Host "ℹ️  The container registry remains $($registrySwitch.Registry): $($registrySwitch.TargetImage) is $targetLabel, older than the running version (v$($registrySwitch.RunningVersion -replace '^v', ''))" -ForegroundColor Cyan
+    Write-Host "ℹ️  Run the update again once a release at least as new is published, or re-run with -Force to switch the registry anyway" -ForegroundColor Cyan
+    Write-Host
+    Write-LogFile -Message "Registry switch from $($registrySwitch.Registry) to $($registrySwitch.TargetImage) held back: image version '$($registrySwitch.TargetVersion)' is older than running version '$($registrySwitch.RunningVersion)'." -Level "WARNING"
+  }
 
   $driftPlan = Get-IpamDriftPlan `
     -ExistingApp $existingApp `
@@ -1656,7 +1757,8 @@ try {
     -IsContainer $isContainer `
     -ZipFilePath $ZipFilePath `
     -ForceRunFromPackage $RunFromPackage `
-    -SkipInfra:$SkipInfraUpdate
+    -SkipInfra:$SkipInfraUpdate `
+    -KeepRegistry:$keepRegistry
 
   $registryRepointed = $false
   $runFromPackageChanged = $false

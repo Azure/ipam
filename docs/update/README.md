@@ -82,6 +82,7 @@ The update script handles version compatibility for you:
   - Public registry container deployments compare against the image's version label.
 - **Downgrade protection:** If the new version is *older* than the one running, the update stops rather than rolling you back. Run it again with `-Force` to apply the older version on purpose.
   - Images built without a version stamp report `0.0.0`. These are treated as an unknown version rather than a downgrade, and the update goes ahead.
+  - Switching a container deployment from the legacy or development registry to `registry.azureipam.com` counts as a downgrade if the image there is older than the running version. An image without a version label is from a release before v4.0.0. The registry then stays unchanged, and the rest of the update is applied. Run it again with `-Force` to switch the registry anyway.
 - **Health check configuration:** A missing health check is added during the update.
 - **Legacy detection:** The script detects Docker Compose deployments, which are deprecated, and points you to the migration guide.
 
@@ -99,6 +100,8 @@ Two details are read from the application's `/api/status` endpoint, so they can'
 Everything else, including the deployment type, the registry and the full configuration drift comparison, is read from Azure Resource Manager and isn't affected.
 
 > **NOTE:** Probes against a stopped application are skipped outright, and probes against an unreachable one are bounded to 30 seconds, so a hung container can't stall the update.
+
+> **NOTE:** Switching a container deployment's registry to `registry.azureipam.com` needs the running version to rule out a downgrade. If the version can't be determined, the update stops before changing anything. Start the application and run the update again, or use `-Force` to switch the registry anyway.
 
 > **NOTE:** For public registry container deployments, no restart is performed while the application is stopped, since a stopped application never pulls the image. Start the application to pick up the latest image.
 
@@ -313,6 +316,7 @@ Key behaviors:
 - **Removal is tightly scoped.** Only settings that Azure IPAM owns *and* that no longer apply to your deployment type can be removed (for example, `SCM_DO_BUILD_DURING_DEPLOYMENT` on an internet-restricted cloud deployment that now uses `WEBSITE_RUN_FROM_PACKAGE`). Instance-specific settings, such as storage connection strings, the content share and Application Insights keys, are never touched.
 - **Platform-managed settings are left alone.** The `DOCKER_REGISTRY_SERVER_*` settings are only required for registries that use stored credentials. Azure IPAM pulls its images anonymously (public registry) or with a managed identity (private ACR), so App Service adds and removes these settings on its own, and the update script doesn't manage them.
 - **Production and the staging slot are kept in sync.** When a staging slot exists, the same configuration is applied to both, so a future slot swap can never regress your production site.
+- **A registry change never downgrades.** If the image on `registry.azureipam.com` is older than the running version, the registry stays unchanged, as described in [Version Updates and Compatibility](/update/README.md#version-updates-and-compatibility).
 - **Safe to re-run.** A converged deployment reports *"Configuration is up to date, no changes required"* and moves straight to the code update.
 
 > **NOTE:** Applying configuration changes recycles the application, so expect a brief interruption. Production is converged **before** the staging slot, so a newly created slot inherits the corrected configuration rather than the old one.
