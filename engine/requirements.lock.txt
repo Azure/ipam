@@ -69,6 +69,7 @@ requests-oauthlib==2.0.0
 rich==14.1.0
 rich-toolkit==0.15.1
 rignore==0.6.4
+semver==3.2.0
 sentry-sdk==2.37.1
 shellingham==1.5.4
 shortuuid==1.0.13

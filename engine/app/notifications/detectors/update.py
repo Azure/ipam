@@ -21,6 +21,7 @@ from app.notifications.models import (
     Notification,
     NotificationAction,
 )
+from app.notifications.versions import parse_version
 
 # GitHub "latest release" endpoint; ``tag_name`` corresponds to the version.
 GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/Azure/ipam/releases/latest"
@@ -32,41 +33,6 @@ RELEASE_ASSET_WAIT = 5 * 60
 
 # Update guidance (options + step-by-step instructions).
 UPDATE_DOCS_URL = "https://azure.github.io/ipam/#/update/README"
-
-
-def _parse_version(text):
-    """Parse a ``x.y.z`` version (optionally ``v``-prefixed) into a tuple of ints, or None if it can't be parsed."""
-
-    if not text:
-        return None
-
-    numbers = []
-
-    for part in text.strip().lstrip("vV").split("."):
-        digits = ""
-
-        for char in part:
-            if char.isdigit():
-                digits += char
-            else:
-                break
-
-        if not digits:
-            break
-
-        numbers.append(int(digits))
-
-    return tuple(numbers) if numbers else None
-
-
-def _is_newer(latest, current):
-    """True if ``latest`` is a newer version than ``current`` (length-normalized tuple compare)."""
-
-    length = max(len(latest), len(current))
-    latest_padded = latest + (0,) * (length - len(latest))
-    current_padded = current + (0,) * (length - len(current))
-
-    return latest_padded > current_padded
 
 
 def _rate_limit_wait(resp):
@@ -133,15 +99,15 @@ async def _get_latest_release_tag():
 
 
 async def detect():
-    current = _parse_version(globals.IPAM_VERSION)
+    current = parse_version(globals.IPAM_VERSION)
 
     if current is None:
         return []
 
     tag = await _get_latest_release_tag()
-    latest = _parse_version(tag)
+    latest = parse_version(tag)
 
-    if latest is None or not _is_newer(latest, current):
+    if latest is None or latest <= current:
         return []
 
     latest_str = tag.strip().lstrip("vV")

@@ -102,52 +102,57 @@ def split_repository_tag(image):
     return repository, tag
 
 
-async def read_current_registry():
+async def read_current_image():
     """
-    Return the container registry host the deployment currently pulls from, or
-    None for native/unknown deployments. Raises when the lookup fails, so the
-    notification framework keeps the last known result rather than reporting
+    Return the container registry host and full image reference the deployment currently
+    pulls, or (None, None) for native/unknown deployments. Raises when the lookup fails,
+    so the notification framework keeps the last known result rather than reporting
     that there is nothing to migrate.
     """
 
     if not is_container():
-        return None
+        return None, None
 
     subscription_id, resource_group, site_name = get_site_context()
 
     async with web_client(subscription_id) as client:
         config = await client.web_apps.get_configuration(resource_group, site_name)
 
-    registry, _ = parse_image(config.linux_fx_version)
+    return parse_image(config.linux_fx_version)
 
-    return registry
+
+async def _anonymous_pull_token(session, registry, repository):
+    """An anonymous pull token for a repository, from the registry's Bearer challenge, or None if the registry won't issue one."""
+
+    async with session.get(f"https://{registry}/v2/") as challenge_resp:
+        challenge = challenge_resp.headers.get("WWW-Authenticate", "")
+
+    match = re.search(r'realm="(?P<realm>[^"]+)",service="(?P<service>[^"]+)"', challenge)
+
+    if not match:
+        return None
+
+    token_params = {
+        "service": match.group("service"),
+        "scope": f"repository:{repository}:pull"
+    }
+
+    async with session.get(match.group("realm"), params=token_params) as token_resp:
+        if token_resp.status != 200:
+            return None
+
+        return (await token_resp.json()).get("access_token")
 
 
 async def is_image_pullable(registry, repository, tag):
     """Validate that an image can be anonymously pulled from the registry by resolving an anonymous pull token and performing a manifest HEAD."""
 
     base_url = f"https://{registry}"
+    timeout = aiohttp.ClientTimeout(total=15)
 
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(f"{base_url}/v2/") as challenge_resp:
-                challenge = challenge_resp.headers.get("WWW-Authenticate", "")
-
-            match = re.search(r'realm="(?P<realm>[^"]+)",service="(?P<service>[^"]+)"', challenge)
-
-            if not match:
-                return False
-
-            token_params = {
-                "service": match.group("service"),
-                "scope": f"repository:{repository}:pull"
-            }
-
-            async with session.get(match.group("realm"), params=token_params) as token_resp:
-                if token_resp.status != 200:
-                    return False
-
-                token = (await token_resp.json()).get("access_token")
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            token = await _anonymous_pull_token(session, registry, repository)
 
             if not token:
                 return False
@@ -162,6 +167,69 @@ async def is_image_pullable(registry, repository, tag):
     except Exception as e:
         logger.error(f"Image pull validation failed: {e}")
         return False
+
+
+# Manifest types an image or a multi-platform image index can be returned as
+MANIFEST_TYPES = ", ".join((
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+))
+
+# The Dockerfiles' default IPAM_VERSION, stamped on an image built without one
+UNSTAMPED_VERSION = "0.0.0"
+
+
+async def get_image_version(registry, repository, tag):
+    """
+    Read an image's ``org.opencontainers.image.version`` label without pulling it, using the
+    registry's anonymous pull token. For a multi-platform image, the linux/amd64 image is read.
+    Returns the version, or None when the image has no version label or was built without
+    one. Raises when the image can't be read.
+    """
+
+    base_url = f"https://{registry}"
+    timeout = aiohttp.ClientTimeout(total=15)
+
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        token = await _anonymous_pull_token(session, registry, repository)
+
+        if not token:
+            raise RuntimeError(f"{registry} didn't issue an anonymous pull token for {repository}.")
+
+        auth = {"Authorization": f"Bearer {token}"}
+
+        async def get_json(path, accept=None):
+            headers = auth | ({"Accept": accept} if accept else {})
+
+            async with session.get(f"{base_url}/v2/{repository}/{path}", headers=headers) as resp:
+                resp.raise_for_status()
+
+                return await resp.json(content_type=None)
+
+        manifest = await get_json(f"manifests/{tag}", MANIFEST_TYPES)
+
+        if "manifests" in manifest:
+            platforms = manifest["manifests"]
+            image = next(
+                (m for m in platforms if m.get("platform", {}).get("os") == "linux" and m.get("platform", {}).get("architecture") == "amd64"),
+                platforms[0] if platforms else None,
+            )
+
+            if image is None:
+                raise RuntimeError(f"The image index for {registry}/{repository}:{tag} lists no images.")
+
+            manifest = await get_json(f"manifests/{image['digest']}", MANIFEST_TYPES)
+
+        config = await get_json(f"blobs/{manifest['config']['digest']}")
+
+    version = ((config.get("config") or {}).get("Labels") or {}).get("org.opencontainers.image.version")
+
+    if not version or version.strip() == UNSTAMPED_VERSION:
+        return None
+
+    return version.strip()
 
 
 async def apply_linux_fx_version(subscription_id, resource_group, site_name, linux_fx_version):

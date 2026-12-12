@@ -21,3 +21,4 @@ azure-mgmt-resource-subscriptions
 azure-mgmt-resourcegraph
 azure-mgmt-web
 apscheduler
+semver
