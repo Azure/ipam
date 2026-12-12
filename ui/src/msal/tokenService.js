@@ -18,7 +18,7 @@ const GRAPH_SCOPES = ["User.Read", "Directory.Read.All"];
  * returns null — acquireTokenSilent will throw no_account_error and
  * the Login component will redirect to AAD.
  */
-function getAccount() {
+export function getAccount() {
   return msalInstance.getActiveAccount() || msalInstance.getAllAccounts()[0] || null;
 }
 
@@ -31,9 +31,9 @@ function getAccount() {
  * AADSTS160021 / timed_out errors that occur when the AAD
  * browser session has expired.
  *
- * If the refresh token itself has expired, acquireTokenSilent
- * will fail immediately and AuthHandler will trigger a single
- * interactive redirect to re-authenticate the user.
+ * If the refresh token itself has expired or been revoked,
+ * acquireTokenSilent fails immediately and AuthHandler redirects
+ * once to re-authenticate the user.
  */
 export async function getApiToken() {
   const { accessToken } = await getApiTokenDetails();

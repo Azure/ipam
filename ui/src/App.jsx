@@ -34,7 +34,7 @@ import { GRID_BORDER_COLORS } from "./components/grids/gridTheme";
 function App() {
   const { instance } = useMsal();
   const themeMode = useSelector(getThemeMode);
-  const [redirectError, setRedirectError] = useState(null);
+  const [signInError, setSignInError] = useState(null);
 
   // MSAL processes the response from Microsoft Entra ID once per page load and returns the same
   // result to every caller. If sign-in failed, show the error even when an account is cached, so
@@ -44,7 +44,7 @@ function App() {
 
     instance.handleRedirectPromise().catch((error) => {
       if (!ignore) {
-        setRedirectError(error);
+        setSignInError(error);
       }
     });
 
@@ -82,17 +82,19 @@ function App() {
     }
   });
 
-  if (redirectError) {
+  // A sign-in that failed, either the redirect that loaded this page or a later attempt to sign in
+  // again, replaces the app with an explanation.
+  if (signInError) {
     return (
       <div className="App">
-        <SignInError error={redirectError} />
+        <SignInError error={signInError} />
       </div>
     );
   }
 
   return (
     <div className="App">
-      <AuthHandler />
+      <AuthHandler onError={setSignInError} />
       <AuthenticatedTemplate>
         <SnackbarProvider
           anchorOrigin={{

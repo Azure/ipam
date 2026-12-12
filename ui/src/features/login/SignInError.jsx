@@ -39,9 +39,11 @@ const COPY_STATUS = {
 };
 
 /**
- * Shown when Microsoft Entra ID returns an error from sign-in, in place of the redirect that
- * would otherwise repeat it. Microsoft's error text is meant for administrators, so it's kept
- * in a separate box below a message for the user.
+ * Shown in place of the app when signing in fails, either when Microsoft Entra ID returns an error
+ * from sign-in or when signing in again during a session can't start, instead of a redirect that
+ * would repeat it. Microsoft's error text is meant for administrators, so it's kept in a separate
+ * box below a message for the user. A user who leaves Microsoft Entra ID without signing in
+ * sees only a prompt to try again.
  */
 function SignInError({ error }) {
   const [copyState, setCopyState] = useState(null);
@@ -50,6 +52,7 @@ function SignInError({ error }) {
   const errorMessage = error?.errorMessage || error?.message || "";
   const details = errorMessage ? `${errorCode}\n${errorMessage}` : errorCode;
   const transient = TRANSIENT_ERRORS.has(errorCode);
+  const canceled = errorCode === BrowserAuthErrorCodes.userCancelled;
 
   useEffect(() => {
     if (!copyState) {
@@ -76,6 +79,24 @@ function SignInError({ error }) {
   const handleRetry = () => {
     window.location.reload();
   };
+
+  if (canceled) {
+    return (
+      <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', px: 2, py: 4 }}>
+        <Box sx={{ maxWidth: 720, width: '100%', textAlign: 'center' }}>
+          <Typography variant="h3" gutterBottom component="h1">
+            Sign-in canceled
+          </Typography>
+          <Typography variant="body1" component="p" sx={{ mb: 3 }}>
+            Authentication with Microsoft Entra ID was not completed. Please try again to continue using Azure IPAM.
+          </Typography>
+          <Button variant="contained" onClick={handleRetry}>
+            Try again
+          </Button>
+        </Box>
+      </Box>
+    );
+  }
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', px: 2, py: 4 }}>

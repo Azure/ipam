@@ -1,35 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useMsal } from "@azure/msal-react";
-import { EventType, InteractionStatus, InteractionRequiredAuthError, InteractionType } from "@azure/msal-browser";
+import {
+  BrowserAuthErrorCodes,
+  EventType,
+  InteractionRequiredAuthError,
+  InteractionStatus,
+  InteractionType,
+} from "@azure/msal-browser";
 
 import { loginRequest } from "./authConfig";
+import { getAccount } from "./tokenService";
 
-const INTERACTION_REQUIRED_ERROR_CODES = new Set([
-  "interaction_required",
-  "login_required",
-  "consent_required",
-  "no_tokens_found",
-  "refresh_token_expired",
-  "monitor_window_timeout",
-  "timed_out",
-]);
-
-function isInteractionRequiredError(error) {
-  if (!error) {
-    return false;
-  }
-
-  if (error instanceof InteractionRequiredAuthError) {
-    return true;
-  }
-
-  const errorCode = error.errorCode || error.subError;
-
-  return typeof errorCode === "string" && INTERACTION_REQUIRED_ERROR_CODES.has(errorCode);
+// Token requests use only the cache and the refresh token, never MSAL's hidden iframe, so a refresh
+// token that Microsoft Entra ID rejects, such as after a password reset or a revoked session, comes
+// back as invalid_grant rather than as an InteractionRequiredAuthError. Either one needs the user to
+// sign in again.
+function needsInteraction(error) {
+  return error instanceof InteractionRequiredAuthError || error?.errorCode === "invalid_grant";
 }
 
-function AuthHandler() {
+/**
+ * Signs the user in again when their session can no longer be renewed silently, by redirecting once
+ * to Microsoft Entra ID for the same account. It never retries on its own: if the redirect can't
+ * start, or the user comes back from Microsoft Entra ID without signing in, onError receives the
+ * error so App can explain it, and signing in again is left to the user.
+ */
+function AuthHandler({ onError }) {
   const { instance, inProgress } = useMsal();
   const [pendingReauth, setPendingReauth] = useState(null);
   const redirectPendingRef = useRef(false);
@@ -55,19 +52,10 @@ function AuthHandler() {
       // the user has just been to Microsoft Entra ID, so App shows the error instead of redirecting again.
       if (
         event.eventType === EventType.ACQUIRE_TOKEN_FAILURE &&
-        event.interactionType === InteractionType.Silent
+        event.interactionType === InteractionType.Silent &&
+        needsInteraction(event.error)
       ) {
-        const error = event.error;
-
-        if (!isInteractionRequiredError(error)) {
-          return;
-        }
-
-        // A silent token acquisition failed and needs interaction. Trigger a
-        // single re-auth redirect via the effect below. loginRedirect(loginRequest)
-        // re-consents every scope (API + Graph), so it covers any failed request.
-        redirectPendingRef.current = false;
-        setPendingReauth({ error });
+        setPendingReauth({ error: event.error });
       }
     });
 
@@ -103,13 +91,19 @@ function AuthHandler() {
 
         redirecting = true;
 
-        return instance.loginRedirect(loginRequest).catch((error) => {
-          console.error("Re-authentication redirect failed", error);
-
-          // Allow a retry once the in-progress interaction clears. A fresh object
-          // changes identity so this effect re-runs.
+        // The account lets Microsoft Entra ID sign the same user in again without asking them to
+        // pick an account. The request consents every scope (API and Graph), so it covers any
+        // failed request.
+        return instance.acquireTokenRedirect({ ...loginRequest, account: getAccount() ?? undefined }).catch((error) => {
           redirectPendingRef.current = false;
-          setPendingReauth((current) => (current ? { ...current } : current));
+          setPendingReauth(null);
+
+          // Another sign-in is already under way and will finish on its own.
+          if (error?.errorCode === BrowserAuthErrorCodes.interactionInProgress) {
+            return;
+          }
+
+          onError?.(error);
         });
       },
       () => {}
@@ -123,7 +117,7 @@ function AuthHandler() {
         redirectPendingRef.current = false;
       }
     };
-  }, [pendingReauth, inProgress, instance]);
+  }, [pendingReauth, inProgress, instance, onError]);
 
   return null;
 }
