@@ -901,6 +901,43 @@ function Invoke-IpamSiteConvergence {
   }
 }
 
+function Resolve-IpamManagedIdentityId {
+  <#
+    Picks Azure IPAM's user-assigned managed identity from those assigned to an app. The deployment
+    templates make it the app's Key Vault reference identity, and an app with a single user-assigned
+    identity uses that one. Returns the identity's resource ID as the app lists it, or the reason it
+    can't be determined. Makes no Azure calls.
+  #>
+  param(
+    [Parameter(Mandatory = $false)]
+    [string[]]$AssignedIdentityIds,
+    [Parameter(Mandatory = $false)]
+    [string]$KeyVaultReferenceIdentity
+  )
+
+  $assigned = @($AssignedIdentityIds | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+
+  if ($assigned.Count -eq 0) {
+    return [PSCustomObject]@{ Id = $null; Reason = "no user-assigned managed identity was found" }
+  }
+
+  # ARM capitalizes resource IDs differently between properties (resourceGroups and resourcegroups)
+  $match = $assigned | Where-Object { $_ -ieq $KeyVaultReferenceIdentity } | Select-Object -First 1
+
+  if ($match) {
+    return [PSCustomObject]@{ Id = $match; Reason = '' }
+  }
+
+  if ($assigned.Count -eq 1) {
+    return [PSCustomObject]@{ Id = $assigned[0]; Reason = '' }
+  }
+
+  return [PSCustomObject]@{
+    Id     = $null
+    Reason = "more than one user-assigned managed identity is assigned and none is the Key Vault reference identity"
+  }
+}
+
 function Get-IpamSlotContext {
   <#
     Preflight for staging-slot creation. Returns a context describing whether the slot can be
@@ -945,14 +982,24 @@ function Get-IpamSlotContext {
     return & $unsupported "the '$planTier' tier does not support deployment slots (requires Standard or higher)"
   }
 
-  # Verify a user-assigned managed identity is present (the slot reuses it for KeyVault/Cosmos)
-  $userAssignedIds = $ExistingApp.Identity.UserAssignedIdentities
+  # Get-AzWebApp leaves KeyVaultReferenceIdentity and AcrUseManagedIdentityCreds empty, so read them from ARM
+  $siteResource = Get-AzResource -ResourceId $ExistingApp.Id -ExpandProperties -ErrorAction SilentlyContinue
+  $webConfig = Get-AzResource -ResourceId "$($ExistingApp.Id)/config/web" -ExpandProperties -ErrorAction SilentlyContinue
 
-  if (-not $userAssignedIds -or $userAssignedIds.Count -eq 0) {
-    return & $unsupported "no user-assigned managed identity was found"
+  if (-not $siteResource -or -not $webConfig) {
+    return & $unsupported "the app's configuration could not be read"
   }
 
-  $managedIdentityId = @($userAssignedIds.Keys)[0]
+  # The slot reuses Azure IPAM's user-assigned managed identity for Key Vault, Cosmos DB and ACR
+  $identity = Resolve-IpamManagedIdentityId `
+    -AssignedIdentityIds @($ExistingApp.Identity.UserAssignedIdentities.Keys) `
+    -KeyVaultReferenceIdentity $siteResource.Properties.keyVaultReferenceIdentity
+
+  if (-not $identity.Id) {
+    return & $unsupported $identity.Reason
+  }
+
+  $managedIdentityId = $identity.Id
   $miResource = Get-AzResource -ResourceId $managedIdentityId -ExpandProperties -ErrorAction SilentlyContinue
   $managedIdentityClientId = $miResource.Properties.clientId
 
@@ -987,7 +1034,7 @@ function Get-IpamSlotContext {
 
   # Mirror production's ACR authentication method (managed identity vs admin/anonymous)
   # rather than inferring it from the registry name.
-  $acrUseManagedIdentity = [bool]$ExistingApp.SiteConfig.AcrUseManagedIdentityCreds
+  $acrUseManagedIdentity = [bool]$webConfig.Properties.acrUseManagedIdentityCreds
 
   $prodSubnetId = $ExistingApp.VirtualNetworkSubnetId
   $hasVnet = -not [string]::IsNullOrWhiteSpace($prodSubnetId)

@@ -524,6 +524,43 @@ function Get-BuildLog {
   return $logs
 }
 
+function Resolve-IpamManagedIdentityId {
+  <#
+    Picks Azure IPAM's user-assigned managed identity from those assigned to an app. The deployment
+    templates make it the app's Key Vault reference identity, and an app with a single user-assigned
+    identity uses that one. Returns the identity's resource ID as the app lists it, or the reason it
+    can't be determined. Makes no Azure calls.
+  #>
+  param(
+    [Parameter(Mandatory = $false)]
+    [string[]]$AssignedIdentityIds,
+    [Parameter(Mandatory = $false)]
+    [string]$KeyVaultReferenceIdentity
+  )
+
+  $assigned = @($AssignedIdentityIds | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+
+  if ($assigned.Count -eq 0) {
+    return [PSCustomObject]@{ Id = $null; Reason = "no user-assigned managed identity was found" }
+  }
+
+  # ARM capitalizes resource IDs differently between properties (resourceGroups and resourcegroups)
+  $match = $assigned | Where-Object { $_ -ieq $KeyVaultReferenceIdentity } | Select-Object -First 1
+
+  if ($match) {
+    return [PSCustomObject]@{ Id = $match; Reason = '' }
+  }
+
+  if ($assigned.Count -eq 1) {
+    return [PSCustomObject]@{ Id = $assigned[0]; Reason = '' }
+  }
+
+  return [PSCustomObject]@{
+    Id     = $null
+    Reason = "more than one user-assigned managed identity is assigned and none is the Key Vault reference identity"
+  }
+}
+
 function Get-WebAppDetail {
   param(
     [Parameter(Mandatory = $true)]
@@ -564,12 +601,18 @@ function Get-WebAppDetail {
   Write-Host "🔍 Discovering User-Assigned Managed Identity..." -ForegroundColor Cyan -NoNewline
   Write-LogFile -Message "Starting Managed Identity discovery for WebApp '$AppName'" -Level "INFO"
   try {
-    $userAssignedIdentities = $webApp.Identity.UserAssignedIdentities
-    if ($userAssignedIdentities.Count -eq 0) {
-      throw [System.InvalidOperationException]::new("No User-Assigned Managed Identity found for WebApp '$AppName' in resource group '$ResourceGroupName'. This is required for migration.")
+    # Get-AzWebApp leaves KeyVaultReferenceIdentity empty, so read it from ARM
+    $siteResource = Get-AzResource -ResourceId $webApp.Id -ExpandProperties -ErrorAction Stop
+
+    $identity = Resolve-IpamManagedIdentityId `
+      -AssignedIdentityIds @($webApp.Identity.UserAssignedIdentities.Keys) `
+      -KeyVaultReferenceIdentity $siteResource.Properties.keyVaultReferenceIdentity
+
+    if (-not $identity.Id) {
+      throw [System.InvalidOperationException]::new("Azure IPAM's managed identity could not be determined for WebApp '$AppName' in resource group '$ResourceGroupName': $($identity.Reason). This is required for migration.")
     }
-    # Take first identity if multiple exist - Azure IPAM typically uses single identity
-    $managedIdentityResourceId = $userAssignedIdentities.Keys | Select-Object -First 1
+
+    $managedIdentityResourceId = $identity.Id
     $managedIdentityName = $managedIdentityResourceId.Split('/')[-1]
     Write-Host " ✅ Found '$managedIdentityName'" -ForegroundColor Green
     Write-LogFile -Message "Successfully discovered Managed Identity '$managedIdentityName' with Resource ID: $managedIdentityResourceId" -Level "SUCCESS"
