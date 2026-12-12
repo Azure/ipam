@@ -58,7 +58,7 @@ module logAnalyticsWorkspace './modules/logAnalyticsWorkspace.bicep' ={
 }
 
 // Managed Identity
-resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2018-11-30' existing = {
+resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' existing = {
   name: resourceDetails.managedIdentity.managedIdentityName
   scope: resourceGroup(resourceDetails.managedIdentity.managedIdentityRG)
 }
@@ -88,7 +88,7 @@ module cosmos './modules/cosmos.bicep' = {
 }
 
 // Container Registry
-resource containerRegistry 'Microsoft.ContainerRegistry/registries@2022-12-01' existing = if (privateAcr) {
+resource containerRegistry 'Microsoft.ContainerRegistry/registries@2025-04-01' existing = if (privateAcr) {
   name: resourceDetails.containerRegistry.containerRegistryName!
   scope: resourceGroup(resourceDetails.containerRegistry.containerRegistryRG!)
 }

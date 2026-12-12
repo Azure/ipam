@@ -1,31 +1,118 @@
-from pydantic_core import CoreSchema, core_schema
-from pydantic.json_schema import JsonSchemaValue
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
+from netaddr import IPAddress, IPNetwork
 from pydantic import (
+    AliasChoices,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
-    ConfigDict,
-    BaseModel,
-    EmailStr,
-    model_validator
+    OnErrorOmit,
+    PlainSerializer,
+    ValidationError,
+    WithJsonSchema,
+    computed_field,
+    model_validator,
+)
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema, core_schema
+
+POOL_DESCRIPTION = (
+    "Every address in the subnet can be assigned to an endpoint, including the first and last "
+    "(the network and broadcast addresses). When false, only host addresses can be assigned."
 )
 
-from typing import (
-    Annotated,
-    Optional,
-    Union,
-    Literal,
-    List,
-    Dict,
-    Any
-)
+#####################
+#   COMMON MODELS   #
+#####################
 
-from netaddr import IPNetwork, IPAddress
-from uuid import UUID
+# Generic building blocks that don't describe an Azure IPAM resource or belong to one area of the API.
+
+# Names that shipped in snake_case before v4.0.0, and timestamps that shipped as Unix times, keep working
+# alongside their replacements until v5.0.0, so existing automation has a release to move over. Each use is
+# marked "remove in v5.0.0".
+
+def deprecated_name(name: str, return_type: Any) -> Any:
+    """Return a response field repeating the field ``name`` under its deprecated snake_case name."""
+
+    # Marked deprecated in the schema only, as Pydantic's own deprecated flag warns on every serialization.
+    return computed_field(
+        property(lambda self: getattr(self, name)),
+        return_type=return_type,
+        description=f"Deprecated: use `{name}` instead. This name will be removed in v5.0.0.",
+        json_schema_extra={"deprecated": True}
+    )
+
+def deprecated_unix_time(name: str, return_type: Any) -> Any:
+    """Return a response field repeating the timestamp ``name`` as the Unix time it replaces."""
+
+    def unix_time(self):
+        value = getattr(self, name)
+
+        return value.timestamp() if value is not None else None
+
+    return computed_field(
+        property(unix_time),
+        return_type=return_type,
+        description=f"Deprecated: use `{name}` instead. A Unix time, which will be removed in v5.0.0.",
+        json_schema_extra={"deprecated": True}
+    )
+
+def accepts_deprecated_name(name: str, deprecated: str, **kwargs: Any) -> Any:
+    """Return a request field that also accepts its deprecated snake_case name."""
+
+    description = f"Also accepted as `{deprecated}`, which is deprecated and will be removed in v5.0.0."
+
+    if kwargs.get('description'):
+        description = f"{kwargs.pop('description')} {description}"
+
+    return Field(validation_alias=AliasChoices(name, deprecated), description=description, **kwargs)
+
+class AcceptsDeprecatedNames(BaseModel):
+    """Request body whose fields also accept a deprecated name, which must agree with the current one if both are sent."""
+
+    # A client moving between names can send both to work with any version, but if they disagree
+    # there's no way to tell which one the client meant.
+    @model_validator(mode='before')
+    @classmethod
+    def reject_conflicting_names(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for field in cls.model_fields.values():
+                if isinstance(field.validation_alias, AliasChoices):
+                    sent = [x for x in field.validation_alias.choices if x in data]
+
+                    if any(data[x] != data[sent[0]] for x in sent[1:]):
+                        raise AssertionError(f"'{sent[0]}' and '{sent[1]}' have different values, send only '{sent[0]}'")
+
+        return data
+
+def rfc3339(value: datetime) -> str:
+    """Format ``value`` as an RFC 3339 timestamp in UTC, in whole seconds, such as ``2026-12-10T06:37:31Z``."""
+
+    return value.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+def timestamp_now() -> str:
+    """The current time as an RFC 3339 timestamp, as Azure IPAM stores and returns times."""
+
+    return rfc3339(datetime.now(UTC))
+
+# Every timestamp the API returns, in the form ``rfc3339`` describes, as Azure IPAM also stores them. A
+# ``datetime`` or a Unix time is accepted too, for times the engine produces itself.
+Timestamp = Annotated[
+    AwareDatetime,
+    PlainSerializer(rfc3339, return_type=str),
+    WithJsonSchema({"type": "string", "format": "date-time"})
+]
 
 class IPv4Network(str):
     """
-    DOCSTRING
+    Pydantic-compatible ``str`` subtype that validates a value as an IPv4
+    network in CIDR notation (e.g. ``10.0.0.0/8``).
     """
 
     @classmethod
@@ -55,7 +142,7 @@ class IPv4Network(str):
             raise TypeError('string required')
         try:
             m = IPNetwork(input_value)
-        except:
+        except Exception:
             m = None
         if not m:
             raise ValueError('invalid ip network format')
@@ -63,7 +150,8 @@ class IPv4Network(str):
 
 class IPv4Address(str):
     """
-    DOCSTRING
+    Pydantic-compatible ``str`` subtype that validates a value as an IPv4
+    address (e.g. ``10.0.0.1``).
     """
 
     @classmethod
@@ -93,45 +181,59 @@ class IPv4Address(str):
             raise TypeError('string required')
         try:
             m = IPAddress(input_value)
-        except:
+        except Exception:
             m = None
         if not m:
             raise ValueError('invalid ip address format')
         return input_value
 
+class JSONPatch(BaseModel):
+    """A single JSON Patch (RFC 6902) operation used to update a resource."""
+
+    op: str
+    path: str
+    value: Any = None
+
 #######################
 #   RESPONSE MODELS   #
 #######################
 
+class CIDRContainer(BaseModel):
+    """The Space and Block containing a given network or CIDR range."""
+
+    space: str
+    block: str
+
 class VNet(BaseModel):
-    """DOCSTRING"""
+    """Reference to an Azure Virtual Network associated with a Block, tracked by resource ID and active status."""
 
     id: str
-    active: Optional[bool] = None
+    active: bool | None = None
 
 class Network(BaseModel):
-    """DOCSTRING"""
+    """Reference to a generic Azure network resource associated with a Block, tracked by resource ID and active status."""
 
     id: str
-    active: Optional[bool] = None
+    active: bool | None = None
 
 class ExtEndpoint(BaseModel):
-    """DOCSTRING"""
+    """An endpoint (named host) with a description and IP address defined within an external subnet."""
 
     name: str
     desc: str
     ip: str
 
 class ExtSubnet(BaseModel):
-    """DOCSTRING"""
+    """A subnet within an external network, containing a CIDR range and its endpoints."""
 
     name: str
     desc: str
     cidr: str
-    endpoints: List[ExtEndpoint]
+    pool: bool = Field(default=False, description=POOL_DESCRIPTION)
+    endpoints: list[ExtEndpoint]
 
 class ExtSubnetExpand(BaseModel):
-    """DOCSTRING"""
+    """An external subnet enriched with its parent space, block, and external network context."""
 
     name: str
     desc: str
@@ -139,220 +241,252 @@ class ExtSubnetExpand(BaseModel):
     block: str
     external: str
     cidr: str
-    endpoints: List[ExtEndpoint]
+    pool: bool = Field(default=False, description=POOL_DESCRIPTION)
+    endpoints: list[ExtEndpoint]
+
+class ExtSubnetUtil(BaseModel):
+    """An external subnet with address utilization (total addresses and endpoints defined within it)."""
+
+    name: str
+    desc: str
+    cidr: str
+    pool: bool = Field(default=False, description=POOL_DESCRIPTION)
+    endpoints: list[ExtEndpoint]
+    size: int
+    used: int
 
 class ExtNet(BaseModel):
-    """DOCSTRING"""
+    """An external (non-Azure) network defined within a Block, with a CIDR range and child subnets."""
 
     name: str
     desc: str
     cidr: IPv4Network
-    subnets: List[ExtSubnet]
+    subnets: list[ExtSubnet]
 
 class ExtNetExpand(BaseModel):
-    """DOCSTRING"""
+    """An external network enriched with its parent space and block context."""
 
     name: str
     desc: str
     space: str
     block: str
     cidr: IPv4Network
-    subnets: List[ExtSubnet]
+    subnets: list[ExtSubnet]
+
+class ExtNetUtil(BaseModel):
+    """An external network with address utilization (total addresses and address space assigned to subnets)."""
+
+    name: str
+    desc: str
+    cidr: IPv4Network
+    subnets: list[ExtSubnetUtil]
+    size: int
+    used: int
 
 class VNets(BaseModel):
-    """DOCSTRING"""
+    """A collection of Virtual Network resource IDs."""
 
-    ids: List[str]
+    ids: list[str]
 
 class Subnet(BaseModel):
-    """DOCSTRING"""
+    """A subnet within a Virtual Network, identified by name and address prefix."""
 
     name: str
     prefix: str
 
 class SubnetUtil(BaseModel):
-    """DOCSTRING"""
+    """A subnet with address utilization details (total and used address counts)."""
 
     name: str
     prefix: str
     size: int
     used: int
 
+class BlockedBy(BaseModel):
+    """An External Network or Reservation occupying one of a network's prefixes."""
+
+    type: Literal['external', 'reservation']
+    # A Reservation is named by its ID, which is null for Reservations created by other users.
+    name: str | None
+    cidr: str
+    prefix: str
+
 class NetworkExpand(BaseModel):
-    """DOCSTRING"""
+    """A network resource with expanded details including its prefixes and Azure resource context."""
 
     name: str
     id: str
-    prefixes: List[str]
-    resource_group: str
-    subscription_id: str
-    tenant_id: str
+    prefixes: list[str]
+    resourceGroup: str
+    subscriptionId: str
+    tenantId: str
+
+    # Deprecated names, remove in v5.0.0
+    resource_group = deprecated_name("resourceGroup", str)
+    subscription_id = deprecated_name("subscriptionId", str)
+    tenant_id = deprecated_name("tenantId", str)
+
+class NetworkExpandBlocked(BaseModel):
+    """A network resource with expanded details and the External Network(s) and/or Reservation(s) overlapping its prefixes."""
+
+    # Only returned for includeBlocked, which is new in v4.0.0, so there are no deprecated names to carry.
+    name: str
+    id: str
+    prefixes: list[str]
+    resourceGroup: str
+    subscriptionId: str
+    tenantId: str
+    # Required rather than defaulted, so an unblocked response cannot match this model.
+    blockedBy: list[BlockedBy]
 
 class VNetExpand(BaseModel):
-    """DOCSTRING"""
+    """A Virtual Network with expanded details including its prefixes, subnets, and Azure resource context."""
 
     name: str
     id: str
-    prefixes: List[str]
-    subnets: List[Subnet]
-    resource_group: str
-    subscription_id: str
-    tenant_id: str
+    prefixes: list[str]
+    subnets: list[Subnet]
+    resourceGroup: str
+    subscriptionId: str
+    tenantId: str
+
+    # Deprecated names, remove in v5.0.0
+    resource_group = deprecated_name("resourceGroup", str)
+    subscription_id = deprecated_name("subscriptionId", str)
+    tenant_id = deprecated_name("tenantId", str)
 
 class VNetExpandUtil(BaseModel):
-    """DOCSTRING"""
+    """A Virtual Network with expanded details and address utilization (total and used address counts)."""
 
     name: str
     id: str
-    prefixes: List[str]
-    subnets: List[SubnetUtil]
-    resource_group: str
-    subscription_id: str
-    tenant_id: str
+    prefixes: list[str]
+    subnets: list[SubnetUtil]
+    resourceGroup: str
+    subscriptionId: str
+    tenantId: str
     size: int
     used: int
 
-class Reservation(BaseModel):
-    """DOCSTRING"""
+    # Deprecated names, remove in v5.0.0
+    resource_group = deprecated_name("resourceGroup", str)
+    subscription_id = deprecated_name("subscriptionId", str)
+    tenant_id = deprecated_name("tenantId", str)
 
-    id: str
+class Reservation(BaseModel):
+    """A CIDR reservation within a Block, tracking creation/settlement metadata and status."""
+
+    # Null for Reservations created by other users, unless the caller can see every user's Reservations.
+    id: str | None
     cidr: str
-    desc: Union[str, None] = None
-    createdOn: float
+    desc: str | None = None
+    createdAt: Timestamp
     createdBy: str
-    settledOn: Union[float, None] = None
-    settledBy: Union[str, None] = None
+    settledAt: Timestamp | None = None
+    settledBy: str | None = None
     status: str
+
+    # Deprecated names, remove in v5.0.0
+    createdOn = deprecated_unix_time("createdAt", float)
+    settledOn = deprecated_unix_time("settledAt", float | None)
 
 class ReservationExpand(BaseModel):
-    """DOCSTRING"""
+    """A CIDR reservation enriched with its parent space, block, and a derived IPAM reservation ID tag."""
 
-    id: str
-    space: Optional[str] = None
-    block: Optional[str] = None
+    # Null for Reservations created by other users, unless the caller can see every user's Reservations.
+    id: str | None
+    space: str | None = None
+    block: str | None = None
     cidr: str
-    desc: Union[str, None] = None
-    createdOn: float
+    desc: str | None = None
+    createdAt: Timestamp
     createdBy: str
-    settledOn: Union[float, None] = None
-    settledBy: Union[str, None] = None
+    settledAt: Timestamp | None = None
+    settledBy: str | None = None
     status: str
-    tag: Optional[dict] = None
+    tag: dict | None = None
+
+    # Deprecated names, remove in v5.0.0
+    createdOn = deprecated_unix_time("createdAt", float)
+    settledOn = deprecated_unix_time("settledAt", float | None)
 
     @model_validator(mode='before')
     @classmethod
     def format_tag(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if 'id' in data:
-                data["tag"] = { "X-IPAM-RES-ID": data["id"]}
-          
-                return data
+        if isinstance(data, dict) and data.get('id'):
+            data["tag"] = { "X-IPAM-RES-ID": data["id"]}
 
-class BlockBasic(BaseModel):
-    """DOCSTRING"""
-
-    name: str
-    cidr: str
-    vnets: List[VNet]
-    externals: List[ExtNet]
-    resv: List[Reservation]
-
-class BlockBasicUtil(BaseModel):
-    """DOCSTRING"""
-
-    name: str
-    cidr: str
-    vnets: List[VNet]
-    externals: List[ExtNet]
-    resv: List[Reservation]
-    size: int
-    used: int
+        return data
 
 class Block(BaseModel):
-    """DOCSTRING"""
+    """A network Block within a Space, containing a CIDR, its Virtual Networks, externals, and reservations."""
 
     name: str
     cidr: str
-    vnets: List[VNet]
-    externals: List[ExtNet]
-    resv: List[Reservation]
+    vnets: list[VNet]
+    externals: list[ExtNet]
+    resv: list[Reservation]
 
 class BlockExpand(BaseModel):
-    """DOCSTRING"""
+    """A Block with its Virtual Networks expanded to full detail."""
 
     name: str
     cidr: str
-    vnets: List[VNetExpand]
-    externals: List[ExtNet]
-    resv: List[Reservation]
+    vnets: list[VNetExpand]
+    externals: list[ExtNet]
+    resv: list[Reservation]
 
 class BlockUtil(BaseModel):
-    """DOCSTRING"""
+    """A Block with address utilization (total and used address counts)."""
 
     name: str
     cidr: str
-    vnets: List[VNet]
-    externals: List[ExtNet]
-    resv: List[Reservation]
+    vnets: list[VNet]
+    externals: list[ExtNetUtil]
+    resv: list[Reservation]
     size: int
     used: int
 
 class BlockExpandUtil(BaseModel):
-    """DOCSTRING"""
+    """A Block with expanded Virtual Networks and address utilization."""
 
     name: str
     cidr: str
-    vnets: List[VNetExpandUtil]
-    externals: List[ExtNet]
-    resv: List[Reservation]
-    size: int
-    used: int
-
-class SpaceBasic(BaseModel):
-    """DOCSTRING"""
-
-    name: str
-    desc: str
-    blocks: List[BlockBasic]
-
-class SpaceBasicUtil(BaseModel):
-    """DOCSTRING"""
-
-    name: str
-    desc: str
-    blocks: List[BlockBasicUtil]
+    vnets: list[VNetExpandUtil]
+    externals: list[ExtNetUtil]
+    resv: list[Reservation]
     size: int
     used: int
 
 class Space(BaseModel):
-    """DOCSTRING"""
+    """A top-level Space that groups related network Blocks."""
 
     name: str
     desc: str
-    blocks: List[Block]
+    blocks: list[Block]
 
 class SpaceExpand(BaseModel):
-    """DOCSTRING"""
+    """A Space with its Blocks and Virtual Networks expanded to full detail."""
 
     name: str
     desc: str
-    blocks: List[BlockExpand]
+    blocks: list[BlockExpand]
 
 class SpaceUtil(BaseModel):
-    """DOCSTRING"""
+    """A Space with per-Block and aggregate address utilization."""
 
     name: str
     desc: str
-    blocks: List[BlockUtil]
+    blocks: list[BlockUtil]
     size: int
     used: int
 
 class SpaceExpandUtil(BaseModel):
-    """DOCSTRING"""
+    """A Space with expanded Blocks and aggregate address utilization."""
 
     name: str
     desc: str
-    blocks: List[BlockExpandUtil]
+    blocks: list[BlockExpandUtil]
     size: int
     used: int
 
@@ -361,40 +495,43 @@ class SpaceExpandUtil(BaseModel):
 ######################
 
 class SpaceReq(BaseModel):
-    """DOCSTRING"""
+    """Request body for creating or updating a Space."""
 
     name: str
     desc: str
 
 class BlockReq(BaseModel):
-    """DOCSTRING"""
+    """Request body for creating a Block with a name and CIDR."""
 
     name: str
     cidr: IPv4Network
 
-class SpaceCIDRReq(BaseModel):
-    """DOCSTRING"""
+class SpaceCIDRReq(AcceptsDeprecatedNames):
+    """Request body for finding the next available CIDR of a given size across a Space's Blocks."""
 
     blocks: list
     size: int
-    desc: Optional[str] = None
-    reverse_search: Optional[bool] = False
-    smallest_cidr: Optional[bool] = False
+    desc: str | None = None
+    # Deprecated names, remove in v5.0.0
+    reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
+    smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
 
-class BlockCIDRReq(BaseModel):
-    """DOCSTRING"""
+class BlockCIDRReq(AcceptsDeprecatedNames):
+    """Request body for reserving a CIDR within a Block, either by explicit CIDR or by size."""
 
-    size: Optional[int] = None
-    cidr: Optional[IPv4Network] = None
-    desc: Optional[str] = None
-    reverse_search: Optional[bool] = False
-    smallest_cidr: Optional[bool] = False
+    size: int | None = None
+    cidr: IPv4Network | None = None
+    desc: str | None = None
+    # Deprecated names, remove in v5.0.0
+    reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
+    smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
 
     @model_validator(mode='before')
     @classmethod
     def validate_request(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            if 'cidr' in data and any(x in data for x in ['reverse_search', 'smallest_cidr']):
+            # Deprecated names, remove 'reverse_search' and 'smallest_cidr' in v5.0.0
+            if 'cidr' in data and any(x in data for x in ['reverseSearch', 'smallestCidr', 'reverse_search', 'smallest_cidr']):
                 if data['cidr'] is not None:
                     raise AssertionError("the 'cidr' parameter can only be used in conjuction with 'desc'")
             if 'cidr' in data and 'size' in data:
@@ -406,12 +543,12 @@ class BlockCIDRReq(BaseModel):
         return data
 
 class ExtNetReq(BaseModel):
-    """DOCSTRING"""
+    """Request body for creating an external network, either by explicit CIDR or by size."""
 
     name: str
-    desc: Optional[str] = None
-    cidr: Optional[IPv4Network] = None
-    size: Optional[int] = None
+    desc: str
+    cidr: IPv4Network | None = None
+    size: int | None = None
 
     @model_validator(mode='before')
     @classmethod
@@ -426,12 +563,13 @@ class ExtNetReq(BaseModel):
         return data
 
 class ExtSubnetReq(BaseModel):
-    """DOCSTRING"""
+    """Request body for creating an external subnet, either by explicit CIDR or by size."""
 
     name: str
-    desc: Optional[str] = None
-    cidr: Optional[IPv4Network] = None
-    size: Optional[int] = None
+    desc: str
+    cidr: IPv4Network | None = None
+    size: int | None = None
+    pool: bool = Field(default=False, description=POOL_DESCRIPTION)
 
     @model_validator(mode='before')
     @classmethod
@@ -446,100 +584,80 @@ class ExtSubnetReq(BaseModel):
         return data
 
 class ExtEndpointReq(BaseModel):
-    """DOCSTRING"""
+    """Request body for creating an endpoint within an external subnet."""
 
     name: str
     desc: str
-    ip: Union[IPv4Address, None]
+    ip: IPv4Address | None
 
-class JSONPatch(BaseModel):
-    """DOCSTRING"""
+SpaceUpdate = Annotated[list[JSONPatch], None]
 
-    op: str
-    path: str
-    value: Any = None
+BlockUpdate = Annotated[list[JSONPatch], None]
 
-SpaceUpdate = Annotated[List[JSONPatch], None]
+ExtNetUpdate = Annotated[list[JSONPatch], None]
 
-BlockUpdate = Annotated[List[JSONPatch], None]
+ExtSubnetUpdate = Annotated[list[JSONPatch], None]
 
-ExtNetUpdate = Annotated[List[JSONPatch], None]
+ExtEndpointUpdate = Annotated[list[JSONPatch], None]
 
-ExtSubnetUpdate = Annotated[List[JSONPatch], None]
+VNetsUpdate = Annotated[list[str], None]
 
-ExtEndpointUpdate = Annotated[List[JSONPatch], None]
+ExtNetsUpdate = Annotated[list[ExtNet], None]
 
-VNetsUpdate = Annotated[List[str], None]
+DeleteExtEndpointsReq = Annotated[list[str], None]
 
-ExtNetsUpdate = Annotated[List[ExtNet], None]
-
-DeleteExtEndpointsReq = Annotated[List[str], None]
-
-DeleteResvReq = Annotated[List[str], None]
+DeleteResvReq = Annotated[list[str], None]
 
 ####################
 #   AZURE MODELS   #
 ####################
 
 class VNetPeering(BaseModel):
-    """DOCSTRING"""
+    """A peering connection from a Virtual Network to a remote network."""
 
     name: str
-    remote_network: str
+    remoteNetwork: str
     state: str
 
 class VWanHub(BaseModel):
-    """DOCSTRING"""
+    """An Azure Virtual WAN hub with its address prefix, containing Spaces/Blocks, and peerings."""
 
     name: str
     id: str
     prefix: IPv4Network
-    vwan_name: str
-    vwan_id: str
-    parent_space: Union[str,  None] = None
-    parent_block: Union[str, None] = None
-    resource_group: str
-    subscription_id: UUID
-    tenant_id: str
-    peerings: List[VNetPeering]
+    vwanName: str
+    vwanId: str
+    parentContainers: list[CIDRContainer] = []
+    resourceGroup: str
+    subscriptionId: UUID
+    tenantId: str
+    peerings: list[VNetPeering]
     size: int
 
-    model_config = ConfigDict(
-        json_encoders = {
-            UUID: lambda v: str(v)
-        }
-    )
-
 class AzureNetwork(BaseModel):
-    """DOCSTRING"""
+    """An Azure network resource (VNet or vWAN hub) with its prefixes, peerings, and utilization."""
 
     name: str
     id: str
     type: str
-    prefixes: List[IPv4Network]
-    resource_group: str
-    subscription_id: UUID
-    tenant_id: str
-    peerings: List[VNetPeering]
+    prefixes: list[IPv4Network]
+    resourceGroup: str
+    subscriptionId: UUID
+    tenantId: str
+    peerings: list[VNetPeering]
     size: int
-    used: Union[int, None] = None
-
-    model_config = ConfigDict(
-        json_encoders = {
-            UUID: lambda v: str(v)
-        }
-    )
+    used: int | None = None
 
 ####################
 #   ADMIN MODELS   #
 ####################
 
 class Admin(BaseModel):
-    """DOCSTRING"""
+    """An IPAM administrator, either a user (with email) or a service principal."""
 
     type: Literal["User", "Principal"]
     name: str
-    email: Optional[EmailStr] = None
+    email: EmailStr | None = None
     id: UUID
 
     @model_validator(mode='before')
@@ -555,134 +673,249 @@ class Admin(BaseModel):
 
         return data
 
-    model_config = ConfigDict(
-        json_encoders = {
-            UUID: lambda v: str(v)
-        }
-    )
-
 Subscription = Annotated[UUID, None]
 
-Exclusions = Annotated[List[UUID], None]
+Exclusions = Annotated[list[UUID], None]
 
 ###################
 #   USER MODELS   #
 ###################
 
+class ViewColumnOrder(BaseModel):
+    """Every column of a table, in the order shown."""
+
+    orderedColIds: list[str]
+
+class ViewColumnSize(BaseModel):
+    """A column's width in pixels, and its flex where the column fills the remaining space."""
+
+    colId: str
+    width: int | float | None = None
+    flex: int | float | None = None
+
+class ViewColumnSizing(BaseModel):
+    """The size of each column of a table."""
+
+    columnSizingModel: list[ViewColumnSize]
+
+class ViewColumnVisibility(BaseModel):
+    """The columns of a table that are hidden."""
+
+    hiddenColIds: list[str]
+
+class ViewColumnPinning(BaseModel):
+    """The columns of a table pinned to its left and right edges."""
+
+    leftColIds: list[str]
+    rightColIds: list[str]
+
+class ViewSortItem(BaseModel):
+    """A sorted column and its direction."""
+
+    colId: str
+    sort: Literal["asc", "desc"]
+    type: Literal["default", "absolute"] | None = None
+
+class ViewSort(BaseModel):
+    """The sorted columns of a table, in the order the sorts apply."""
+
+    sortModel: list[ViewSortItem]
+
 class ViewSettings(BaseModel):
-    values: Dict[str, dict]
-    order: List[str]
-    sort: Union[dict, None] = None
+    """
+    The saved layout of a table: the column sections of AG Grid's grid state. A section is
+    omitted where it holds nothing, such as `sort` when no column is sorted.
+    """
+
+    # Other sections of the grid state, such as filters, aren't part of a layout and are dropped.
+    model_config = ConfigDict(extra="ignore")
+
+    version: str | None = Field(default=None, description="Version of AG Grid that saved the layout.")
+    columnOrder: ViewColumnOrder | None = None
+    columnSizing: ViewColumnSizing | None = None
+    columnVisibility: ViewColumnVisibility | None = None
+    columnPinning: ViewColumnPinning | None = None
+    sort: ViewSort | None = None
+
+    @classmethod
+    def is_layout(cls, view) -> bool:
+        """Whether a stored view is a layout a table can apply: valid, and holding at least one section."""
+
+        try:
+            parsed = cls.model_validate(view)
+        except ValidationError:
+            return False
+
+        return any(getattr(parsed, name) is not None for name in cls.model_fields if name != "version")
 
 class User(BaseModel):
-    """DOCSTRING"""
+    """IPAM user settings such as dark mode and API refresh interval, along with the user's access."""
 
     id: UUID
     darkMode: bool
     apiRefresh: int
     isAdmin: bool
-
-    model_config = ConfigDict(
-        json_encoders = {
-            UUID: lambda v: str(v)
-        }
-    )
+    roles: list[UUID] = Field(description="IDs of the roles the user holds, as listed by `GET /roles`.")
 
 class UserExpand(BaseModel):
-    """DOCSTRING"""
+    """IPAM user settings expanded to include saved grid view configurations."""
 
     id: UUID
     darkMode: bool
     apiRefresh: int
     isAdmin: bool
-    views: Dict[str, ViewSettings]
+    roles: list[UUID] = Field(description="IDs of the roles the user holds, as listed by `GET /roles`.")
+    # A view saved in another format, such as before v4, is left out rather than failing the whole read.
+    views: dict[str, OnErrorOmit[ViewSettings]]
 
-    model_config = ConfigDict(
-        json_encoders = {
-            UUID: lambda v: str(v)
-        }
+UserUpdate = Annotated[list[JSONPatch], None]
+
+###################
+#   ROLE MODELS   #
+###################
+
+class RoleDefinition(BaseModel):
+    """A role that can be held in Azure IPAM, and the permissions it grants."""
+
+    id: UUID = Field(description="Stable identifier, referenced by a user's `roles`. Never changes once published.")
+    name: str
+    description: str
+    builtIn: bool = Field(description="Defined by Azure IPAM rather than created in this deployment.")
+    permissions: list[str] = Field(
+        description=(
+            "Names of the permissions the role grants, as listed in the Permissions Reference. New permissions "
+            "may be added in future releases."
+        ),
+        examples=[["associations/read", "externals/read"]]
     )
-
-class JSONPatch(BaseModel):
-    """DOCSTRING"""
-
-    op: str
-    path: str
-    value: Any = None
-
-UserUpdate = Annotated[List[JSONPatch], None]
 
 ###################
 #   TOOL MODELS   #
 ###################
 
-class VNetCIDRReq(BaseModel):
-    """DOCSTRING"""
+class VNetCIDRReq(AcceptsDeprecatedNames):
+    """Request body for finding the next available CIDR for a new Virtual Network."""
 
     space: str
-    blocks: List[str]
+    blocks: list[str]
     size: int
-    reverse_search: Optional[bool] = False
-    smallest_cidr: Optional[bool] = False
+    # Deprecated names, remove in v5.0.0
+    reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
+    smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
 
-class SubnetCIDRReq(BaseModel):
-    """DOCSTRING"""
+class SubnetCIDRReq(AcceptsDeprecatedNames):
+    """Request body for finding the next available CIDR for a new subnet within a Virtual Network."""
 
-    vnet_id: str
+    # Deprecated names, remove in v5.0.0
+    vnetId: str = accepts_deprecated_name("vnetId", "vnet_id")
     size: int
-    reverse_search: Optional[bool] = False
-    smallest_cidr: Optional[bool] = False
+    reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
+    smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
 
 class NewSubnetCIDR(BaseModel):
-    """DOCSTRING"""
+    """Response describing an available CIDR for a new subnet within a Virtual Network."""
 
-    vnet_name: str
-    resource_group: str
-    subscription_id: str
+    vnetName: str
+    resourceGroup: str
+    subscriptionId: str
     cidr: str
+
+    # Deprecated names, remove in v5.0.0
+    vnet_name = deprecated_name("vnetName", str)
+    resource_group = deprecated_name("resourceGroup", str)
+    subscription_id = deprecated_name("subscriptionId", str)
 
 class NewVNetCIDR(BaseModel):
-    """DOCSTRING"""
+    """Response describing an available CIDR for a new Virtual Network within a Space/Block."""
 
     space: str
     block: str
     cidr: str
 
-class CIDRContainer(BaseModel):
-    space: str
-    block: str
-
 class CIDRCheckReq(BaseModel):
-    """DOCSTRING"""
+    """Request body for checking whether a CIDR overlaps existing IPAM-managed networks."""
 
     cidr: IPv4Network
 
 class CIDRCheckRes(BaseModel):
-    """DOCSTRING"""
+    """Result describing an existing network that overlaps the requested CIDR.
 
-    name: str
-    id: str
-    resource_group: str
-    subscription_id: UUID
-    tenant_id: UUID
-    prefixes: List[IPv4Network]
-    containers: List[CIDRContainer]
+    For non-admin callers, the identity fields are null when the network isn't associated with a Block.
+    """
+
+    name: str | None
+    id: str | None
+    resourceGroup: str | None
+    subscriptionId: UUID | None
+    tenantId: UUID | None
+    prefixes: list[IPv4Network]
+    containers: list[CIDRContainer]
+
+    # Deprecated names, remove in v5.0.0
+    resource_group = deprecated_name("resourceGroup", str | None)
+    subscription_id = deprecated_name("subscriptionId", UUID | None)
+    tenant_id = deprecated_name("tenantId", UUID | None)
+
+#####################
+#   HEALTH MODELS   #
+#####################
+
+class HealthCheck(BaseModel):
+    """Result of a single dependency health check."""
+
+    ok: bool
+    detail: str | None = None
+
+class Health(BaseModel):
+    """Overall health status with per-dependency check results."""
+
+    ok: bool
+    checks: dict[str, HealthCheck]
 
 #####################
 #   STATUS MODELS   #
 #####################
 
 class ImageDetails(BaseModel):
-    """DOCSTRING"""
+    """Details of the container image the engine is running from."""
 
-    image_id: str
-    image_version: str
-    image_codename: str
-    image_pretty_name: str
+    imageId: str
+    imageVersion: str
+    imageCodename: str
+    imagePrettyName: str
+
+    # Deprecated names, remove in v5.0.0
+    image_id = deprecated_name("imageId", str)
+    image_version = deprecated_name("imageVersion", str)
+    image_codename = deprecated_name("imageCodename", str)
+    image_pretty_name = deprecated_name("imagePrettyName", str)
 
 class Status(BaseModel):
-    """DOCSTRING"""
+    """Runtime status of the engine including version, stack, environment, start time and current time."""
 
     status: str
     version: str
-    container: ImageDetails
+    stack: str
+    environment: str
+    startTime: Timestamp
+    serverTime: Timestamp
+    mode: str | None = Field(
+        default=None,
+        description=(
+            "`production` when serving normally; `upgrading` while the database is prepared for this build;"
+            " `upgradeFailed` when preparing it stopped on an error; `staging` on a deployment slot that"
+            " hasn't been swapped into production; `incompatible` when this build is older than the data."
+            " Every API route except `/api/status` and `/api/health` returns `503` outside `production`."
+            " New modes may be added."
+        )
+    )
+    container: ImageDetails | None = None
+
+####################
+#   ERROR MODELS   #
+####################
+
+class Error(BaseModel):
+    """Error body returned by the global exception handler in ``main.py``."""
+
+    error: str

@@ -1,0 +1,320 @@
+# Conventions & Guardrails
+
+## Overview
+
+Azure IPAM has a handful of places where the obvious approach is the wrong one. This page records them, so you don't have to rediscover each one the hard way. It opens with how Azure IPAM decides what a caller can see, which applies to almost every endpoint.
+
+These are not style preferences. Every entry exists because doing the natural thing produced a bug, a security gap, or documentation that quietly lied. If you are about to remove something described here because it looks redundant, read the relevant entry first.
+
+Each entry covers three things:
+
+- **The rule** — What to do, and what never to do
+- **The reason** — Why the obvious alternative fails
+- **The failure mode** — What you will see when it goes wrong
+
+For setting up an environment to work in, see the [Development](/development/README.md) documentation. For the process of getting a change accepted, see the [Contributing](/contributing/README.md) documentation.
+
+> **NOTE:** Adding a new pattern to this page? Keep the same shape — the rule, the reason and the failure mode. A convention nobody understands is a convention that gets reverted.
+
+## Deciding What a Caller Can See
+
+Azure IPAM often needs a broader view than the person asking to answer a question correctly. Use that broader view to work out the answer, and let the caller's own permissions decide what the response contains.
+
+For example, when a user checks whether a range overlaps anything, Azure IPAM considers every network within its scope, including networks that user can't see in Azure. Otherwise it might report a range as free when it isn't. The user learns that the range is in use, without learning anything about the network using it.
+
+To support this, Azure IPAM reads Azure in one of two ways. It can use its own read-only access, which covers everything within its scope. Or it can act on the caller's behalf through the [on-behalf-of](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-on-behalf-of-flow) flow, which sees only what the caller can see. Which one a request uses depends on what the answer requires, not simply on whether the caller is an administrator.
+
+When you write or change an endpoint:
+
+- **Query with the scope the answer needs.** Every Azure query states its scope with `AzureScope`. Allocation and overlap checks are Azure IPAM's own work, so they use `AzureScope.SYSTEM` and consider every applicable network, including ones the caller can't see. Anything shown to a caller uses the caller's scope from `get_azure_scope`, which is `TENANT` for administrators and `CALLER` otherwise. If a non-admin response would include details of virtual networks that aren't associated with a Block, or of the subnets and endpoints of associated networks, either query with the caller's scope or remove those details.
+- **Withhold details without changing the shape.** Set withheld fields to `null`, and keep every item in a response the same shape. Don't return a different model, or a placeholder such as `"unknown"` that automation would treat as a real value.
+- **Don't use on-behalf-of for service principals.** The flow only works for users. Treat a service principal that isn't an administrator as having no Azure visibility of its own.
+- **Treat Reservation IDs as sensitive.** A Reservation ID is what links a virtual network to its Reservation, so only return it to the user who created the Reservation and to administrators.
+- **Check every endpoint that returns the object.** The Spaces endpoints return Blocks together with their networks, External Networks and Reservations. A restriction on a dedicated endpoint only holds if every other endpoint returning the same data applies it too.
+- **Show the address plan as it's stored.** When the UI displays part of the address plan, such as the networks associated with a Block, take it from an endpoint that returns the plan, not one scoped to the caller's view of Azure. A network the caller can't see in Azure is still part of the plan, and a view built from their Azure resources would show it as missing. For the same reason, `GET /spaces/{space}/blocks/{block}/available` resolves the Block's associated networks with `AzureScope.TENANT`, even when the rest of its list uses the caller's scope.
+- **Keep the tool endpoints stable.** The `/tools` endpoints are designed for automation as much as for people, so keep their responses consistent from release to release.
+
+Together, these keep allocation and overlap answers accurate for everyone, while the details each user sees match their Azure permissions and stay consistent across every endpoint.
+
+For the principles behind these rules, see the [Roles & Permissions](/roles-permissions/README.md#guiding-principles) documentation.
+
+## Declaring Permissions
+
+Never check whether the caller is an administrator, and never hand-write an "admin only" note or a `403` response. Declare the permission a route or decision needs, and let both enforcement and the documentation come from that declaration.
+
+Permissions live in `engine/app/permissions.py`. Each `Permission` is a `resource/action` pair, such as `externals/update`, where the action matches the HTTP method: `read`, `create`, `update` or `delete`. A permission that guards a parameter rather than a method is named for the parameter instead, as `spaces/expand` guards `expand`. The qualifier `/all` means "not just your own", as in `reservations/read/all`. Each `Role` defines a stable `id`, the `name` and `description` shown to people, and the permissions the role holds. `ROLES` lists every role by `id`, and `GET /roles` publishes the same definitions, so the API and the UI describe roles from one place.
+
+A permission exists for each decision the code makes about access, even when every current role holds it. `associations/read` and `externals/read` are held by both roles today, so no one is refused, but they let a future role be denied access without changing any routes. Don't add a permission for something the code doesn't decide, such as reading Spaces or creating your own Reservations.
+
+When a route requires a permission, declare it on the route:
+
+```python
+@router.post(
+    "",
+    summary = "Create New Space",
+    response_model = Space,
+    status_code = 201,
+    dependencies = [Depends(requires(Permission.SPACES_CREATE))]
+)
+async def create_space(...):
+    ...
+```
+
+When only a parameter is restricted, depend on a parameter gate made with `requires_param`. The gate declares the query parameter itself, so your route simply depends on it:
+
+```python
+async def get_spaces(
+    expand: bool = Depends(expand_gate),
+    ...
+):
+```
+
+When a route is open to everyone but what it returns depends on the caller, ask the caller's grants:
+
+```python
+async def get_block_reservation(..., grants: Grants = Depends(get_grants)):
+    if not grants.can(Permission.RESERVATIONS_READ_ALL):
+        ...
+```
+
+The OpenAPI generator in `engine/app/openapi.py` walks each route's dependency tree and annotates what it finds:
+
+- **A route gate** for a permission the User role doesn't hold appends `(Admin Only)` to the operation summary, notes the requirement at the top of its description and attaches a documented `403`.
+- **A parameter gate** appends `(Admin Only)` to the parameter it guards rather than the summary, because the endpoint itself is not restricted. It still notes at the top of the description that some parameters require an administrator, and attaches the `403`.
+
+You can see the result in the [API](/api/README.md) documentation, where admin-restricted operations are labeled in the endpoint list.
+
+Decisions made with `grants.can(...)` inside an open route aren't annotated, because the route itself isn't restricted. Describe what each caller receives in the route's docstring instead, as `cidrCheck` does.
+
+Enforcement and documentation come from a single declaration, so they cannot disagree. The alternative, annotating `responses={403: ...}` by hand on every restricted endpoint, was tried and rejected. That approach leaves roughly 46 pieces of metadata sitting next to, but not derived from, the actual check. The first time someone adds a guard and forgets the annotation, the published API contract is wrong and nothing catches it.
+
+To add a permission, add it to `Permission` with a one-line description in `DESCRIPTIONS`, and to the `permissions` of each role that holds it. To add a parameter gate, create it with `requires_param`. The generator reads the markers these gates carry as it walks the dependency tree, so there is no registry for you to keep in sync.
+
+A role's `id` is part of the API: users report the roles they hold by `id`, and automation can rely on it. Change a role's `name` or `description` freely, but never its `id`.
+
+Marking is best effort and never fatal. If route introspection breaks, most likely after a FastAPI upgrade because it relies on `fastapi.routing.iter_route_contexts`, the engine still serves a valid schema and simply loses the annotations. Watch for this line the first time the API schema is requested, by opening `/api/docs` or `/api/openapi.json` after the engine starts:
+
+```text
+OpenAPI generated successfully (35 admin-marked operations)
+```
+
+A count of `0`, or a `WARNING` that the markings could not be applied, means the generator needs attention. Enforcement is unaffected either way, because the gates are ordinary dependencies.
+
+> **NOTE:** Ownership decisions, such as refusing to cancel another user's Reservation, are made with `grants.can(...)` inside routes that everyone may call. They aren't marked as admin restrictions in the API documentation, because the route itself isn't restricted.
+
+## Authenticating API Endpoints
+
+Never declare `authorization` as a `Header(...)` parameter. Use `Depends(get_token_auth_header)` when a route needs the caller's token.
+
+The OpenAPI specification requires that a header parameter named `Authorization` be ignored. Swagger UI honors that literally, rendering the input box and then silently dropping whatever you type into it when the request is built. The interactive documentation was unusable for this reason, and every **Try it out** call returned a `401` even with a valid token pasted in.
+
+The token is advertised as an `HTTPBearer` security scheme instead, which is what makes the **Authorize** button work. `get_token_auth_header` reads the token from that scheme's credentials, and `validate_token` depends on `get_token_auth_header`, so the scheme is a sub-dependency of the check rather than a separate router dependency:
+
+```python
+async def get_token_auth_header(
+    credentials: HTTPAuthorizationCredentials | None = Security(ipam_security)
+) -> str:
+    ...
+
+async def validate_token(token: str = Depends(get_token_auth_header)):
+    ...
+```
+
+Chaining them this way means an endpoint cannot advertise authentication without also enforcing it. Were the scheme a separate router dependency, a router could declare the padlock and omit the check, producing an endpoint that looks protected in the documentation while accepting every request.
+
+Read the token with `Depends(get_token_auth_header)` rather than parsing the `Authorization` header yourself. FastAPI resolves a dependency once per request, so the token a route receives is exactly the one `validate_token` checked. A separate parser can take a different value from the same header, such as one that isn't trimmed, and pass on a token that was never validated. The scheme is declared with `auto_error=False`, so `get_token_auth_header` decides how a missing token is reported.
+
+For guidance on obtaining a token and calling the API, see the [API](/api/README.md) documentation.
+
+## Naming API Fields
+
+Use camelCase for every name the API exposes: JSON fields, query parameters and path segments, and names clients send or read as values, such as map keys and the paths in a JSON Patch, like a saved view's name. The same applies to the columns an Azure Resource Graph query returns and to the fields the UI adds to API data, since both end up beside the API's own fields.
+
+- **Write acronyms as ordinary words.** Use `privateIp` and `vnetId`, not `privateIP` or `vNetId`. This follows the [Azure REST API Guidelines](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#json-field-name-casing).
+- **Spell out abbreviations.** Use `managementGroupId` and `privateEndpointName`, not `mgId` or `peName`. Keep the Azure terms Azure IPAM already uses throughout its API: `vnet`, `vhub`, `vwan`, `vmss`, `ip`, `id` and `cidr`. `desc` and `resv` are also accepted at this time, as long-standing field names on Spaces, Blocks, External Networks and Reservations, but don't use them as a model for new names.
+- **Keep Resource Graph's own column names.** Project `resourceGroup`, `subscriptionId` and `tenantId` as they are, rather than renaming them.
+- **Keep each language's own style for code.** Python variables and functions follow PEP 8, so only the names that cross the API boundary are camelCase. In the UI, everything is camelCase, apart from values defined elsewhere, such as MSAL error codes.
+
+Clients convert names mechanically, and only words convert cleanly in both directions. A converter turns `vNetName` into `v_net_name`, so a client that maps names by rule, such as the Azure IPAM Terraform provider, reads the wrong field. A published name can't change without breaking that automation, so choose it with this rule before the endpoint is published.
+
+Cosmos DB documents follow the same rules, with one exception. Every document keeps its `tenant_id` field, because `/tenant_id` is the container's partition key path, and changing it means moving every document to a new container. The response models never return it.
+
+> **NOTE:** Some published names, such as `resource_group` on expanded networks, shipped in snake_case before this rule. They're deprecated, and each is marked `remove in v5.0.0` in the code. Until then, response models repeat each old name with `deprecated_name()`, and request models accept it with `accepts_deprecated_name()`. A request model with deprecated names derives from `AcceptsDeprecatedNames`, which rejects a request whose two names have different values. If you ever need to rename a published name, use the same helpers so the old name keeps working until the next major release. The [Deprecated Names](/api/README.md#deprecated-names) section of the API documentation lists them for clients.
+
+## Returning Times
+
+Return every time as an [RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) timestamp in UTC, to the second, such as `2026-12-10T06:37:31Z`, as the [Azure REST API Guidelines](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#json-date-time-is-rfc3339) require, and store it the same way. Declare the field as `Timestamp` from `app/models.py`, which accepts a `datetime`, an RFC 3339 string or a Unix time and returns it in this form. Format any other time with `rfc3339()`, or `timestamp_now()` for the current time, including values that don't pass through a response model, such as `serverTime` in `/api/status`, a time in a notification's `data` and the times stored in Cosmos DB. A date with no time of day is an RFC 3339 full date, such as `2027-03-31`.
+
+Name each one for what it records, following Azure Resource Manager's [common types](https://github.com/Azure/azure-rest-api-specs/blob/main/specification/common-types/resource-management/v5/types.json):
+
+- **When something happened to a record:** End the name in `At`, such as `createdAt`, `settledAt` and `checkedAt`. Azure Resource Manager's `systemData` uses `createdAt` and `lastModifiedAt`.
+- **When a process started or ended:** Use `startTime` and `endTime`, as Azure Resource Manager's operation status does. `serverTime` in `/api/status`, the server's current time, follows the same form.
+- **A date with no time of day:** End the name in `Date`, such as `retirementDate`.
+
+A Unix time reads as a plain number, so a client has to know what it is before it can show it as a date. An RFC 3339 timestamp says what it is, and most languages parse it directly. PowerShell converts it to a `DateTime` without being asked. A time published in the wrong form can't be corrected in place, as a field can't hold a number for old clients and a string for new ones, so the fix needs a new name and a release of overlap.
+
+> **NOTE:** `createdOn` and `settledOn` on Reservations shipped as Unix times before this rule. They're deprecated in favor of `createdAt` and `settledAt`, and computed from them by `deprecated_unix_time()` until they're removed in v5.0.0. The v4 baseline converts the Unix times stored by earlier releases into `createdAt` and `settledAt`.
+
+## HTTP Clients and Sovereign Clouds
+
+Use `aiohttp` for outbound HTTP requests. Both `requests` and `httpx` are banned, and ruff enforces the ban.
+
+`requests` and `httpx` validate TLS against the `certifi` roots bundled with them, so they can't see the sovereign cloud roots that `WEBSITES_INCLUDE_CLOUD_CERTS` adds to the system certificate store, which `aiohttp` uses. Code that uses them passes every commercial cloud test and then fails in secret clouds, where the failure is expensive to diagnose.
+
+The ban lives in `engine/pyproject.toml` under `flake8-tidy-imports.banned-api`, so you will catch it at lint time rather than at deployment time.
+
+## Querying Cosmos DB
+
+Pass every value a query compares against as a parameter, and never build it into the query text. `cosmos_query()` in `engine/app/routers/common/cosmos.py` takes the Cosmos DB SDK's own parameter list:
+
+```python
+await cosmos_query(
+    "SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)",
+    tenant_id,
+    [{"name": "@space", "value": space}]
+)
+```
+
+A parameter reaches Cosmos DB separately from the query and is only ever compared as a value, whatever characters it contains. It also lets Cosmos DB reuse one query plan for every value, rather than compiling a new query each time the text changes. Microsoft's guidance for Cosmos DB recommends parameters for both reasons.
+
+Ruff enforces this with `S608` in `engine/pyproject.toml`, which rejects query text built with `.format()`, an f-string or `+`, so you will catch it at lint time.
+
+## Querying Azure Resource Graph
+
+End every query in `engine/app/routers/argquery.py` with an `order by` on columns that together identify a row. That's the resource ID for a query that returns one row per resource, and the resource ID followed by the subnet and IP addresses for a query that returns one row per IP configuration. Lowercase IDs with `tolower()`, as Azure doesn't keep their capitalization consistent, and wrap `dynamic` values such as `privateIp` in `tostring()` so they sort as text.
+
+When a route combines several queries, keep the combined result in a fixed order too. Collect the results with `asyncio.gather()`, which returns them in the order given, rather than appending each as it finishes. Sort anything read from the Azure SDK instead of Resource Graph, such as Scale Sets outside Azure Public, by the same columns in Python.
+
+Resource Graph returns at most 1,000 rows per request, and `arg_query_helper()` in `engine/app/routers/common/resource_graph.py` fetches the rest page by page. Without an `order by`, Resource Graph doesn't keep the same order from one page to the next, so some rows come back twice and others never come back. The number of rows still matches the total Resource Graph reports, so nothing flags it. Microsoft's guidance on [working with large data sets](https://learn.microsoft.com/azure/governance/resource-graph/concepts/work-with-data) describes unordered results as random and not repeatable.
+
+The failure only appears where a query returns more than 1,000 rows, so it passes every test in a smaller tenant. Where it does appear, a missing virtual network looks deleted, and its address space looks free when a Reservation is allocated. To check a query in a small tenant, run it with `az graph query` and `--first 10`, follow each `--skip-token` to the end, and confirm every row comes back exactly once.
+
+## Validating Names and Descriptions
+
+Check every name and description the API accepts with a rule from `engine/app/routers/common/validation.py`, such as `SPACE_NAME.validate(space.name)` in a handler, or `check=SPACE_DESC` and `error=SPACE_DESC.error` in a PATCH rule. Never write the pattern, the `re` call or the error message into a route.
+
+Each rule pairs a resource type's pattern with its error message, and `validate` raises `400` with that message. Every type has its own pattern constant, such as `SPACE_DESC_REGEX`, even though they all share the same two rules today, so one type can change without affecting the others. Change its message at the same time. The interface checks the same patterns as the user types, from `ui/src/utils/validation.js`, so a change to one file needs the same change to the other.
+
+Each rule compiles its pattern once and matches the whole value with `re.fullmatch`, without `re.IGNORECASE`, for two reasons:
+
+- **`re.match` accepts a trailing newline.** In Python, `$` also matches just before a newline at the end of the string, so with `re.match` a name such as `Prod` followed by a newline passes and is stored with the newline.
+- **`re.IGNORECASE` widens the pattern.** With it, `[a-zA-Z]` also matches a few non-ASCII letters, such as the Kelvin sign, which the interface rejects. The patterns already list both cases.
+
+Make an optional field optional in both places. If the request model declares `desc: str | None = None`, call `validate(req.desc, required=False)`, so a missing value is allowed and any value that's present is checked. If every value must have one, as for Spaces, External Networks, Subnets and Endpoints, declare the field as `str` so that leaving it out returns `422`. A field the model marks optional but the handler always checks fails with `500` when it's left out, and a field the handler doesn't check stores whatever is sent, of any length, in a document shared by every user of the Space.
+
+## Notification Detectors
+
+Raise an exception when a notification detector can't complete its check. Never catch the error and return an empty list.
+
+The notification framework keeps each detector's last successful result and reuses it until the detector's maximum age passes. When a detector raises, the framework keeps that last result and tries again after a delay that doubles with each consecutive failure, starting at the detector's minimum interval and never exceeding its maximum age. It logs the first failure and the recovery, but not the retries in between, so a dependency that stays unreachable, such as GitHub from a network without internet access, costs one attempt per maximum age and one log entry rather than an error on every retry. An empty list means something else entirely: the check ran and found nothing to report. A detector that returns one when it fails is telling the framework that every notification it raised has gone away.
+
+That is exactly what used to happen. The registry and update detectors both caught their own errors, so a brief Azure Resource Manager or GitHub failure hid their notifications until the next successful check, including the critical one for deployments still pulling from the legacy registry.
+
+When an upstream service asks you to wait, as GitHub does after a rate limit, raise `RetryAfter` from `engine/app/notifications/errors.py` with the number of seconds it asked for. Do the same when the service reports a state that will change on its own shortly, as the `update` detector does for a release whose ZIP file hasn't been uploaded yet. The detector won't run again until that time has passed, or until the framework's own retry delay has, whichever is longer, even when someone selects **Refresh**. Don't add your own retries or backoff for an unreachable service. Raise, and let the framework schedule the next attempt.
+
+A condition that retrying won't change is an answer, not a failure. When Key Vault reports that the client secret is missing or disabled, or denies access to it, the `secret_expiry` detector logs a warning once and returns an empty list, because a deployment that doesn't keep its secret in Key Vault has no expiration date to warn about. Any other error from Key Vault still raises.
+
+Register each detector in `engine/app/notifications/detectors/__init__.py` with a maximum age and a minimum interval that suit what it calls. A detector that only reads local state can use `0` for both and run on every request. One that calls an external service should keep well clear of that service's limits, remembering that every engine instance runs its detectors independently. The maximum age also sets the longest a failing detector waits between retries, so choose one you're content to wait for once the service is back.
+
+Open every credential and client a detector creates with `async with`, as `secret_expiry` and `web_client` in `engine/app/notifications/appservice.py` do. The framework cancels a detector that runs past its time limit, and only `async with` closes them then. An Azure credential that's never closed leaves its HTTP session open, which is logged as an error when it's discarded.
+
+When a change made through Azure IPAM itself alters what a detector reports, call `recheck` from `engine/app/notifications` with the detector's name once the change is saved, as the admin endpoints do for the `setup` detector. The notification then reflects the change on the next request rather than after the detector's maximum age, which only has to bound how long another engine instance can lag behind.
+
+Write every notification `message` as a triple-quoted string, however short, wrapped wherever reads best (an f-string if it includes values). Write every `title` as an ordinary single-line string, and keep shared sentences that are inserted into messages, such as `REASON`, as ordinary strings too. Don't split text into adjacent string literals. That style makes every author decide where to break the text, and a missing space at the end of one piece silently runs two words together. The `Notification` model normalizes the text for you: the title is collapsed onto one line, and each paragraph of the message is joined into one, so line breaks and indentation in the source never reach the reader. Separate paragraphs with a blank line. The interface displays them as separate paragraphs.
+
+## Engine Credentials
+
+Create every Azure credential for the Engine app registration with `get_client_credentials()` or `get_obo_credentials()` in `engine/app/routers/common/credentials.py`. Never construct a `ClientSecretCredential` or `OnBehalfOfCredential` yourself.
+
+Those two functions return credentials that classify each sign-in and record its outcome in `engine/app/engine_access.py`. That record is how Azure IPAM tells everyone its client secret has expired, or that Conditional Access is blocking it, without making a single call of its own to find out. It's also how an error response knows whose fault a failure is. A sign-in that bypasses them is invisible to both, and a request made on a user's behalf goes back to telling them *your credentials may be expired or invalid* when the problem is Azure IPAM's own secret, sending them off to fix something that isn't broken.
+
+Resource Graph queries follow the same rule. Run them through `arg_query()` or `arg_query_helper()` in `engine/app/routers/common/resource_graph.py`. `arg_query()` takes a `scope`, and any scope other than `AzureScope.CALLER` runs the query as Azure IPAM itself. `arg_query_helper()` takes the credentials directly, so pass `app_only=True` whenever they're Azure IPAM's own. A successful query as the engine is what proves its Reader role is intact, and a denied one is what reports it missing. Without `app_only`, a missing role is mistaken for a user who simply can't see the resource.
+
+Ruff enforces the first half of this through `banned-api` in `engine/pyproject.toml`, which rejects importing either credential class anywhere except `engine/app/engine_access.py`. Managed identity credentials, used for Cosmos DB, Key Vault and the App Service configuration, belong to a separate identity and aren't affected.
+
+## Container Base Images
+
+Pin each Python base image to a Python version and an operating system release, and nothing finer. `python:3.12-slim-trixie` is the pattern to follow: Python 3.12 on Debian 13, with whatever patch release and security fixes are current when the image is built.
+
+Each of the alternatives fails in its own way. A tag such as `python:3.11-slim` follows whichever Debian release is current, so when Debian 13 came out, Azure IPAM's App Service images quietly moved onto it at their next build without anything in this repository changing. Pin a patch release or an image digest instead, and security fixes stop arriving at all until someone remembers the pin is there. Pinning to the Python version and operating system release sits between the two: routine updates arrive on their own, and the big changes only happen when someone decides they should.
+
+The Function App image is the one exception. Microsoft doesn't publish an operating system variant of `azure-functions/python:4-python3.12-appservice`, so it runs on whichever release Microsoft chooses, Debian 12 at the moment. It's worth checking which one whenever you revisit the images.
+
+The Node image only builds the interface. Its output is copied into the Python image, so it's pinned to a Node version alone. The legacy `ipam-ui` and `ipam-lb` images, still published for Docker Compose deployments, run on `node:22-slim` and `nginx:alpine` and aren't covered by this rule.
+
+Each tag lives in more than one place, and they all need to change together:
+
+- `Dockerfile.deb`, `Dockerfile.rhel` and `Dockerfile.func`, both at the repository root and under `engine/`
+- The `containerMap` in `deploy/deploy.ps1`, `update/update.ps1` and `migrate/migrate.ps1`
+- `engine/Dockerfile.dev` and the engine dev container
+
+The scripts are the easy ones to miss. When they build into a private registry they pass their own image as a build argument, which overrides the default in the Dockerfile, so a script that gets left behind keeps building on the old image. Nothing fails. The only sign is a private deployment running a different Python version or operating system from the published images.
+
+The tags also carry the Python version, so they need to move whenever the `python` value in `engine/app/version.json` does. That file sets the Python version for the rest of Azure IPAM, but an image tag has no way to read it.
+
+There's no need to check the images on a schedule. Revisit them when the Python version is about a year from the end of its App Service support (`az webapp list-runtimes --os-type linux` lists the dates), when the Debian or RHEL release is nearing the end of its own support, or when Microsoft moves the Function App image to a new release.
+
+Before you change a tag, confirm the new one exists for every image, because they don't all follow the same naming. Microsoft publishes the Python 3.11 Function App image with a `-bookworm` suffix, for example, but there's no such tag for 3.12. `docker buildx imagetools inspect <image>` checks a tag without pulling it.
+
+## UI Folders, Imports and Naming
+
+Put code that only one feature uses in that feature's folder, and code that more than one feature uses in a top-level folder under `ui/src`. Import across folders with `@/`, and name files after what they contain.
+
+Each top-level folder holds one kind of code:
+
+- **`api/`:** The client for the Engine API
+- **`app/`:** The Redux store, with the shared state in `app/slices`
+- **`components/`:** UI shared by more than one feature, such as `DraggablePaper` and the AG Grid components in `components/grids`
+- **`config/`:** The settings the interface reads when it starts, and the endpoints for each Azure cloud
+- **`features/`:** One folder for each area of the interface, such as `features/discover` or `features/configure/basics`
+- **`img/`:** The logo, and the icons, each a component
+- **`msal/`:** Sign-in and access tokens
+- **`utils/`:** Helpers shared by more than one feature, such as the CIDR helpers in `ip.js` and the name and description patterns in `validation.js`
+
+Inside a feature, put its dialogs in `dialogs` and its helpers in `utils`, and give any other group of files a folder named for what it holds, such as `features/discover/renderers` for the Discover grids' cell renderers. When a second feature needs something from inside a feature, move it to a top-level folder rather than importing it from the first feature. Code that every feature imports from inside one of them looks as if it belongs to that feature, so it's the first thing broken when that feature is reorganized.
+
+### Imports
+
+Use `@/` for an import that leaves its own feature or top-level folder, such as `import { DataGrid } from "@/components/grids"`, and a relative path for one that stays inside it. `App.jsx` and `index.jsx`, which sit at the root of `ui/src`, use relative paths. Leave the file extension off.
+
+`@/` is `ui/src`, set in `vite.config.js` and in `jsconfig.json`, which lets VS Code follow it. A relative path that climbs out of its folder, such as `../../../../../components/DraggablePaper`, breaks whenever either file moves, and it's hard to tell where it leads. A relative path inside a feature keeps working when the whole feature moves.
+
+Never import from `index.jsx`. It's the entry point, so it imports `App` and through it almost every module, and any module that imports it joins an import cycle with most of the interface. Code that two modules both need, such as the MSAL instance in `msal/msalInstance.js`, belongs in a module of its own.
+
+### Naming
+
+- **Components:** A PascalCase `.jsx` file named after the component it exports, such as `AddBlock.jsx` for `AddBlock`. This includes components that render nothing, such as `Refresh` and `AuthHandler`.
+- **Everything else:** A camelCase `.js` file, including hooks, slices, contexts, constants and helpers, such as `useSavedView.js`, `ipamSlice.js` and `tableContext.js`. ESLint doesn't parse JSX in a `.js` file, so JSX there fails lint. It does apply the React and Rules of Hooks checks to `.js` files, so custom hooks are checked like components.
+- **Folders:** camelCase, such as `dialogs` or `externals`. A folder holding a single component and its supporting files can share the component's PascalCase name, as `components/grids/DataGrid` does with `DataGrid.jsx`, `dataGridContext.js` and `index.js`.
+
+Export only the component from a component file. Smaller components that only it uses, such as a grid's cell renderers, can stay in the file without being exported. Put a helper or constant that another file needs in a `.js` file, in the feature's `utils` folder or in the top-level `utils/` folder. Fast Refresh updates a component in place under `npm start` only when its file exports nothing but components. Any other export makes Vite reload the modules that import the file instead, which can reset the page and lose what you've entered.
+
+Declare a module's constants at the top, after the imports and before any function or component, so they're easy to find and change. A value built from a function in the same file, such as a thunk built with `createAsyncThunk` or a theme built by a helper, goes after that function.
+
+Give every component a name that's unique across the interface and says what it is. A grid or page listing things is the plural noun, such as `Spaces` or `Exclusions`. A dialog is a verb and a noun, such as `AddSpace`, `DeleteBlock` or `ManageEndpoints`, with *Add*, *Edit* and *Delete* for a single item and *Manage* for several. Leave out context the folder already gives, so the dialogs in `features/configure/externals` are `AddNetwork` and `AddSubnet`, not `AddExtNetwork`. Don't reuse the name of a library component the file imports, which is why the drawer is `NavDrawer` alongside MUI's `Drawer`. Two components with the same name can't be told apart in React DevTools or in a search.
+
+Match the case of a file exactly in every import. Windows and macOS ignore case in file names and Linux doesn't, so an import of `./dialogs/addBlock` for `AddBlock.jsx` works under `npm start` on Windows and then fails the build in the Linux containers and in the **Lint & Build Checks** CI job.
+
+Rename a file with `git mv` when only the case changes, rather than in File Explorer or your editor. Git on Windows ignores case by default, so it doesn't notice a rename made outside it. `git status` shows no change, and Git keeps the old name, which is the name a Linux checkout gets:
+
+```powershell
+git mv ./dialogs/addBlock.jsx ./dialogs/AddBlock.jsx
+```
+
+## AG Grid Tables
+
+Set up every grid through `ui/src/components/grids/agGridSetup.js`, and use only what AG Grid Community provides. Import the module from any component that renders `AgGridReact`, as `DataGrid.jsx`, `ConfigureGrid.jsx` and `ManageEndpoints.jsx` do. Never register AG Grid modules anywhere else.
+
+`agGridSetup.js` registers `AllCommunityModule` once for every grid, before the first one is created. A grid that renders before any module is registered still shows its rows, but the features that need a module don't work, such as row selection and column filters. The only sign is error #200 in the browser console. Registering in one shared module means no grid depends on another having rendered first.
+
+Don't set properties or use features that belong to an AG Grid Enterprise module. The Community package ignores Enterprise properties, such as `suppressColumnsToolPanel` and `cellSelection`, without a warning, so they look like configuration that does something when it doesn't. The [Column Options Reference](https://www.ag-grid.com/react-data-grid/column-properties/) and the [Grid Options Reference](https://www.ag-grid.com/react-data-grid/grid-options/) name the module each property needs, and nothing from `ag-grid-enterprise` is available. AG Grid's Columns Tool Panel is one of those features, which is why `DataGrid.jsx` builds its own **Manage Columns** menu with `getAllGridColumns()` and `getDisplayNameForColumn()`.
+
+Style grids with the Theming API, through the `theme` grid option. Never add an `ag-theme-*` class or a `data-ag-theme-mode` attribute to a grid's container. The class belongs to AG Grid's legacy CSS themes, and the Theming API doesn't style anything through it. CSS written against it only works while some container still has the class, so target AG Grid's own class names instead, such as `.ag-row-hover`.
+
+The attribute only works on `<html>`, `<body>` or an element with the `ag-theme-mode` class. On a grid's container it has no effect, and the grid follows the attribute on `<body>`, or stays in light mode if there isn't one. `App.jsx` sets it on `<body>` from the dark mode setting, which switches every grid between the light and dark modes of its theme, as described in [Theme Modes](https://www.ag-grid.com/react-data-grid/theming-colors/#theme-modes). The row hover rules in `ui/src/index.css` read the same attribute.
+
+Give every grid one of the themes in `ui/src/components/grids/gridTheme.js`: `gridTheme`, or `gridThemeNoBorder` for a grid inside a container that draws its own border. Don't build a theme inside a component. A theme built there is a new object on every render unless it's memoized, and each copy is one more place for the grids to drift apart.
+
+Draw any border beside a grid, such as a title bar or a frame around it, in the `border.grid` color from the MUI theme: `borderColor: 'border.grid'` in `sx`, or `theme.palette.border.grid` in `styled()`. `App.jsx` and `gridTheme.js` both take that color from `GRID_BORDER_COLORS`, so these borders always match the grid's own. A hard-coded color only suits one mode. `rgb(224, 224, 224)`, for example, matches the grid in light mode, but in dark mode it's far brighter than the grid's border, so the title bar looks thicker than the grid below it. For borders that aren't next to a grid, use MUI's `divider` color.
+
+`agGridSetup.js` also turns on AG Grid's [Development Validation](https://www.ag-grid.com/react-data-grid/dev-validation/) while you run the interface with `npm start`. AG Grid then reports a misconfigured grid in full, in the browser console and in an overlay on the grid itself. Vite leaves the validations out of production builds, so they never reach a deployment.

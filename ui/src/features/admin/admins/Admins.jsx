@@ -1,0 +1,489 @@
+import { createContext, Fragment, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDispatch } from 'react-redux';
+import { styled } from '@mui/material/styles';
+
+import { useSnackbar } from 'notistack';
+
+import { isEqual, throttle } from 'lodash-es';
+
+import { DataGrid } from "@/components/grids";
+import AutocompleteWidePopper from "@/components/AutocompleteWidePopper";
+
+import {
+  Box,
+  Tooltip,
+  IconButton,
+  Autocomplete,
+  TextField,
+  CircularProgress,
+  Typography,
+  Button
+}  from "@mui/material";
+
+import {
+  Person,
+  Apps,
+  QuestionMark,
+  PersonSearch,
+  SaveAlt,
+  HighlightOff
+} from "@mui/icons-material";
+
+import Shrug from "@/img/pam/Shrug";
+
+import {
+  getAdmins,
+  replaceAdmins
+} from "@/api/ipamAPI";
+
+import { getMeAsync } from "@/app/slices/ipamSlice";
+import { fetchNotificationsAsync } from "@/features/notifications/notificationsSlice";
+
+import {
+  callMsGraphUsersFilter,
+  callMsGraphPrincipalsFilter
+} from "@/msal/graph";
+
+const AdminContext = createContext({});
+
+// Page Styles
+
+const Wrapper = styled("div")(({ theme }) => ({
+  display: "flex",
+  flexGrow: 1,
+  height: "calc(100vh - 160px)"
+}));
+
+const MainBody = styled("div")({
+  display: "flex",
+  height: "100%",
+  width: "100%",
+  flexDirection: "column",
+});
+
+const FloatingHeader = styled("div")(({ theme }) => ({
+  ...theme.typography.h6,
+  display: "flex",
+  flexDirection: "row",
+  height: "7%",
+  width: "100%",
+  border: `1px solid ${theme.palette.border.grid}`,
+  borderRadius: "4px",
+  marginBottom: theme.spacing(3)
+}));
+
+const HeaderTitle = styled("div")(({ theme }) => ({
+  ...theme.typography.h6,
+  width: "30%",
+  textAlign: "center",
+  alignSelf: "center",
+}));
+
+const DataSection = styled("div")(({ theme }) => ({
+  display: "flex",
+  flexDirection: "column",
+  height: "100%",
+  width: "100%",
+  borderRadius: "4px",
+  // marginBottom: theme.spacing(1.5)
+}));
+
+// Grid Styles
+
+const GridBody = styled("div")({
+  height: "100%",
+  width: "100%"
+});
+
+function RenderDelete(props) {
+  const { data } = props;
+  const { admins, setAdmins, selectedId } = use(AdminContext);
+
+  const flexCenter = {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center"
+  }
+
+  return (
+    <Tooltip title="Delete">
+      <span style={{...flexCenter}}>
+        <IconButton
+          color="error"
+          sx={{
+            padding: 0,
+            display: (data.id === selectedId) ? "flex" : "none"
+          }}
+          disableFocusRipple
+          disableTouchRipple
+          disableRipple
+          onClick={() => setAdmins(admins.filter(x => x.id !== data.id))}
+        >
+          <HighlightOff />
+        </IconButton>
+      </span>
+    </Tooltip>
+  );
+}
+
+function RenderType(props) {
+  const { value } = props;
+
+  const flexCenter = {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center"
+  }
+
+  const typeMap = {
+    "User": {
+      title: "User",
+      icon: <Person />
+    },
+    "Principal" : {
+      title: "Principal",
+      icon: <Apps />
+    }
+  };
+
+  return (
+    <Tooltip title={ typeMap[value]?.title || "Unknown" }>
+      <span style={{...flexCenter}}>
+        { typeMap[value]?.icon || <QuestionMark />}
+      </span>
+    </Tooltip>
+  );
+}
+
+function TypeHeaderComponent() {
+  return (
+    <span style={{ display: "flex", height: "100%", width: "100%", alignItems: "center", justifyContent: "center" }}>
+      <PersonSearch />
+    </span>
+  );
+}
+
+export default function Admins() {
+  const { enqueueSnackbar } = useSnackbar();
+  const dispatch = useDispatch();
+
+  const [admins, setAdmins] = useState(null);
+  const [loadedAdmins, setLoadedAdmins] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const [open, setOpen] = useState(false);
+  const [options, setOptions] = useState(null);
+  const [input, setInput] = useState("");
+  const [selected, setSelected] = useState(null);
+  const [sending, setSending] = useState(false);
+
+  const [appSearch, setAppSearch] = useState(false);
+
+  const adminLoadedRef = useRef(false);
+
+  const columns = useMemo(() => [
+    {
+      field: "type",
+      headerName: "",
+      headerComponent: TypeHeaderComponent,
+      width: 50,
+      minWidth: 50,
+      maxWidth: 50,
+      resizable: false,
+      sortable: false,
+      filter: false,
+      suppressMovable: true,
+      suppressSizeToFit: true,
+      suppressAutoSize: true,
+      cellRenderer: RenderType,
+      cellStyle: { display: "flex", alignItems: "center", justifyContent: "center" }
+    },
+    { field: "name", headerName: "Name", flex: 0.5, filter: true },
+    { field: "email", headerName: "Email", flex: 1, filter: true, valueFormatter: (params) => params.value || "N/A" },
+    { field: "id", headerName: "Object ID", flex: 0.75, filter: true }
+  ], []);
+
+  const actionsCellRenderer = useCallback((params) => {
+    return <RenderDelete data={params.data} />;
+  }, []);
+
+  const usersLoading = open && !options;
+  const unchanged = isEqual(admins, loadedAdmins);
+
+  const SearchUsers = useCallback((nameFilter) => {
+    (async () => {
+      try {
+        setOptions(null);
+        const userData = appSearch ? await callMsGraphPrincipalsFilter(nameFilter) : await callMsGraphUsersFilter(nameFilter);
+        setOptions(userData.value);
+      } catch (e) {
+        console.log("ERROR");
+        console.log("------------------");
+        console.log(e);
+        console.log("------------------");
+        enqueueSnackbar(e.message, { variant: "error" });
+      }
+    })();
+  }, [appSearch, enqueueSnackbar]);
+
+  const fetchUsers = useMemo(() => throttle((input) => SearchUsers(input), 500), [SearchUsers]);
+
+  const refreshData = useCallback(() => {
+    (async () => {
+      try {
+        const data = await getAdmins();
+        setAdmins(data);
+        setLoadedAdmins(data);
+      } catch (e) {
+        console.log("ERROR");
+        console.log("------------------");
+        console.log(e);
+        console.log("------------------");
+        enqueueSnackbar("Error fetching admins", { variant: "error" });
+      }
+    })();
+  }, [enqueueSnackbar]);
+
+  useEffect(() => {
+    if(!adminLoadedRef.current) {
+      adminLoadedRef.current = true;
+
+      refreshData();
+    }
+  }, [refreshData]);
+
+  useEffect(() => {
+    if(open) {
+      let active = true;
+
+      if (active) {
+        fetchUsers(input);
+      }
+
+      return () => {
+        active = false;
+      };
+    }
+  }, [open, input, fetchUsers]);
+
+  useEffect(() => {
+    if (!open) {
+      setOptions(null);
+    }
+  }, [input, open]);
+
+  useEffect(() => {
+    admins && setLoading(false);
+  }, [admins]);
+
+  function onSave() {
+    (async () => {
+      try {
+        setSending(true);
+        await replaceAdmins(admins);
+        enqueueSnackbar("Successfully updated admins", { variant: "success" });
+        refreshData();
+        // Changing the admins can end or start setup mode, and change the caller's own role.
+        dispatch(fetchNotificationsAsync());
+        dispatch(getMeAsync());
+      } catch (e) {
+        console.log("ERROR");
+        console.log("------------------");
+        console.log(e);
+        console.log("------------------");
+        enqueueSnackbar(e.message, { variant: "error" });
+      } finally {
+        setSending(false);
+      }
+    })();
+  }
+
+  function handleAdd(user) {
+    let newAdmin = {
+      type: appSearch ? "Principal" : "User",
+      name: user.displayName,
+      id: user.id,
+      email: appSearch ? null : user.userPrincipalName,
+    };
+
+    if(!admins.find(obj => { return obj.id === user.id })) {
+      setAdmins((admins) => [...admins, newAdmin]);
+    } else {
+      console.log("Admin already added!");
+      enqueueSnackbar('Admin already added!', { variant: 'error' });
+    }
+
+    setSelected(null);
+  }
+
+  const toggleAppSearch = () => {
+    setAppSearch((current) => !current);
+  };
+
+  const handleRowClicked = useCallback((event) => {
+    const data = event.data;
+    setSelectedId(prevId => prevId === data.id ? null : data.id);
+  }, []);
+
+  const noRowsOverlay = useMemo(() => {
+    return (
+      <Fragment>
+        <Shrug />
+        <Typography
+          variant="overline"
+          sx={{
+            display: "block",
+            mt: 1
+          }}>
+          Nothing yet...
+        </Typography>
+      </Fragment>
+    );
+  }, []);
+
+  return (
+    <AdminContext value={{ admins, setAdmins, selectedId }}>
+      <Wrapper>
+        <MainBody>
+          <FloatingHeader>
+            <Box sx={{ display: "flex", alignItems: "center", width: "35%", p: 0.5 }}>
+              <Tooltip
+                title={ appSearch ? "Service Principals" : "Users" }
+                arrow
+                slotProps={{
+                  popper: {
+                    sx: {
+                        "& .MuiTooltip-tooltip": {
+                          left: appSearch ? "32px" : "8px"
+                        },
+                        "& .MuiTooltip-arrow": {
+                          left: appSearch ? "-32px !important" : "-8px !important"
+                        }
+                    }
+                  }
+                }}
+              >
+                {/* <IconButton onClick={toggleAppSearch} color="primary">
+                  { appSearch ? <Apps /> : <Person /> }
+                </IconButton> */}
+                <Button
+                  variant="outlined"
+                  size="large"
+                  startIcon={ appSearch ? <Apps /> : <Person /> }
+                  onClick={toggleAppSearch}
+                  sx={[
+                    {
+                      borderRight: "unset",
+                      borderRadius: "4px 0px 0px 4px",
+                      // MUI's outline color for inputs, so the button matches the search box beside it
+                      borderColor: "rgba(0, 0, 0, 0.23)",
+                      padding: "8px",
+                      left: "1px",
+                      minWidth: "unset",
+                      "& .MuiButton-startIcon": { margin: "unset" }
+                    },
+                    (theme) => theme.applyStyles("dark", {
+                      borderColor: "rgba(255, 255, 255, 0.23)"
+                    })
+                  ]}
+                />
+              </Tooltip>
+              <Autocomplete
+                size="small"
+                autoHighlight
+                blurOnSelect={true}
+                forcePopupIcon={false}
+                sx={{
+                  // ml: 2,
+                  width: 300
+                }}
+                open={open}
+                value={selected}
+                onOpen={() => {
+                  setOpen(true);
+                }}
+                onClose={() => {
+                  setOpen(false);
+                }}
+                onInputChange={(event, newInput) => {
+                  setInput(newInput);
+                }}
+                onChange={(event, newValue) => {
+                  newValue ? handleAdd(newValue) : setSelected(null);
+                }}
+                isOptionEqualToValue={(option, value) => option.displayName === value.displayName}
+                getOptionLabel={(option) => appSearch ? `${option.displayName} (${option.appId})` : `${option.displayName} (${option.userPrincipalName})`}
+                options={options || []}
+                loading={usersLoading}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label={ appSearch ? "Principal Search" : "User Search" }
+                    slotProps={{
+                      ...params.slotProps,
+
+                      input: {
+                        ...params.slotProps.input,
+                        endAdornment: (
+                          <Fragment>
+                            {usersLoading ? <CircularProgress color="inherit" size={20} /> : null}
+                            {params.slotProps.input.endAdornment}
+                          </Fragment>
+                        ),
+                        style: {
+                          borderRadius: "0px 4px 4px 0px"
+                        }
+                      }
+                    }}
+                  />
+                )}
+                slots={{
+                  popper: AutocompleteWidePopper
+                }}
+              />
+            </Box>
+            <HeaderTitle>Admin Users</HeaderTitle>
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "flex-end",
+                alignItems: "center",
+                width: "35%",
+                ml: 2,
+                mr: 2
+              }}>
+              <Tooltip title="Save" >
+                <IconButton
+                  color="primary"
+                  aria-label="Save"
+                  component="span"
+                  style={{
+                    visibility: unchanged ? 'hidden' : 'visible'
+                  }}
+                  disabled={sending}
+                  onClick={onSave}
+                >
+                  <SaveAlt />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          </FloatingHeader>
+          <DataSection>
+            <GridBody>
+              <DataGrid
+                viewSettingKey="admins"
+                rowData={admins}
+                columnDefs={columns}
+                isLoading={loading || sending}
+                noRowsOverlay={noRowsOverlay}
+                onRowClicked={handleRowClicked}
+                actionsCellRenderer={actionsCellRenderer}
+              />
+            </GridBody>
+          </DataSection>
+        </MainBody>
+      </Wrapper>
+    </AdminContext>
+  );
+}

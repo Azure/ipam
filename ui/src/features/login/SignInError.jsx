@@ -1,0 +1,154 @@
+import { useEffect, useState } from "react";
+
+import {
+  Box,
+  Button,
+  Paper,
+  Stack,
+  Typography,
+} from "@mui/material";
+
+import {
+  Check as CheckIcon,
+  ContentCopy as ContentCopyIcon,
+  OpenInNew as OpenInNewIcon,
+} from "@mui/icons-material";
+
+import { BrowserAuthErrorCodes } from "@azure/msal-browser";
+import { visuallyHidden } from "@mui/utils";
+
+const TROUBLESHOOTING_URL = "https://azure.github.io/ipam/#/troubleshooting/README";
+
+// Errors that can clear up without an administrator. server_error and temporarily_unavailable are the
+// OAuth error codes Microsoft Entra ID returns for temporary conditions, and the others are MSAL's network
+// failures. This checks error codes, not AADSTS numbers or messages, which Microsoft says can change at
+// any time.
+const TRANSIENT_ERRORS = new Set([
+  "server_error",
+  "temporarily_unavailable",
+  BrowserAuthErrorCodes.noNetworkConnectivity,
+  BrowserAuthErrorCodes.postRequestFailed,
+  BrowserAuthErrorCodes.getRequestFailed,
+]);
+
+const COPY_RESET_MS = 2000;
+
+const COPY_STATUS = {
+  copied: "Details copied to the clipboard",
+  failed: "Unable to copy the details to the clipboard",
+};
+
+/**
+ * Shown in place of the app when signing in fails, either when Microsoft Entra ID returns an error
+ * from sign-in or when signing in again during a session can't start, instead of a redirect that
+ * would repeat it. Microsoft's error text is meant for administrators, so it's kept in a separate
+ * box below a message for the user. A user who leaves Microsoft Entra ID without signing in
+ * sees only a prompt to try again.
+ */
+function SignInError({ error }) {
+  const [copyState, setCopyState] = useState(null);
+
+  const errorCode = error?.errorCode || error?.name || "unknown_error";
+  const errorMessage = error?.errorMessage || error?.message || "";
+  const details = errorMessage ? `${errorCode}\n${errorMessage}` : errorCode;
+  const transient = TRANSIENT_ERRORS.has(errorCode);
+  const canceled = errorCode === BrowserAuthErrorCodes.userCancelled;
+
+  useEffect(() => {
+    if (!copyState) {
+      return;
+    }
+
+    const timer = setTimeout(() => setCopyState(null), COPY_RESET_MS);
+
+    return () => clearTimeout(timer);
+  }, [copyState]);
+
+  const handleCopy = async () => {
+    try {
+      await window.navigator.clipboard.writeText(details);
+      setCopyState("copied");
+    } catch (e) {
+      console.error("Unable to copy the sign-in error details", e);
+      setCopyState("failed");
+    }
+  };
+
+  // A reload starts sign-in again from the beginning. MSAL keeps the result of the failed
+  // redirect for as long as the page is open, so retrying without a reload fails straight away.
+  const handleRetry = () => {
+    window.location.reload();
+  };
+
+  if (canceled) {
+    return (
+      <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', px: 2, py: 4 }}>
+        <Box sx={{ maxWidth: 720, width: '100%', textAlign: 'center' }}>
+          <Typography variant="h3" gutterBottom component="h1">
+            Sign-in canceled
+          </Typography>
+          <Typography variant="body1" component="p" sx={{ mb: 3 }}>
+            Authentication with Microsoft Entra ID was not completed. Please try again to continue using Azure IPAM.
+          </Typography>
+          <Button variant="contained" onClick={handleRetry}>
+            Try again
+          </Button>
+        </Box>
+      </Box>
+    );
+  }
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', px: 2, py: 4 }}>
+      <Box sx={{ maxWidth: 720, width: '100%', textAlign: 'center' }}>
+        <Typography variant="h3" gutterBottom component="h1">
+          Unable to sign in
+        </Typography>
+        <Typography variant="body1" component="p" sx={{ mb: 3 }}>
+          {transient
+            ? "Microsoft Entra ID is temporarily unable to sign you in to Azure IPAM. Please try again in a few minutes. If the problem persists, contact your administrator."
+            : "Microsoft Entra ID could not sign you in to Azure IPAM. Please contact your administrator and provide the details below."}
+        </Typography>
+        <Paper variant="outlined" sx={{ textAlign: 'left', p: 2, mb: 3 }}>
+          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+            <Typography variant="subtitle2" component="h2">
+              Details for your administrator
+            </Typography>
+            <Button
+              size="small"
+              color={copyState === "failed" ? "error" : "primary"}
+              startIcon={copyState === "copied" ? <CheckIcon /> : <ContentCopyIcon />}
+              onClick={handleCopy}
+            >
+              {copyState === "copied" ? "Copied" : copyState === "failed" ? "Unable to copy" : "Copy"}
+            </Button>
+            {/* Announces the result of Copy to screen readers, which don't reliably read a changed button label */}
+            <Box component="span" role="status" sx={visuallyHidden}>
+              {copyState ? COPY_STATUS[copyState] : ""}
+            </Box>
+          </Stack>
+          <Typography variant="body2" component="pre" sx={{ m: 0, fontFamily: 'monospace', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+            {details}
+          </Typography>
+        </Paper>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ justifyContent: 'center', alignItems: { xs: 'stretch', sm: 'center' } }}>
+          <Button variant="contained" onClick={handleRetry}>
+            Try again
+          </Button>
+          <Button
+            variant="outlined"
+            endIcon={<OpenInNewIcon />}
+            href={TROUBLESHOOTING_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Troubleshooting guide
+            <Box component="span" sx={visuallyHidden}> (opens in a new tab)</Box>
+          </Button>
+        </Stack>
+      </Box>
+    </Box>
+  );
+}
+
+export default SignInError;

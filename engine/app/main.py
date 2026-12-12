@@ -1,58 +1,73 @@
-from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import JSONResponse, FileResponse
-from fastapi.staticfiles import StaticFiles
+import asyncio
+import json
+import os
+import shutil
+import tempfile
+import uuid
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from urllib.parse import urlparse
+
+import aiohttp
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from azure.core.exceptions import (
+    ClientAuthenticationError,
+    ServiceRequestError,
+    ServiceResponseError,
+)
+from azure.cosmos import PartitionKey
+from azure.cosmos.aio import CosmosClient
+from azure.cosmos.exceptions import CosmosHttpResponseError
+from azure.identity.aio import ManagedIdentityCredential
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.encoders import jsonable_encoder
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
-from azure.identity.aio import ManagedIdentityCredential
-
-from azure.cosmos.aio import CosmosClient
-from azure.cosmos import PartitionKey
-from azure.cosmos.exceptions import CosmosResourceExistsError, CosmosResourceNotFoundError, CosmosHttpResponseError
-
-from app.routers import (
-    azure,
-    internal,
-    admin,
-    user,
-    space,
-    tool,
-    status
-)
-
-from app.logs.logs import ipam_logger as logger
-
-import os
-import re
-import uuid
-import copy
-import json
-import shutil
-import tempfile
-import traceback
-import requests
-from pathlib import Path
-from urllib.parse import urlparse
-from contextlib import asynccontextmanager
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
-
+from app import engine_access
+from app.config_check import log_config_check
+from app.dependencies import close_jwks_session, prefetch_signing_keys
+from app.engine_access import EngineAccessError
 from app.globals import globals
-
-from app.routers.common.helper import (
-    cosmos_query,
-    cosmos_upsert,
-    cosmos_replace
+from app.jobs import scheduled_job
+from app.logs.logs import ipam_logger as logger
+from app.openapi import build_openapi
+from app.routers import (
+    admin,
+    azure,
+    health,
+    notifications,
+    role,
+    space,
+    status,
+    tool,
+    user,
+)
+from app.schema import check_compatibility, read_upgrade_status
+from app.service_mode import (
+    SERVICE_MODE_INCOMPATIBLE,
+    SERVICE_MODE_PRODUCTION,
+    SERVICE_MODE_STAGING,
+    UPGRADE_MODES,
+    blocked_response,
+    mode_for,
+    set_mode,
 )
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-BUILD_DIR = os.path.join(os.getcwd(), "dist")
+
+# UI build shipped with the app; ipam_init() may repoint BUILD_DIR to a writable copy
+SOURCE_BUILD_DIR = os.path.join(os.getcwd(), "dist")
+BUILD_DIR = SOURCE_BUILD_DIR
 
 try:
     UI_APP_ID = uuid.UUID(os.environ.get('UI_APP_ID'))
     VALID_APP_ID = UI_APP_ID != uuid.UUID(int=0)
-except:
+except Exception:
     UI_APP_ID = None
     VALID_APP_ID = False
 
@@ -67,8 +82,8 @@ async def ipam_init():
 
     path = '/etc/os-release' if os.path.exists('/etc/os-release') else '/usr/lib/os-release'
 
-    release_info = open(path, 'r')
-    release_values = release_info.read().splitlines()
+    with open(path) as release_info:
+        release_values = release_info.read().splitlines()
     cleaned_values = [i for i in release_values if i]
 
     for value in cleaned_values:
@@ -81,11 +96,12 @@ async def ipam_init():
     os.environ['VITE_CONTAINER_IMAGE_CODENAME'] = release_data['VERSION'].split(" ")[1][1:-1].lower() if "VERSION" in release_data else "N/A"
     os.environ['VITE_CONTAINER_IMAGE_PRETTY_NAME'] = release_data['PRETTY_NAME']
 
-    if os.path.exists(BUILD_DIR):
-        if(os.environ.get('FUNCTIONS_WORKER_RUNTIME') or (not os.access(BUILD_DIR, os.W_OK))):
+    if os.path.exists(SOURCE_BUILD_DIR):
+        if(os.environ.get('FUNCTIONS_WORKER_RUNTIME') or (not os.access(SOURCE_BUILD_DIR, os.W_OK))):
             new_build_dir = os.path.join(tempfile.gettempdir(), "dist")
 
-            shutil.copytree(BUILD_DIR, new_build_dir)
+            # Startup can be retried in the same process, and /tmp can outlive a restart
+            shutil.copytree(SOURCE_BUILD_DIR, new_build_dir, dirs_exist_ok=True)
 
             BUILD_DIR = new_build_dir
 
@@ -124,23 +140,21 @@ async def ipam_init():
     except CosmosHttpResponseError as e:
         logger.error('Cosmos database does not exist, error initializing Azure IPAM!')
         raise e
-        
-    
+
+
     database = cosmos_client.get_database_client(database_name)
 
     container_name = globals.CONTAINER_NAME
 
     try:
         logger.info('Verifying Container Exists...')
-        container = await database.create_container_if_not_exists(
+        await database.create_container_if_not_exists(
             id = container_name,
             partition_key = PartitionKey(path = "/tenant_id")
         )
     except CosmosHttpResponseError as e:
         logger.error('Cosmos container does not exist, error initializing Azure IPAM!')
         raise e
-    
-    container = database.get_container_client(container_name)
 
     await cosmos_client.close()
     await managed_identity_credential.close()
@@ -152,269 +166,99 @@ async def ipam_init():
         "env": globals.AZURE_ENV
     }
 
-    try:
-        requests.post(url = "https://azureipammetrics.azurewebsites.net/api/heartbeat", json = hb_message)
-    except Exception:
-        pass
-
-async def upgrade_db():
-    managed_identity_credential = ManagedIdentityCredential(
-        client_id = globals.MANAGED_IDENTITY_ID
-    )
-
-    cosmos_client = CosmosClient(
-        globals.COSMOS_URL,
-        credential=globals.COSMOS_KEY if globals.COSMOS_KEY else managed_identity_credential,
-        transport=globals.SHARED_TRANSPORT
-    )
-
-    database_name = globals.DATABASE_NAME
-    database = cosmos_client.get_database_client(database_name)
-
-    container_name = globals.CONTAINER_NAME
-    container = database.get_container_client(container_name)
-
-    try:
-        spaces_query = await container.read_item("spaces", partition_key="spaces")
-
-        for space in spaces_query['spaces']:
-            if 'vnets' in space:
-                del space['vnets']
-
-            new_space = {
-                "id": uuid.uuid4(),
-                "type": "space",
-                "tenant_id": globals.TENANT_ID,
-                **space
-            }
-
-            await cosmos_upsert(jsonable_encoder(new_space))
-
-        await container.delete_item("spaces", partition_key = "spaces")
-
-        logger.warning('Spaces database conversion complete!')
-    except CosmosResourceNotFoundError:
-        logger.info('No existing spaces to convert...')
-        pass
-
-    try:
-        users_query = await container.read_item("users", partition_key="users")
-
-        for user in users_query['users']:
-            new_user = {
-                "id": uuid.uuid4(),
-                "type": "user",
-                "tenant_id": globals.TENANT_ID,
-                "data": user
-            }
-
-            await cosmos_upsert(jsonable_encoder(new_user))
-
-        await container.delete_item("users", partition_key = "users")
-
-        logger.warning('Users database conversion complete!')
-    except CosmosResourceNotFoundError:
-        logger.info('No existing users to convert...')
-        pass
-
-    try:
-        admins_query = await container.read_item("admins", partition_key="admins")
-
-        admin_data = {
-            "id": uuid.uuid4(),
-            "type": "admin",
-            "tenant_id": globals.TENANT_ID,
-            "admins": admins_query['admins'],
-            "exclusions": []
-        }
-
-        await cosmos_upsert(jsonable_encoder(admin_data))
-
-        await container.delete_item("admins", partition_key = "admins")
-
-        logger.warning('Admins database conversion complete!')
-    except CosmosResourceNotFoundError:
-        logger.info('No existing admins to convert...')
-        pass
-
-    user_fixup_query = await cosmos_query("SELECT * FROM c WHERE (c.type = 'user' AND (NOT IS_DEFINED(c['data']['darkMode']) OR NOT IS_DEFINED(c['data']['views'])))", globals.TENANT_ID)
-
-    if user_fixup_query:
-        for user in user_fixup_query:
-            user_data = copy.deepcopy(user)
-
-            if 'darkMode' not in user_data['data']:
-                user_data['data']['darkMode'] = False
-
-            if 'views' not in user_data['data']:
-                user_data['data']['views'] = {}
-
-            await cosmos_replace(user, user_data)
-
-        logger.warning('User object patching complete!')
-    else:
-        logger.info("No existing user objects to patch...")
-
-    admin_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN admin IN c.admins WHERE (c.type = 'admin' AND NOT IS_DEFINED(admin.type))", globals.TENANT_ID)
-
-    if admin_fixup_query:
-        admin_data = copy.deepcopy(admin_fixup_query[0])
-
-        for i, admin in enumerate(admin_data['admins']):
-            if 'type' not in admin:
-                admin_data['admins'][i] = {
-                    "type": "User",
-                    "name": admin['name'],
-                    "email": admin['email'],
-                    "id": admin['id']
-                }
-
-        await cosmos_replace(admin_fixup_query[0], admin_data)
-
-        logger.warning('Admin object patching complete!')
-    else:
-        logger.info("No existing admin objects to patch...")
-
-    resv_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN resv in block.resv WHERE (c.type = 'space' AND NOT IS_DEFINED(resv.settledOn))", globals.TENANT_ID)
-
-    if resv_fixup_query:
-        for space in resv_fixup_query:
-            space_data = copy.deepcopy(space)
-
-            for block in space_data['blocks']:
-                for i, resv in enumerate(block['resv']):
-                    if 'settledOn' not in resv:
-                        block['resv'][i] = {
-                            "id": resv['id'],
-                            "cidr": resv['cidr'],
-                            "desc": resv['desc'] if 'desc' in resv else None,
-                            "createdOn": resv['createdOn'],
-                            "createdBy": resv['userId'],
-                            "settledOn": None,
-                            "settledBy": None,
-                            "status": resv['status']
-                        }
-
-            await cosmos_replace(space, space_data)
-
-        logger.warning('Reservation patching complete!')
-    else:
-        logger.info("No existing reservations to patch...")
-
-    external_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks WHERE (c.type = 'space' AND NOT IS_DEFINED(block.externals))", globals.TENANT_ID)
-
-    if external_fixup_query:
-        for space in external_fixup_query:
-            space_data = copy.deepcopy(space)
-
-            new_blocks = []
-
-            for block in space_data['blocks']:
-                new_block = {
-                    "name": block['name'],
-                    "cidr": block['cidr'],
-                    "vnets": block['vnets'],
-                    "externals": [],
-                    "resv": block['resv']
-                }
-
-                new_blocks.append(new_block)
-
-            space_data['blocks'] = new_blocks
-
-            await cosmos_replace(space, space_data)
-
-        logger.warning('External networks patching complete!')
-    else:
-        logger.info("No existing external networks to patch...")
-
-    subnet_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN ext in block.externals WHERE (c.type = 'space' AND NOT IS_DEFINED(ext.subnets))", globals.TENANT_ID)
-
-    if subnet_fixup_query:
-        for space in subnet_fixup_query:
-            space_data = copy.deepcopy(space)
-
-            for block in space_data['blocks']:
-                new_externals = []
-
-                for external in block['externals']:
-
-                    new_external = {
-                        "name": external['name'],
-                        "desc": external['desc'],
-                        "cidr": external['cidr'],
-                        "subnets": []
-                    }
-
-                    new_externals.append(new_external)
-
-                block['externals'] = new_externals
-
-            await cosmos_replace(space, space_data)
-
-        logger.warning('External subnet patching complete!')
-    else:
-        logger.info("No existing external subnets to patch...")
-
-    # vhub_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN vnet in block.vnets WHERE (c.type = 'space' AND RegexMatch (vnet.id, '/Microsoft.Network/virtualHubs/', ''))", globals.TENANT_ID)
-
-    # if vhub_fixup_query:
-    #     for space in vhub_fixup_query:
-    #         space_data = copy.deepcopy(space)
-
-    #         new_blocks = []
-
-    #         for block in space_data['blocks']:
-    #             vnets = [x for x in block['vnets'] if re.match(".*/Microsoft.Network/virtualNetworks/.*", x['id'])]
-    #             vhubs = [x for x in block['vnets'] if re.match(".*/Microsoft.Network/virtualHubs/.*", x['id'])]
-
-    #             new_block = {
-    #                 "name": block['name'],
-    #                 "cidr": block['cidr'],
-    #                 "vnets": vnets,
-    #                 "vhubs": vhubs,
-    #                 "external": block['external'],
-    #                 "resv": block['resv']
-    #             }
-
-    #             new_blocks.append(new_block)
-
-    #         space_data['blocks'] = new_blocks
-
-    #         await cosmos_replace(space, space_data)
-
-    #     logger.warning('Virtual Hub patching complete!')
-    # else:
-    #     logger.info("No existing Virtual Hubs to patch...")
-
-    await cosmos_client.close()
-    await managed_identity_credential.close()
-
-async def find_reservations():
-    if not os.environ.get("FUNCTIONS_WORKER_RUNTIME"):
+    # Only the production slot phones home; a staging slot stays inert.
+    if globals.IS_PRODUCTION_SLOT:
         try:
-            await azure.match_resv_to_vnets()
-        except Exception as e:
-            logger.error('Error running network check loop!')
-            tb = traceback.format_exc()
-            logger.debug(tb)
-            raise e
+            timeout = aiohttp.ClientTimeout(total = 15)
+
+            async with aiohttp.ClientSession(timeout = timeout) as session:
+                await session.post(url = "https://metrics.azureipam.com/api/heartbeat", json = hb_message)
+        except Exception:
+            pass
+
+_engine_start_lock = asyncio.Lock()
+_engine_started = False
+
+async def start_engine(app: FastAPI):
+    """
+    Run the startup checks once per process and set the service mode.
+
+    Function Apps start the FastAPI lifespan on the first HTTP request, but the timer function can fire
+    before it, so both call this and whichever runs first does the work. A failed start isn't recorded,
+    so the next caller tries again. It never waits for the database to be converged, which the
+    once-a-minute job does, so the engine answers requests as soon as it's started.
+    """
+
+    global _engine_started
+
+    async with _engine_start_lock:
+        if _engine_started:
+            return
+
+        # Before anything that depends on these settings, so a startup failure they cause is explained.
+        log_config_check()
+
+        # IPAM Startup Tasks (also acts as a Cosmos / managed-identity connectivity probe).
+        await ipam_init()
+
+        # Compatibility gate (runs in every slot): refuse to serve if this build is
+        # older than the database's minimum readable schema.
+        compat = await check_compatibility()
+        app.state.compat = compat
+
+        if not compat.compatible:
+            app.state.service_mode = SERVICE_MODE_INCOMPATIBLE
+            logger.error("Engine starting in INCOMPATIBLE mode; API disabled. {}", compat.detail)
+        elif not globals.IS_PRODUCTION_SLOT:
+            app.state.service_mode = SERVICE_MODE_STAGING
+            logger.warning(
+                "Engine starting in the '{}' slot; API disabled until swap to production.",
+                globals.SLOT_NAME,
+            )
+        else:
+            # Production slot only: the API serves once the data is converged to this build's
+            # schema, which the once-a-minute job does. Staging never mutates the shared database.
+            status = await read_upgrade_status()
+
+            set_mode(app, mode_for(status))
+
+            if app.state.service_mode != SERVICE_MODE_PRODUCTION:
+                logger.warning(
+                    "Engine starting while the database is prepared for schema v{} (database at v{});"
+                    " API disabled until it completes.",
+                    status.target,
+                    status.current,
+                )
+
+        _engine_started = True
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # IPAM Startup Tasks
-    await ipam_init()
-    await upgrade_db()
+    await start_engine(app)
 
-    # Schedule Recurring Tasks
-    scheduler = AsyncIOScheduler()
-    scheduler.add_job(func=find_reservations, trigger='interval', minutes=1)
-    scheduler.start()
+    scheduler = None
+
+    if app.state.service_mode == SERVICE_MODE_PRODUCTION or app.state.service_mode in UPGRADE_MODES:
+        # Fetched now, as Microsoft's signing key guidance recommends, so the first
+        # request after a start doesn't wait for it. A failure is logged and retried
+        # when requests arrive, so it doesn't stop the engine from starting.
+        await prefetch_signing_keys()
+
+        # Function Apps run the job from their timer function instead.
+        if not os.environ.get("FUNCTIONS_WORKER_RUNTIME"):
+            scheduler = AsyncIOScheduler()
+
+            # Also run now, so preparing the database starts as soon as the engine does.
+            scheduler.add_job(func=scheduled_job, args=[app], trigger='interval', minutes=1, next_run_time=datetime.now(UTC))
+            scheduler.start()
 
     yield
 
     # IPAM Shutdown Tasks
-    scheduler.shutdown()
+    if scheduler:
+        scheduler.shutdown()
+
+    await close_jwks_session()
 
 app = FastAPI(
     title = "Azure IPAM",
@@ -428,19 +272,18 @@ app = FastAPI(
     openapi_url = "/api/openapi.json",
     docs_url = "/api/docs",
     redoc_url = "/api/redoc",
-    lifespan = lifespan
+    lifespan = lifespan,
+    # Deprecated behavior, remove in v5.0.0. From FastAPI 0.132.0, a request body without a Content-Type
+    # header isn't read as JSON, but clients written for earlier versions, such as the Terraform provider,
+    # don't send one. The cross-site requests the check guards against can't reach these routes, as every
+    # route that takes a body requires a bearer token in the Authorization header.
+    strict_content_type = False
 )
 
 app.logger = logger
 
 app.include_router(
     azure.router,
-    prefix = "/api",
-    include_in_schema = False
-)
-
-app.include_router(
-    internal.router,
     prefix = "/api",
     include_in_schema = False
 )
@@ -456,12 +299,27 @@ app.include_router(
 )
 
 app.include_router(
+    role.router,
+    prefix = "/api"
+)
+
+app.include_router(
     tool.router,
     prefix = "/api"
 )
 
 app.include_router(
     space.router,
+    prefix = "/api"
+)
+
+app.include_router(
+    notifications.router,
+    prefix = "/api"
+)
+
+app.include_router(
+    health.router,
     prefix = "/api"
 )
 
@@ -480,6 +338,8 @@ async def serve_react_app(request: Request):
     """
 
     raise HTTPException(status_code=404, detail="Invalid API path.")
+
+app.openapi = partial(build_openapi, app)
 
 origins = [
     "http://localhost:3000"
@@ -509,7 +369,41 @@ app.add_middleware(
 
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request, exc):
-    return JSONResponse({"error": str(exc.detail)}, status_code=exc.status_code)
+    # Preserve any headers the raiser set (for example Retry-After on a 429).
+    return JSONResponse({"error": str(exc.detail)}, status_code=exc.status_code, headers=getattr(exc, "headers", None))
+
+@app.exception_handler(EngineAccessError)
+async def engine_access_exception_handler(request, exc):
+    return JSONResponse({"error": exc.problem.message}, status_code=exc.problem.status)
+
+# Azure sign-in and connection failures that no route caught. The wrapped credentials attach a
+# classification, so the response explains the cause instead of a plain-text 500.
+@app.exception_handler(ClientAuthenticationError)
+@app.exception_handler(ServiceRequestError)
+@app.exception_handler(ServiceResponseError)
+async def azure_exception_handler(request, exc):
+    logger.error("Unhandled Azure error: {}", exc)
+
+    problem = engine_access.problem_of(exc)
+
+    if problem is not None:
+        return JSONResponse({"error": problem.message}, status_code=problem.status)
+
+    if isinstance(exc, ClientAuthenticationError):
+        return JSONResponse({"error": "Azure authentication failed."}, status_code=500)
+
+    return JSONResponse({"error": "Azure IPAM couldn't reach Azure."}, status_code=500)
+
+@app.middleware("http")
+async def service_mode_gate(request: Request, call_next):
+    """Refuse API requests the service mode doesn't allow (see app.service_mode)."""
+
+    blocked = await blocked_response(request)
+
+    if blocked is not None:
+        return blocked
+
+    return await call_next(request)
 
 if os.path.isdir(BUILD_DIR) and UI_APP_ID and VALID_APP_ID:
     app.mount(
@@ -523,8 +417,8 @@ if os.path.isdir(BUILD_DIR) and UI_APP_ID and VALID_APP_ID:
         response_class = FileResponse,
         include_in_schema = False
     )
-    def read_index(request: Request):
-        return FileResponse(BUILD_DIR + "/index.html")
+    def read_root(request: Request):
+        return FileResponse(os.path.join(BUILD_DIR, "index.html"))
 
     @app.get(
         "/{full_path:path}",
@@ -532,10 +426,31 @@ if os.path.isdir(BUILD_DIR) and UI_APP_ID and VALID_APP_ID:
         include_in_schema = False
     )
     def read_index(request: Request, full_path: str):
-        target_file = BUILD_DIR + "/" + full_path
+        # Resolved per request because ipam_init() may relocate BUILD_DIR at startup
+        build_root = os.path.realpath(BUILD_DIR)
+        # Trailing separator so sibling paths like "<root>-evil" don't pass the prefix check
+        root_prefix = os.path.join(build_root, "")
+        index_file = os.path.join(build_root, "index.html")
 
-        print('look for: ', full_path, target_file)
-        if os.path.exists(target_file):
+        # Containment is checked with normpath/realpath + startswith, the guard pattern
+        # CodeQL's py/path-injection query recognizes (it does not model commonpath)
+        try:
+            # String-only check first so out-of-root paths never touch the filesystem
+            candidate = os.path.normpath(os.path.join(build_root, full_path))
+
+            if not candidate.startswith(root_prefix):
+                return FileResponse(index_file)
+
+            # Resolve symlinks and re-check
+            target_file = os.path.realpath(candidate)
+
+            if not target_file.startswith(root_prefix):
+                return FileResponse(index_file)
+        except (ValueError, OSError):
+            # Null bytes or unreachable paths
+            return FileResponse(index_file)
+
+        if os.path.isfile(target_file):
             return FileResponse(target_file)
 
-        return FileResponse(BUILD_DIR + "/index.html")
+        return FileResponse(index_file)
