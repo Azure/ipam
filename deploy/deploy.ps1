@@ -426,7 +426,7 @@ process {
 
     if ($AsPlainText) {
       if ($token -is [System.Security.SecureString]) {
-        return ConvertFrom-SecureString $token -AsPlainText -Force
+        return ConvertFrom-SecureString $token -AsPlainText
       }
       return $token
     } else {

@@ -76,32 +76,39 @@ For detailed backup steps, see [Pre-Migration Backup](/migration/README.md#pre-m
 The update script handles version compatibility for you:
 
 - **Python version updates:** If the new version of Azure IPAM uses a different Python version, the script updates your App Service or Function App configuration. For native deployments, the version comes from the ZIP file being deployed, so it's right whichever copy of the update script you run.
-- **Version comparison:** The script compares the currently running version (via the `/api/status` endpoint) against the target version using semantic versioning, and skips the update when you're already up to date. Use `-Force` to update anyway.
-  - Native deployments compare against the latest GitHub release.
+- **Version comparison:** The script compares the version your application runs against the version the update would deploy, using semantic versioning, before it changes anything. When they match, it skips the update and only offers configuration changes. Use `-Force` to update anyway.
+  - Native deployments compare against the latest GitHub release, or the ZIP file given with `-ZipFilePath`.
   - Private ACR container deployments compare against the repository, and skip the image build when they match.
-  - Public registry container deployments compare against the image's version label.
+  - Public registry container deployments compare against the image's version label, and skip the restart when they match.
+  - The running version comes from the application's `/api/status` endpoint. For a stopped container, it's the version label of the image the application runs when started (see [Stopped or Unreachable Applications](#stopped-or-unreachable-applications)).
 - **Downgrade protection:** If the new version is *older* than the one running, the update stops rather than rolling you back. Run it again with `-Force` to apply the older version on purpose.
-  - Images built without a version stamp report `0.0.0`. These are treated as an unknown version rather than a downgrade, and the update goes ahead.
+  - The update also stops when the two versions can't be compared, since it can't rule out a rollback. That's the case when the running version can't be read, or when the new version can't be read and the application runs v4.0.0 or later.
+  - Every image from v4.0.0 has a version label, so an image without one (or with the unstamped `0.0.0`) is only treated as an update when the application runs a release from before v4.0.0.
+  - The change plan is shown before the update stops, so you can review it before running the update again with `-Force`.
   - Switching a container deployment from the legacy or development registry to `registry.azureipam.com` counts as a downgrade if the image there is older than the running version. An image without a version label is from a release before v4.0.0. The registry then stays unchanged, and the rest of the update is applied. Run it again with `-Force` to switch the registry anyway.
 - **Health check configuration:** A missing health check is added during the update.
 - **Legacy detection:** The script detects Docker Compose deployments, which are deprecated, and points you to the migration guide.
 
 ### Stopped or Unreachable Applications
 
-The update script can run against an App Service or Function App that is stopped, or that is running but whose container failed to start. Configuration changes, image builds and ZIP deployments are all control-plane operations and work normally, and **a stopped application is left stopped** when the update finishes.
+The update script can run against an App Service or Function App that is stopped, or that is running but not responding. Configuration changes, image builds and ZIP deployments are all control-plane operations and work normally, and **a stopped application is left stopped** when the update finishes. The update takes effect when it's next started.
 
-Two details are read from the application's `/api/status` endpoint, so they can't be determined when it isn't serving requests:
+The running version decides whether the update goes ahead (see [Version Updates and Compatibility](#version-updates-and-compatibility)), so it depends on what the script can read:
 
-| Detail           | Effect when unavailable                                                                                      |
-|------------------|--------------------------------------------------------------------------------------------------------------|
-| Running version  | The "already up to date" check is skipped and the update proceeds regardless                                 |
-| Container distro | Private ACR image builds can't choose a Dockerfile, so supply `-ContainerType Debian` or `-ContainerType RHEL` |
+| Application                     | Running version                                     | Effect                                                                                                           |
+|---------------------------------|-----------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
+| Running and responding          | From `/api/status`                                  | Compared as usual                                                                                                |
+| Running but not responding      | Can't be read                                       | The update stops before changing anything                                                                        |
+| Stopped container               | The version label of the image it runs when started | Compared as usual, except for a public registry deployment, which is only compared when its registry is switched |
+| Stopped native (ZIP) deployment | Can't be read                                       | The update stops before changing anything                                                                        |
+
+When the update stops, start the application, or check that it's responding, and run the update again. Use `-Force` to update anyway. A native deployment's version can't be read while it's stopped, as it's only recorded inside the deployed package.
+
+A private ACR image build also takes the container distro from `/api/status`. If it can't be read, supply `-ContainerType Debian` or `-ContainerType RHEL`.
 
 Everything else, including the deployment type, the registry and the full configuration drift comparison, is read from Azure Resource Manager and isn't affected.
 
-> **NOTE:** Probes against a stopped application are skipped outright, and probes against an unreachable one are bounded to 30 seconds, so a hung container can't stall the update.
-
-> **NOTE:** Switching a container deployment's registry to `registry.azureipam.com` needs the running version to rule out a downgrade. If the version can't be determined, the update stops before changing anything. Start the application and run the update again, or use `-Force` to switch the registry anyway.
+> **NOTE:** `/api/status` is read once, and not at all while the application is stopped. The request is bounded to 30 seconds, so a hung container can't stall the update.
 
 > **NOTE:** For public registry container deployments, no restart is performed while the application is stopped, since a stopped application never pulls the image. Start the application to pick up the latest image.
 
@@ -266,9 +273,9 @@ By default, the script keeps the ZIP file in a temporary folder, where a later r
 
 > **NOTE 2:** If you don't specify a folder, the script uses `azure-ipam-update` in your temporary folder, and removes the copies it kept there for earlier releases. A folder you specify is never cleaned up.
 
-> **NOTE 3:** Only applies to private ACR deployments, which rebuild the container image. When omitted, the distro is auto-detected by probing the application's status API (`/api/status`). Specify it to skip that probe, for example when the application is stopped or unreachable, or when auto-detection returns the wrong distro.
+> **NOTE 3:** Only applies to private ACR deployments, which rebuild the container image. When omitted, the distro is taken from the application's status API (`/api/status`), which the update reads for the running version. Specify it when the application is stopped or not responding, or when the status API reports the wrong distro.
 
-> **NOTE 4:** `-Force` applies **every** detected configuration change without prompting, including changes to your production site that recycle the application. It also bypasses the version comparison entirely, so it deploys a version older than the one running. Review a normal (non-forced) run first if you want to see the change plan before committing to it. If you run the script unattended, for example from a scheduled job, start it from a PowerShell step or with `pwsh -Command '& ./update.ps1 -AppName "<your-ipam-app>" -ResourceGroupName "<your-ipam-rg>" -Force; exit $LASTEXITCODE'` rather than `pwsh -File`, so the job receives the script's exit code (see [PowerShell issue #23887](https://github.com/PowerShell/PowerShell/issues/23887)).
+> **NOTE 4:** `-Force` applies **every** detected configuration change without prompting, including changes to your production site that recycle the application. It also bypasses the version comparison entirely, so it deploys a version older than the one running, or one that can't be compared with it. A normal (non-forced) run shows the change plan even when the versions stop it, so review one first if you want to see the plan before committing to it. If you run the script unattended, for example from a scheduled job, start it from a PowerShell step or with `pwsh -Command '& ./update.ps1 -AppName "<your-ipam-app>" -ResourceGroupName "<your-ipam-rg>" -Force; exit $LASTEXITCODE'` rather than `pwsh -File`, so the job receives the script's exit code (see [PowerShell issue #23887](https://github.com/PowerShell/PowerShell/issues/23887)).
 
 ## Update Process Flow
 
@@ -286,11 +293,20 @@ The update script works through the following stages, choosing the update method
 For native deployments, the script gets the release before it changes anything, so the Python runtime is always set from the code being deployed and a problem with the download leaves your deployment as it was:
 
 - Finds the latest release in the repository set by `-GitHubUserName` and `-GitHubRepoName`, and checks that its ZIP file is attached
+- Compares the release's version with the running version, as described in [Version Comparison](#version-comparison), before downloading anything
 - Downloads the ZIP file and checks it against the SHA-256 digest GitHub publishes for it
 - Reuses the ZIP file from an earlier run when it still matches, so running the update again doesn't download the same release twice
 - Stops without changing anything if GitHub can't be reached, the download doesn't match or the release's ZIP file hasn't been uploaded yet, which can happen for a few minutes after a release is published
 
+When the version comparison stops the update, the ZIP file isn't downloaded. The script reads only the release's small version file, which holds the Python version the change plan needs. If GitHub doesn't return it, for example because of its request limit, the script downloads the ZIP file instead.
+
 This stage is skipped when you give the script a ZIP file with `-ZipFilePath`.
+
+### Version Comparison
+
+Before it changes anything, the script compares the version your application runs with the version the update would deploy, as described in [Version Updates and Compatibility](#version-updates-and-compatibility). If the new version is older, or the two can't be compared, it shows the change plan and then stops.
+
+A private ACR deployment also checks everything its image build needs at this point: the registry's resource group, the Azure CLI and the container distro. A problem with any of them stops the update before anything changes.
 
 ### Configuration Drift Detection and Remediation
 
@@ -328,21 +344,22 @@ Use `-SkipInfraUpdate` to skip creating the staging slot. Legacy Docker Compose 
 #### For Public ACR Container Deployments
 
 - Detects use of public Azure Container Registry (`registry.azureipam.com`, or the legacy `azureipam.azurecr.io`) by examining `LinuxFxVersion`
-- Compares the running version against the version label on the registry image and **skips the restart when already up to date** (override with `-Force`)
+- Compares the running version against the version label on the registry image before any configuration change, and **skips the restart when already up to date** (override with `-Force`)
 - Restarts the application to pull the latest container image from the registry
 - If the registry was repointed during drift remediation, the application is already recycling and pulling the new image, so no additional restart is performed
 - Nothing is built or deployed, so the update ends here
 
 #### For Private ACR Container Deployments
 
-- Locates the private ACR in the App Service's resource group
-  - The script only attempts an automated build when the registry is in that resource group; if it is located elsewhere, the script outlines the manual image-update steps and exits cleanly (see [Container Build Failures](#container-build-failures))
-- Compares the running version (via `/api/status`) against the repository and **skips the image build when already up to date** (override with `-Force`)
-- Verifies Azure CLI version (minimum `2.35.0`) and authentication status
-- Ensures Azure PowerShell and Azure CLI contexts match
-- Resolves the container distribution type (Debian/RHEL), either from `-ContainerType` or by probing the application's `/api/status` endpoint
-  - App Service containers only; Function containers use a fixed Dockerfile
-  - If it can't be resolved, the script explains why and exits, listing the `-ContainerType` values to choose from
+- Compares the running version against the repository before any configuration change, and **skips the image build when already up to date** (override with `-Force`)
+- When an image will be built, checks everything the build needs before any configuration change:
+  - Locates the private ACR in the App Service's resource group
+    - The script only attempts an automated build when the registry is in that resource group; if it is located elsewhere, the script outlines the manual image-update steps and stops (see [Container Build Failures](#container-build-failures))
+  - Verifies Azure CLI version (minimum `2.35.0`) and authentication status
+  - Ensures Azure PowerShell and Azure CLI contexts match
+  - Resolves the container distribution type (Debian/RHEL), either from `-ContainerType` or from the application's `/api/status` endpoint
+    - App Service containers only; Function containers use a fixed Dockerfile
+    - If it can't be resolved, the script explains why and stops, listing the `-ContainerType` values to choose from
 - Builds new container images using `az acr build` with appropriate Dockerfile
 - Tags images with both the current version and `latest` (`ipam:<version>` + `ipam:latest`, or `ipamfunc:<version>` + `ipamfunc:latest`) and pushes them to the private registry
 - Restarts the application, unless it was already stopped
@@ -350,9 +367,9 @@ Use `-SkipInfraUpdate` to skip creating the staging slot. Legacy Docker Compose 
 
 #### For Native ZIP Deploy Deployments
 
-- Compares the currently running version (via the `/api/status` endpoint) against the latest GitHub release and **skips the deployment if already up to date**
+- Compares the currently running version (via the `/api/status` endpoint) against the latest GitHub release, or the ZIP file given with `-ZipFilePath`, and **skips the deployment if already up to date**
   - Use `-Force` to redeploy anyway
-  - This check is also skipped when a local `-ZipFilePath` is supplied
+  - The deployment isn't skipped when the configuration changes switch the Python runtime or the run-from-package setting, as the deployed code has to match them
 - Deploys the ZIP file from the [Release Download](#release-download-native-deployments) stage, or the one given with `-ZipFilePath`
 - Stops before deploying if the App Service or Function App doesn't run the Python version the ZIP file targets, which happens only if you declined the configuration changes
 - Performs ZIP Deploy to App Service using PowerShell cmdlets

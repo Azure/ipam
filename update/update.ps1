@@ -210,7 +210,7 @@ function Get-AccessToken {
 
   if ($AsPlainText) {
     if ($token -is [System.Security.SecureString]) {
-      return ConvertFrom-SecureString $token -AsPlainText -Force
+      return ConvertFrom-SecureString $token -AsPlainText
     }
     return $token
   } else {
@@ -350,6 +350,31 @@ function Get-LatestRelease {
   }
 }
 
+function Get-ReleaseVersionInfo {
+  <#
+    Reads a release's engine/app/version.json from GitHub at its tag, about 100 bytes, which the release's
+    ZIP file is built from. Returns $null when it can't be read, so the caller can download the ZIP file
+    instead.
+  #>
+  param(
+    [Parameter(Mandatory=$true)]
+    [string]$GitHubUserName,
+    [Parameter(Mandatory=$true)]
+    [string]$GitHubRepoName,
+    [Parameter(Mandatory=$true)]
+    [string]$Tag
+  )
+
+  try {
+    $uri = "https://api.github.com/repos/$GitHubUserName/$GitHubRepoName/contents/engine/app/version.json?ref=$([uri]::EscapeDataString($Tag))"
+
+    return Invoke-RestMethod -Method GET -Uri $uri -Headers @{ Accept = 'application/vnd.github.raw+json' } -ErrorAction Stop
+  } catch {
+    Write-LogFile -Message "Unable to read version.json for release ${Tag}: $($_.Exception.Message)" -Level "WARNING"
+    return $null
+  }
+}
+
 function Test-ZipFile {
   # Whether a file is the release's ZIP Deploy asset: its SHA-256 digest when GitHub records one, otherwise its size
   param(
@@ -465,7 +490,13 @@ function Publish-ZipFile {
   } while ($publishSuccess -eq $False -and $publishRetries -ge 0)
 }
 
-function Get-RunningVersion {
+function Get-IpamStatus {
+  <#
+    The application's /api/status response, or $null when it doesn't answer. Read once, as it supplies
+    both the version the application runs and, for a private ACR build, its container distro. A running
+    application whose container failed to start accepts the connection but never answers, so the
+    request is bounded to 30 seconds.
+  #>
   param(
     [Parameter(Mandatory = $true)]
     $ExistingApp
@@ -475,16 +506,17 @@ function Get-RunningVersion {
     $appUri = $ExistingApp.DefaultHostName
     if ([string]::IsNullOrWhiteSpace($appUri)) { $appUri = $ExistingApp.HostNames[0] }
 
-    $status = Invoke-RestMethod -Method Get -Uri "https://$appUri/api/status" -TimeoutSec 30 -ErrorAction Stop
-    return $status.version
+    return Invoke-RestMethod -Method Get -Uri "https://$appUri/api/status" -TimeoutSec 30 -ErrorAction Stop
   } catch {
+    Write-LogFile -Message "Unable to read the application's status: $($_.Exception.Message)" -Level "WARNING"
     return $null
   }
 }
 
 function Get-RegistryImageVersion {
   # Reads the 'org.opencontainers.image.version' OCI label from a remote image WITHOUT
-  # pulling it, using the Docker Registry v2 HTTP API (compatible with ACR anonymous pull).
+  # pulling it, using the Docker Registry v2 HTTP API. Public registries are read anonymously,
+  # and a private ACR with the signed-in Azure account (-UseAzureCredential).
   # Returns the version string, or $null if it can't be determined (e.g. pre-OCI images,
   # anonymous pull disabled, or any transport error) so callers can fall back safely.
   param(
@@ -493,7 +525,9 @@ function Get-RegistryImageVersion {
     [Parameter(Mandatory = $true)]
     [string]$Repository,
     [Parameter(Mandatory = $false)]
-    [string]$Tag = 'latest'
+    [string]$Tag = 'latest',
+    [Parameter(Mandatory = $false)]
+    [switch]$UseAzureCredential
   )
 
   $acceptTypes = @(
@@ -506,7 +540,7 @@ function Get-RegistryImageVersion {
   try {
     $baseUri = "https://$Registry"
 
-    # Obtain an anonymous pull token. If /v2/ is open we proceed without one; otherwise we
+    # Obtain a pull token. If /v2/ is open we proceed without one; otherwise we
     # parse the Bearer challenge (realm + service) and request a repository:pull token.
     $token = $null
     try {
@@ -521,9 +555,28 @@ function Get-RegistryImageVersion {
           $realm = $Matches[1]
           $service = if ($bearer.Parameter -match 'service="([^"]+)"') { $Matches[1] } else { $Registry }
           $scope = "repository:${Repository}:pull"
-          $tokenUri = "${realm}?service=$([uri]::EscapeDataString($service))&scope=$([uri]::EscapeDataString($scope))"
 
-          $tokenResp = Invoke-RestMethod -Uri $tokenUri -Method Get -ErrorAction Stop
+          if ($UseAzureCredential) {
+            # ACR exchanges a Microsoft Entra access token for a refresh token, then that for a pull token
+            $exchange = Invoke-RestMethod -Uri "$baseUri/oauth2/exchange" -Method Post -ContentType 'application/x-www-form-urlencoded' -ErrorAction Stop -Body @{
+              grant_type   = 'access_token'
+              service      = $service
+              tenant       = (Get-AzContext).Tenant.Id
+              access_token = Get-AccessToken -AsPlainText
+            }
+
+            $tokenResp = Invoke-RestMethod -Uri $realm -Method Post -ContentType 'application/x-www-form-urlencoded' -ErrorAction Stop -Body @{
+              grant_type    = 'refresh_token'
+              service       = $service
+              scope         = $scope
+              refresh_token = $exchange.refresh_token
+            }
+          }
+          else {
+            $tokenUri = "${realm}?service=$([uri]::EscapeDataString($service))&scope=$([uri]::EscapeDataString($scope))"
+            $tokenResp = Invoke-RestMethod -Uri $tokenUri -Method Get -ErrorAction Stop
+          }
+
           $token = if ($tokenResp.access_token) { $tokenResp.access_token } else { $tokenResp.token }
         }
       } else {
@@ -636,68 +689,132 @@ function Get-IpamVersionState {
   return [IpamVersionState]::Older
 }
 
-function Get-IpamRegistrySwitch {
+function Get-IpamUpdateDecision {
   <#
-    For a container image on the legacy or development public registry, which configuration drift
-    switches to the official registry, whether that switch would run an older release. Returns $null
-    when no switch is planned, or the image references, versions and one of these states:
+    Whether an update may proceed, from the version the application runs (Current) and the version the
+    update would deploy (Target):
 
-    - Allowed: the official image isn't older than the running release
-    - Older: the official image is older than the running release
-    - Unverified: the running version couldn't be determined, for example because the app is stopped
-
-    Releases from v4.0.0 label their images with their version, so an official image without a
-    readable version is treated as one from before v4.0.0.
+    - Newer or Equal: Target is newer than Current, or the same
+    - Older: Target is older than Current, so the update would roll the application back
+    - Unknown: Target is an image without a version label, and Current is from before v4.0.0, whose
+      images aren't labeled
+    - Unverified: Current couldn't be determined, or Target couldn't be read while Current is v4.0.0 or
+      later, so the update can't rule out rolling the application back
   #>
   param(
-    [Parameter(Mandatory = $true)]
-    $ExistingApp,
+    [Parameter(Mandatory = $false)]
+    [AllowNull()]
+    [string]$Current,
+    [Parameter(Mandatory = $false)]
+    [AllowNull()]
+    [string]$Target,
+    [Parameter(Mandatory = $false)]
+    [switch]$TargetIsImage
+  )
+
+  $state = Get-IpamVersionState -Current $Current -Target $Target
+
+  if ($state -ne [IpamVersionState]::Unknown) {
+    return "$state"
+  }
+
+  $currentSemVer = $null
+
+  if (-not [System.Management.Automation.SemanticVersion]::TryParse(($Current -replace '^v', ''), [ref]$currentSemVer)) {
+    return 'Unverified'
+  }
+
+  return ($TargetIsImage -and $currentSemVer.Major -lt 4) ? 'Unknown' : 'Unverified'
+}
+
+function Get-IpamImageReference {
+  <#
+    The parts of a container's image reference ('DOCKER|<registry>/<repository>:<tag>'), with a missing
+    tag read as 'latest', as the registry does.
+  #>
+  param(
     [Parameter(Mandatory = $true)]
     [string]$LinuxFxVersion
   )
 
   $imageRef = $LinuxFxVersion.Split('|')[1]
   $registry = $imageRef.Split('/')[0]
-
-  if (($registry -notin $IPAM_PUBLIC_ACR) -or ($registry -eq $IPAM_PUBLIC_ACR[0])) {
-    return $null
-  }
-
   $repoAndTag = $imageRef.Substring($imageRef.IndexOf('/') + 1)
   $repository = $repoAndTag.Split(':')[0]
   $tag = ($repoAndTag -split ':', 2)[1]
   if ([string]::IsNullOrWhiteSpace($tag)) { $tag = 'latest' }
 
-  $runningVersion = Get-RunningVersion -ExistingApp $ExistingApp
-  $targetVersion = Get-RegistryImageVersion -Registry $IPAM_PUBLIC_ACR[0] -Repository $repository -Tag $tag
+  return [PSCustomObject]@{
+    Registry   = $registry
+    Repository = $repository
+    Tag        = $tag
+    Name       = "${registry}/${repository}:$tag"
+    IsPublic   = $registry -in $IPAM_PUBLIC_ACR
+  }
+}
 
-  $targetState = Get-IpamVersionState -Current $runningVersion -Target $targetVersion
+function Get-IpamRegistrySwitch {
+  <#
+    For a container image on the legacy or development public registry, which configuration drift
+    switches to the official registry, whether that switch would roll the application back. Returns
+    $null when no switch is planned, or the official image, its version and one of these states:
 
-  $runningSemVer = $null
-  $runningKnown = [System.Management.Automation.SemanticVersion]::TryParse(("$runningVersion" -replace '^v', ''), [ref]$runningSemVer)
+    - Allowed: the official image isn't older than the version the application runs
+    - Older: the official image is older, or has no readable version while the application runs
+      v4.0.0 or later, as releases from v4.0.0 label their images
+    - Unverified: the version the application runs couldn't be determined
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    $Image,
+    [Parameter(Mandatory = $false)]
+    [AllowNull()]
+    [string]$CurrentVersion
+  )
 
-  $state = if (-not $runningKnown) {
+  if (-not $Image.IsPublic -or ($Image.Registry -eq $IPAM_PUBLIC_ACR[0])) {
+    return $null
+  }
+
+  $targetVersion = Get-RegistryImageVersion -Registry $IPAM_PUBLIC_ACR[0] -Repository $Image.Repository -Tag $Image.Tag
+  $decision = Get-IpamUpdateDecision -Current $CurrentVersion -Target $targetVersion -TargetIsImage
+
+  $currentSemVer = $null
+  $currentKnown = [System.Management.Automation.SemanticVersion]::TryParse(("$CurrentVersion" -replace '^v', ''), [ref]$currentSemVer)
+
+  $state = if (-not $currentKnown) {
     'Unverified'
   }
-  elseif ($targetState -eq [IpamVersionState]::Older) {
+  elseif ($decision -in 'Older', 'Unverified') {
     'Older'
-  }
-  elseif ($targetState -eq [IpamVersionState]::Unknown) {
-    # Without a version label the official image predates v4.0.0, so it's older than any v4 build,
-    # including a pre-release
-    ($runningSemVer.Major -lt 4) ? 'Allowed' : 'Older'
   }
   else {
     'Allowed'
   }
 
   return [PSCustomObject]@{
-    Registry       = $registry
-    TargetImage    = "$($IPAM_PUBLIC_ACR[0])/${repository}:$tag"
-    RunningVersion = $runningVersion
-    TargetVersion  = $targetVersion
-    State          = $state
+    Registry      = $Image.Registry
+    TargetImage   = "$($IPAM_PUBLIC_ACR[0])/$($Image.Repository):$($Image.Tag)"
+    TargetVersion = $targetVersion
+    State         = $state
   }
+}
+
+function Write-IpamUpdateStopped {
+  <#
+    Reports why the versions stopped the update, which happens before anything changes, and how to
+    proceed. The caller exits.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    $Reason
+  )
+
+  Write-Section -Title "Azure IPAM Update Stopped"
+  Write-Host "⚠️  $($Reason.Problem)" -ForegroundColor Yellow
+  Write-Host "ℹ️  Nothing was changed; $($Reason.Advice)" -ForegroundColor Cyan
+  Write-Host
+  Write-LogFile -Message "Update stopped before any change: $($Reason.Problem)." -Level "WARNING"
 }
 
 function Get-UserConfirmation {
@@ -1274,11 +1391,11 @@ function New-IpamStagingSlot {
   }
 }
 
-function Get-IpamZipPythonVersion {
+function Get-IpamZipVersionInfo {
   <#
-    Reads the engine's target Python version out of a ZIP Deploy archive. The artifact is
-    authoritative for the runtime its wheels were built against, which can differ from the
-    version pinned in this checkout.
+    Reads the engine's app/version.json out of a ZIP Deploy archive: the release it holds (app) and the
+    Python version its wheels were built against (python), which can differ from this checkout's.
+    Returns $null when the archive has no readable version file.
   #>
   param(
     [Parameter(Mandatory = $true)]
@@ -1299,7 +1416,7 @@ function Get-IpamZipPythonVersion {
     $reader = New-Object System.IO.StreamReader($entry.Open())
 
     try {
-      return ($reader.ReadToEnd() | ConvertFrom-Json).python
+      return ($reader.ReadToEnd() | ConvertFrom-Json)
     }
     finally {
       $reader.Dispose()
@@ -1335,6 +1452,8 @@ function Get-IpamDriftPlan {
     [Parameter(Mandatory = $false)]
     [System.IO.FileInfo]$ZipFilePath,
     [Parameter(Mandatory = $false)]
+    [string]$DeployedPythonVersion,
+    [Parameter(Mandatory = $false)]
     [bool]$ForceRunFromPackage,
     [Parameter(Mandatory = $false)]
     [switch]$SkipInfra,
@@ -1345,21 +1464,22 @@ function Get-IpamDriftPlan {
   $engineVersionFile = Join-Path -Path $ROOT_DIR -ChildPath 'engine' -AdditionalChildPath 'app', 'version.json'
   $pythonVersion = $(Get-Content -Path $engineVersionFile | ConvertFrom-Json).python
 
-  # The archive being deployed, supplied or downloaded, was built against its own Python version;
-  # honoring it lets drift retarget LinuxFxVersion so the runtime and the code agree.
+  # The code being deployed was built against its own Python version, taken from its archive or, when the
+  # archive isn't downloaded, from its release. Honoring it lets drift retarget LinuxFxVersion so the
+  # runtime and the code agree.
   if ($ZipFilePath) {
-    $zipPythonVersion = Get-IpamZipPythonVersion -ZipFilePath $ZipFilePath
+    $DeployedPythonVersion = (Get-IpamZipVersionInfo -ZipFilePath $ZipFilePath).python
+  }
 
-    if ($zipPythonVersion -match '^\d+\.\d+$') {
-      if ($zipPythonVersion -ne $pythonVersion) {
-        Write-LogFile -Message "ZIP archive targets Python $zipPythonVersion, checkout expects $pythonVersion. Using the archive value." -Level "WARNING"
-      }
+  if ($DeployedPythonVersion -match '^\d+\.\d+$') {
+    if ($DeployedPythonVersion -ne $pythonVersion) {
+      Write-LogFile -Message "The code being deployed targets Python $DeployedPythonVersion, checkout expects $pythonVersion. Using the deployed code's value." -Level "WARNING"
+    }
 
-      $pythonVersion = $zipPythonVersion
-    }
-    elseif ($zipPythonVersion) {
-      Write-LogFile -Message "Ignoring malformed Python version '$zipPythonVersion' in ZIP archive; using $pythonVersion." -Level "WARNING"
-    }
+    $pythonVersion = $DeployedPythonVersion
+  }
+  elseif ($DeployedPythonVersion) {
+    Write-LogFile -Message "Ignoring malformed Python version '$DeployedPythonVersion' for the code being deployed; using $pythonVersion." -Level "WARNING"
   }
 
   $appSettings = $ExistingApp.SiteConfig.AppSettings
@@ -1649,16 +1769,19 @@ try {
     exit 1
   }
 
+  $appNoun = $isFunction ? 'Function App' : 'App Service'
+  $image = $isContainer ? (Get-IpamImageReference -LinuxFxVersion $existingApp.SiteConfig.LinuxFxVersion) : $null
+  $privateAcr = $isContainer -and -not $image.IsPublic
+
   if ($isStopped) {
     Write-Host
-    Write-Host "Configuration updates will still be applied, but the running version cannot be" -ForegroundColor Yellow
-    Write-Host "determined and the application will remain stopped once the update completes." -ForegroundColor Yellow
-    Write-LogFile -Message "Application state is '$($existingApp.State)'; status API probes will be skipped." -Level "WARNING"
+    Write-Host "The application is stopped. It stays stopped once the update completes, and the" -ForegroundColor Yellow
+    Write-Host "update takes effect when it's next started." -ForegroundColor Yellow
+    Write-LogFile -Message "Application state is '$($existingApp.State)'; the status API won't be read." -Level "WARNING"
   }
 
-  # A native deployment's archive is in hand before anything changes. The configuration check then
-  # takes the Python runtime from the code being deployed rather than from this checkout, and a
-  # release whose assets aren't uploaded yet, or a failed download, stops the update unchanged.
+  # A native deployment's release is found before anything changes, and a release whose assets aren't
+  # uploaded yet stops the update unchanged. Its archive is downloaded once the versions are compared.
   $archiveSupplied = [bool]$ZipFilePath
   $latestRelease = $null
 
@@ -1666,70 +1789,180 @@ try {
     Write-Section -Title "Fetching the Latest Release"
 
     $latestRelease = Get-LatestRelease -GitHubUserName $GitHubUserName -GitHubRepoName $GitHubRepoName -ZipFileName $ZipFileName
+  }
 
-    # Compared before anything changes: the configuration check takes the runtime from this release,
-    # so an older one would otherwise retarget the runtime ahead of the downgrade being refused.
-    if (-not $Force) {
-      $runningVersion = Get-RunningVersion -ExistingApp $existingApp
-      $releaseVersionState = Get-IpamVersionState -Current $runningVersion -Target $latestRelease.Tag
+  # A private ACR deployment builds this checkout's version
+  if ($privateAcr) {
+    $engineVersionFile = Join-Path -Path $ROOT_DIR -ChildPath 'engine' -AdditionalChildPath 'app', 'version.json'
+    $ipamVersion = $(Get-Content -Path $engineVersionFile | ConvertFrom-Json).app
+  }
 
-      if ($releaseVersionState -eq [IpamVersionState]::Older) {
-        Write-Section -Title "Azure IPAM Update Stopped"
-        Write-Host "⚠️  The latest release ($($latestRelease.Tag)) is older than the running version (v$($runningVersion -replace '^v', ''))" -ForegroundColor Yellow
-        Write-Host "ℹ️  Nothing was changed; re-run with -Force to deploy the older release anyway" -ForegroundColor Cyan
-        Write-Host
+  # Versions are compared once, before anything changes, as a configuration change can restart the
+  # application, which pulls its image. The version it runs comes from its status API, read once, or
+  # for a stopped container, from the image it runs when started. A stopped native application's
+  # version can't be read, nor can that of one that doesn't respond. -Force skips the comparison, but
+  # a private ACR build still takes the container distro from the status API.
+  $status = $null
+  $currentVersion = $null
+  $targetVersion = $null
+  $decision = $null
+  $registrySwitch = $null
+  $needsDistro = $privateAcr -and -not $isFunction -and [string]::IsNullOrWhiteSpace($ContainerType)
 
-        # A blocked downgrade didn't apply the update, so automation must not read it as a success
-        exit 1
-      }
-    }
+  if (-not $isStopped -and (-not $Force -or $needsDistro)) {
+    Write-Host "🔍 Reading the application status..." -ForegroundColor Cyan -NoNewline
+    $status = Get-IpamStatus -ExistingApp $existingApp
 
-    if ($AssetFolder) {
-      $releaseFolder = $AssetFolder
-    }
-    else {
-      # Kept between runs, so running the update again doesn't download the same release again.
-      # Copies kept for other releases are removed, while a folder given with -AssetFolder is left alone.
-      $cacheRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath 'azure-ipam-update'
-      $tagFolder = $latestRelease.Tag.Split([System.IO.Path]::GetInvalidFileNameChars()) -join '_'
-      $releaseFolder = New-Item -ItemType Directory -Path (Join-Path -Path $cacheRoot -ChildPath $tagFolder) -Force
-
-      Get-ChildItem -LiteralPath $cacheRoot -Directory |
-        Where-Object { $_.FullName -ne $releaseFolder.FullName } |
-        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
-    $cachedZip = Join-Path -Path $releaseFolder.FullName -ChildPath $latestRelease.Asset.name
-
-    if ((Test-Path -LiteralPath $cachedZip) -and (Test-ZipFile -Path $cachedZip -Asset $latestRelease.Asset)) {
-      Write-Host "🔍 Using the $($latestRelease.Tag) ZIP archive downloaded earlier: " -ForegroundColor Cyan -NoNewline
-      Write-Host $cachedZip -ForegroundColor White
-
-      $script:ZipFilePath = Get-Item -LiteralPath $cachedZip
+    if ($status) {
+      Write-Host ($status.version ? " ✅ Running v$($status.version -replace '^v', '')" : " ✅ Responding") -ForegroundColor Green
+      $currentVersion = $status.version
     }
     else {
-      $script:ZipFilePath = Get-ZipFile -Release $latestRelease -AssetFolder $releaseFolder
+      Write-Host " ⚠️  No response" -ForegroundColor Yellow
     }
   }
 
-  # The configuration changes below switch a container on the legacy or development public registry
-  # to the official registry, which restarts it on the official image. The switch is held back when
-  # that image is older than the running release, and the update stops when the running release
-  # can't be determined. -Force switches the registry regardless.
-  $registrySwitch = $null
+  if (-not $Force) {
+    if ($isStopped -and $isContainer) {
+      $currentVersion = Get-RegistryImageVersion -Registry $image.Registry -Repository $image.Repository -Tag $image.Tag -UseAzureCredential:$privateAcr
+    }
 
-  if ($isContainer -and -not $Force) {
-    $registrySwitch = Get-IpamRegistrySwitch -ExistingApp $existingApp -LinuxFxVersion $existingApp.SiteConfig.LinuxFxVersion
+    if (-not $isContainer) {
+      $targetVersion = $archiveSupplied ? (Get-IpamZipVersionInfo -ZipFilePath $ZipFilePath).app : $latestRelease.Tag
+      $targetName = $archiveSupplied ? 'the ZIP archive' : 'the latest release'
+      $decision = Get-IpamUpdateDecision -Current $currentVersion -Target $targetVersion
+    }
+    elseif ($privateAcr) {
+      $targetVersion = $ipamVersion
+      $targetName = 'this repository'
+      $decision = Get-IpamUpdateDecision -Current $currentVersion -Target $targetVersion
+    }
+    else {
+      $registrySwitch = Get-IpamRegistrySwitch -Image $image -CurrentVersion $currentVersion
+
+      # A stopped application pulls its image when it's started, so there's no restart to compare for
+      if (-not $isStopped) {
+        $targetVersion = Get-RegistryImageVersion -Registry $image.Registry -Repository $image.Repository -Tag $image.Tag
+        $targetName = "the image $($image.Name)"
+        $decision = Get-IpamUpdateDecision -Current $currentVersion -Target $targetVersion -TargetIsImage
+      }
+    }
+
+    $currentLabel = "v$($currentVersion -replace '^v', '')"
+    $targetLabel = "v$($targetVersion -replace '^v', '')"
+    $runsLabel = ($isStopped -and $isContainer) ? 'the version the application runs when started' : 'the running version'
+
+    $currentSemVer = $null
+    $currentKnown = [System.Management.Automation.SemanticVersion]::TryParse(("$currentVersion" -replace '^v', ''), [ref]$currentSemVer)
+
+    # An unknown version is explained when the update stops, and a registry switch that goes ahead moves
+    # the application to another image
+    if ($decision -and $currentKnown -and $registrySwitch.State -ne 'Allowed') {
+      Write-Host "🔍 Comparing $runsLabel with $targetName..." -ForegroundColor Cyan -NoNewline
+
+      switch ($decision) {
+        'Equal'      { Write-Host " ✅ Up to date ($targetLabel)" -ForegroundColor Green }
+        'Newer'      { Write-Host " ⚠️  Update available ($currentLabel -> $targetLabel)" -ForegroundColor Yellow }
+        'Older'      { Write-Host " ⚠️  Older ($currentLabel -> $targetLabel)" -ForegroundColor Yellow }
+        'Unknown'    { Write-Host " ℹ️  No version label; treated as an update" -ForegroundColor Cyan }
+        'Unverified' { Write-Host " ⚠️  Unable to compare" -ForegroundColor Yellow }
+      }
+    }
+  }
+
+  # Why the versions stop the update, if they do: an older target would roll the application back, and
+  # without both versions that can't be ruled out
+  $versionStop = $null
+
+  if (-not $Force) {
+    $forceAction = ($registrySwitch.State -eq 'Unverified') ? 'switch the registry anyway' : 'update anyway'
+
+    $unknownCurrent = if ($isStopped -and $isContainer) {
+      [PSCustomObject]@{
+        Problem = "The application is stopped, and the image it runs when started ($($image.Name)) has no readable version"
+        Advice  = "start the application and run the update again, or re-run with -Force to $forceAction"
+      }
+    }
+    elseif ($isStopped) {
+      [PSCustomObject]@{
+        Problem = "The application is stopped, so the version it runs can't be determined"
+        Advice  = "start the application and run the update again, or re-run with -Force to $forceAction"
+      }
+    }
+    elseif ($status) {
+      [PSCustomObject]@{
+        Problem = "The application reports a version that can't be compared ('$($status.version)')"
+        Advice  = "re-run with -Force to $forceAction"
+      }
+    }
+    else {
+      [PSCustomObject]@{
+        Problem = "The application isn't responding, so the version it runs can't be determined"
+        Advice  = "check that the application is responding and run the update again, or re-run with -Force to $forceAction"
+      }
+    }
 
     if ($registrySwitch.State -eq 'Unverified') {
-      Write-Section -Title "Azure IPAM Update Stopped"
-      Write-Host "⚠️  This update switches the container registry from $($registrySwitch.Registry) to $($IPAM_PUBLIC_ACR[0]), but the running version could not be determined" -ForegroundColor Yellow
-      Write-Host "ℹ️  Nothing was changed; start the application and run the update again, or re-run with -Force to switch the registry anyway" -ForegroundColor Cyan
-      Write-Host
-      Write-LogFile -Message "Registry switch from $($registrySwitch.Registry) to $($registrySwitch.TargetImage) stopped: the running version could not be determined." -Level "WARNING"
+      $versionStop = [PSCustomObject]@{
+        Problem = "This update switches the container registry from $($registrySwitch.Registry) to $($IPAM_PUBLIC_ACR[0]). $($unknownCurrent.Problem)"
+        Advice  = $unknownCurrent.Advice
+      }
+    }
+    elseif ($decision -eq 'Older') {
+      $versionStop = [PSCustomObject]@{
+        Problem = "$($targetName.Substring(0, 1).ToUpper())$($targetName.Substring(1)) ($targetLabel) is older than $runsLabel ($currentLabel)"
+        Advice  = "re-run with -Force to apply the older version anyway"
+      }
+    }
+    elseif ($decision -eq 'Unverified') {
+      $versionStop = $currentKnown ? [PSCustomObject]@{
+        Problem = "The version of $targetName could not be read, so it can't be compared with $runsLabel ($currentLabel)"
+        Advice  = "run the update again later, or re-run with -Force to update anyway"
+      } : $unknownCurrent
+    }
+  }
 
-      # The update wasn't applied, so automation must not read it as a success
-      exit 1
+  # The release's archive is deployed, and the configuration check takes the Python runtime from it, so
+  # nothing changes until a verified copy is in hand. An update that stops on the versions only shows the
+  # plan, so it reads the release's Python version instead, and downloads the archive only if that fails.
+  $releasePythonVersion = $null
+
+  if ($latestRelease) {
+    if ($versionStop) {
+      $releasePythonVersion = (Get-ReleaseVersionInfo -GitHubUserName $GitHubUserName -GitHubRepoName $GitHubRepoName -Tag $latestRelease.Tag).python
+
+      if ($releasePythonVersion -notmatch '^\d+\.\d+$') {
+        $releasePythonVersion = $null
+      }
+    }
+
+    if (-not $releasePythonVersion) {
+      if ($AssetFolder) {
+        $releaseFolder = $AssetFolder
+      }
+      else {
+        # Kept between runs, so running the update again doesn't download the same release again.
+        # Copies kept for other releases are removed, while a folder given with -AssetFolder is left alone.
+        $cacheRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath 'azure-ipam-update'
+        $tagFolder = $latestRelease.Tag.Split([System.IO.Path]::GetInvalidFileNameChars()) -join '_'
+        $releaseFolder = New-Item -ItemType Directory -Path (Join-Path -Path $cacheRoot -ChildPath $tagFolder) -Force
+
+        Get-ChildItem -LiteralPath $cacheRoot -Directory |
+          Where-Object { $_.FullName -ne $releaseFolder.FullName } |
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+      }
+
+      $cachedZip = Join-Path -Path $releaseFolder.FullName -ChildPath $latestRelease.Asset.name
+
+      if ((Test-Path -LiteralPath $cachedZip) -and (Test-ZipFile -Path $cachedZip -Asset $latestRelease.Asset)) {
+        Write-Host "🔍 Using the $($latestRelease.Tag) ZIP archive downloaded earlier: " -ForegroundColor Cyan -NoNewline
+        Write-Host $cachedZip -ForegroundColor White
+
+        $script:ZipFilePath = Get-Item -LiteralPath $cachedZip
+      }
+      else {
+        $script:ZipFilePath = Get-ZipFile -Release $latestRelease -AssetFolder $releaseFolder
+      }
     }
   }
 
@@ -1738,15 +1971,18 @@ try {
   # a newly created slot inherits corrected values instead of mirroring stale ones.
   Write-Section -Title "Checking for Configuration Drift"
 
+  # The configuration changes switch a container on the legacy or development public registry to the
+  # official registry, which restarts it on the official image. The switch is held back when that image
+  # is older than the version the application runs, and the rest of the update is applied.
   $keepRegistry = $registrySwitch.State -eq 'Older'
 
   if ($keepRegistry) {
-    $targetLabel = $registrySwitch.TargetVersion ? "v$($registrySwitch.TargetVersion -replace '^v', '')" : 'from before v4.0.0'
+    $switchLabel = $registrySwitch.TargetVersion ? "v$($registrySwitch.TargetVersion -replace '^v', '')" : 'from before v4.0.0'
 
-    Write-Host "ℹ️  The container registry remains $($registrySwitch.Registry): $($registrySwitch.TargetImage) is $targetLabel, older than the running version (v$($registrySwitch.RunningVersion -replace '^v', ''))" -ForegroundColor Cyan
+    Write-Host "ℹ️  The container registry remains $($registrySwitch.Registry): $($registrySwitch.TargetImage) is $switchLabel, older than $runsLabel ($currentLabel)" -ForegroundColor Cyan
     Write-Host "ℹ️  Run the update again once a release at least as new is published, or re-run with -Force to switch the registry anyway" -ForegroundColor Cyan
     Write-Host
-    Write-LogFile -Message "Registry switch from $($registrySwitch.Registry) to $($registrySwitch.TargetImage) held back: image version '$($registrySwitch.TargetVersion)' is older than running version '$($registrySwitch.RunningVersion)'." -Level "WARNING"
+    Write-LogFile -Message "Registry switch from $($registrySwitch.Registry) to $($registrySwitch.TargetImage) held back: image version '$($registrySwitch.TargetVersion)' is older than version '$currentVersion'." -Level "WARNING"
   }
 
   $driftPlan = Get-IpamDriftPlan `
@@ -1756,6 +1992,7 @@ try {
     -IsFunction $isFunction `
     -IsContainer $isContainer `
     -ZipFilePath $ZipFilePath `
+    -DeployedPythonVersion $releasePythonVersion `
     -ForceRunFromPackage $RunFromPackage `
     -SkipInfra:$SkipInfraUpdate `
     -KeepRegistry:$keepRegistry
@@ -1769,7 +2006,121 @@ try {
   }
   else {
     Show-IpamDriftPlan -Plan $driftPlan
+  }
 
+  # The plan is shown first, so it can be reviewed before running the update again with -Force. A
+  # registry switch that goes ahead moves the application off the image its versions were compared
+  # with, so only a declined switch is stopped by them, once it's declined.
+  if ($versionStop -and $registrySwitch.State -ne 'Allowed') {
+    Write-IpamUpdateStopped -Reason $versionStop
+
+    # The update wasn't applied, so automation must not read it as a success
+    exit 1
+  }
+
+  # A private ACR image build needs the registry in the application's resource group, the Azure CLI
+  # and the container distro. All are checked before anything changes. With matching versions there's
+  # no build, so none of them is needed.
+  $buildImage = $privateAcr -and ($Force -or $decision -ne 'Equal')
+
+  if ($buildImage) {
+    $acrName = $image.Registry.Split('.')[0]
+
+    Write-Host "🔍 Private ACR detected: " -ForegroundColor Cyan -NoNewline
+    Write-Host "$acrName" -ForegroundColor White
+
+    Write-Host "🔍 Looking for the ACR in Resource Group '$ResourceGroupName'..." -ForegroundColor Cyan -NoNewline
+    $acrDetails = Get-AzContainerRegistry `
+      -Name $acrName `
+      -ResourceGroupName $ResourceGroupName `
+      -ErrorVariable acrErr `
+      -ErrorAction SilentlyContinue
+
+    if ($acrErr) {
+      Write-LogFile -Message "ACR lookup error: $acrErr" -Level "ERROR"
+
+      Write-Host " ⚠️  Not found" -ForegroundColor Yellow
+
+      Write-Section -Title "Manual Image Update Required"
+      Write-Host "The container registry is not located in the $appNoun's resource group, so this" -ForegroundColor Yellow
+      Write-Host "image cannot be updated automatically. Nothing was changed." -ForegroundColor Yellow
+      Write-Host
+      Write-Host "  Container Registry: " -ForegroundColor Cyan -NoNewline
+      Write-Host $image.Registry -ForegroundColor White
+      Write-Host
+
+      Write-Host "To perform this update manually, build and push a new image to the registry," -ForegroundColor Yellow
+      Write-Host "then restart the $appNoun to load it. For build instructions, see:" -ForegroundColor Yellow
+      Write-Host "  https://azure.github.io/ipam/#/update/README?id=container-build-failures" -ForegroundColor Cyan
+      Write-Host
+      exit 1
+    }
+
+    $acrName = $acrDetails.Name
+    Write-Host " ✅ Found" -ForegroundColor Green
+
+    # Verify Minimum Azure CLI Version
+    Write-Host "🔍 Verifying minimum Azure CLI version..." -ForegroundColor Cyan -NoNewline
+    $azureCliVer = [System.Version](az version | ConvertFrom-Json).'azure-cli'
+
+    if($azureCliVer -lt $MIN_AZ_CLI_VER) {
+      Write-Host " ❌ Outdated" -ForegroundColor Red
+      Write-Host "  ❌ Azure CLI must be version $MIN_AZ_CLI_VER or greater! Nothing was changed." -ForegroundColor Red
+      exit 1
+    }
+    Write-Host " ✅ OK ($azureCliVer)" -ForegroundColor Green
+
+    # Verify Azure PowerShell and Azure CLI Contexts Match
+    Write-Host "🔍 Verifying Azure PowerShell and Azure CLI contexts match..." -ForegroundColor Cyan -NoNewline
+    $azureCliContext = $(az account show | ConvertFrom-Json) 2>$null
+
+    if(-not $azureCliContext) {
+      Write-Host " ❌ Not logged in" -ForegroundColor Red
+      Write-Host "  ❌ Azure CLI not logged in or no subscription has been selected! Nothing was changed." -ForegroundColor Red
+      exit 1
+    }
+
+    $azureCliSub = $azureCliContext.id
+    $azurePowerShellSub = (Get-AzContext).Subscription.Id
+
+    if($azurePowerShellSub -ne $azureCliSub) {
+      Write-Host " ❌ Mismatch" -ForegroundColor Red
+      Write-Host "  ❌ Azure PowerShell and Azure CLI must be set to the same context! Nothing was changed." -ForegroundColor Red
+      exit 1
+    }
+    Write-Host " ✅ Match" -ForegroundColor Green
+
+    # The distro selects the Dockerfile. An explicit -ContainerType wins, and otherwise it comes from the
+    # status read above, which a stopped application can't answer.
+    if (-not $isFunction) {
+      # The application can be any earlier release, and those before v4.0.0 only report image_id
+      $probedImage = $status.container.imageId ?? $status.container.image_id
+      $effectiveContainerType = Resolve-ContainerType -Override $ContainerType -ProbedImage $probedImage
+
+      if (-not $effectiveContainerType) {
+        $distroReason = $isStopped ? 'the application is stopped' : ($status ? "the application status doesn't report it" : "the application isn't responding")
+
+        Write-Section -Title "Azure IPAM Update Stopped"
+        Write-Host "The container distro cannot be detected because $distroReason, so the" -ForegroundColor Yellow
+        Write-Host "correct Dockerfile cannot be selected for the image build. Nothing was changed." -ForegroundColor Yellow
+        Write-Host
+        Write-Host "Re-run the update once the application is running, or specify the distro:" -ForegroundColor Yellow
+        Write-Host "  -ContainerType Debian" -ForegroundColor Cyan -NoNewline
+        Write-Host "  (default)" -ForegroundColor Gray
+        Write-Host "  -ContainerType RHEL" -ForegroundColor Cyan
+        Write-Host
+
+        Write-LogFile -Message "Container distro could not be resolved and no -ContainerType override was supplied." -Level "ERROR"
+
+        exit 1
+      }
+
+      Write-Host "🔍 Container distro: " -ForegroundColor Cyan -NoNewline
+      Write-Host $effectiveContainerType -ForegroundColor White
+    }
+  }
+
+  if ($driftPlan.HasDrift) {
     $applyDrift = $Force ? $true : (Get-UserConfirmation -PromptText "Apply these changes now?")
 
     if ($applyDrift) {
@@ -1794,267 +2145,71 @@ try {
     }
   }
 
-  if ($isContainer) {
-    $appAcr = $existingApp.SiteConfig.LinuxFxVersion.Split('|')[1].Split('/')[0]
-    $privateAcr = $appAcr -in $IPAM_PUBLIC_ACR ? $false : $true
-
-    # Repointing LinuxFxVersion already recycled the App Service and pulled the image from the
-    # new registry, so there is no image work left to report.
-    if (-not $privateAcr -and $registryRepointed) {
+  if ($isContainer -and -not $privateAcr) {
+    # Switching the registry recycles the application, which pulls the image from the new registry, so
+    # there's no image work left
+    if ($registryRepointed) {
       Write-Section -Title "Azure IPAM Update Complete"
-      Write-Host "✅ Azure IPAM registry updated; the App Service is restarting to pull the latest image" -ForegroundColor Green
-      Write-Host "ℹ️  Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
+
+      if ($isStopped) {
+        Write-Host "✅ Azure IPAM registry updated; start the $appNoun to pull the latest image" -ForegroundColor Green
+      }
+      else {
+        Write-Host "✅ Azure IPAM registry updated; the $appNoun is restarting to pull the latest image" -ForegroundColor Green
+        Write-Host "ℹ️  Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
+      }
+
       Write-Host
       exit
     }
 
-    # Restarting a stopped app accomplishes nothing - it stays stopped and never pulls the image.
-    if (-not $privateAcr -and $isStopped) {
+    # A stopped application pulls its image when it's started, so restarting it accomplishes nothing
+    if ($isStopped) {
       Write-Section -Title "Azure IPAM Update Complete"
       Write-Host "ℹ️  The application is stopped, so no restart was performed" -ForegroundColor Cyan
-      Write-Host "ℹ️  Start the application to pull the latest image from the public registry" -ForegroundColor Cyan
+      Write-Host "ℹ️  Start the $appNoun to pull the latest image from $($image.Registry)" -ForegroundColor Cyan
       Write-Host
       exit
     }
 
     Write-Section -Title "Updating Container Deployment"
 
-    if (-not $privateAcr) {
-      # Determine whether a restart is required. With -Force, restart unconditionally to pull
-      # the latest image. Otherwise compare the running version against the OCI version label
-      # on the public image and skip the restart when already current. If the label can't be
-      # read (older, pre-OCI images), fall back to restarting to pull the latest image.
-      $restartNeeded = $true
-      $downgradeBlocked = $false
-      $latestVersion = $null
+    # A declined registry switch leaves the application on the image its versions were compared with,
+    # so they can still stop the update. The switch was declined with the rest of the configuration
+    # changes, so nothing was changed.
+    if ($versionStop) {
+      Write-IpamUpdateStopped -Reason $versionStop
 
-      if (-not $Force) {
-        Write-Host "🔍 Comparing the running version with the registry..." -ForegroundColor Cyan -NoNewline
+      # The update wasn't applied, so automation must not read it as a success
+      exit 1
+    }
 
-        # Parse repo:tag from the image reference so we handle both the app (ipam) and
-        # function (ipamfunc) images.
-        $imageRef = $existingApp.SiteConfig.LinuxFxVersion.Split('|')[1]
-        $repoAndTag = $imageRef.Substring($imageRef.IndexOf('/') + 1)
-        $imageRepository = $repoAndTag.Split(':')[0]
-        $imageTag = ($repoAndTag -split ':', 2)[1]
-        if ([string]::IsNullOrWhiteSpace($imageTag)) { $imageTag = 'latest' }
-
-        $runningVersion = Get-RunningVersion -ExistingApp $existingApp
-        $latestVersion = Get-RegistryImageVersion -Registry $appAcr -Repository $imageRepository -Tag $imageTag
-
-        $versionState = Get-IpamVersionState -Current $runningVersion -Target $latestVersion
-
-        if ($versionState -eq [IpamVersionState]::Equal) {
-          Write-Host " ✅ Up to date (v$latestVersion)" -ForegroundColor Green
-          $restartNeeded = $false
-        }
-        elseif ($versionState -eq [IpamVersionState]::Newer) {
-          Write-Host " ⚠️  Update available (v$runningVersion -> v$latestVersion)" -ForegroundColor Yellow
-        }
-        elseif ($versionState -eq [IpamVersionState]::Older) {
-          Write-Host " ⚠️  Registry image is older (v$runningVersion -> v$latestVersion)" -ForegroundColor Yellow
-          $restartNeeded = $false
-          $downgradeBlocked = $true
-        }
-        else {
-          Write-Host " ℹ️  Unknown" -ForegroundColor Cyan
-        }
-      }
-
-      if (-not $restartNeeded) {
-        Write-Section -Title "Azure IPAM Update Complete"
-
-        if ($downgradeBlocked) {
-          Write-Host "⚠️  The registry image (v$latestVersion) is older than the running version (v$runningVersion)" -ForegroundColor Yellow
-          Write-Host "ℹ️  No restart was performed; re-run with -Force to pull the older image anyway" -ForegroundColor Cyan
-        }
-        else {
-          Write-Host "✅ Azure IPAM is already running the latest version (v$latestVersion)" -ForegroundColor Green
-        }
-
-        Write-Host
-
-        # A blocked downgrade didn't apply the update, so automation must not read it as a success
-        exit ($downgradeBlocked ? 1 : 0)
-      }
-
-      Write-Host "ℹ️  Restarting to pull the latest image from " -ForegroundColor Cyan -NoNewline
-      Write-Host $appAcr -ForegroundColor White
-      Restart-IpamApp -AppName $AppName -ResourceGroupName $ResourceGroupName
-
+    if (-not $Force -and $decision -eq 'Equal') {
       Write-Section -Title "Azure IPAM Update Complete"
-      Write-Host "✅ Azure IPAM solution updated successfully" -ForegroundColor Green
-      Write-Host "ℹ️  Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
+      Write-Host "✅ Azure IPAM is already up to date ($targetLabel)" -ForegroundColor Green
+      Write-Host "ℹ️  Re-run with -Force to restart it anyway" -ForegroundColor Cyan
       Write-Host
       exit
     }
 
-    if($privateAcr) {
-      $acrName = $appAcr.Split('.')[0]
+    Write-Host "ℹ️  Restarting to pull the latest image from " -ForegroundColor Cyan -NoNewline
+    Write-Host $image.Registry -ForegroundColor White
+    Restart-IpamApp -AppName $AppName -ResourceGroupName $ResourceGroupName
 
-      Write-Host "🔍 Private ACR detected: " -ForegroundColor Cyan -NoNewline
-      Write-Host "$acrName" -ForegroundColor White
+    Write-Section -Title "Azure IPAM Update Complete"
+    Write-Host "✅ Azure IPAM solution updated successfully" -ForegroundColor Green
+    Write-Host "ℹ️  Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
+    Write-Host
+    exit
+  }
 
-      # Target version comes from the repo (this is what we would build and push).
-      # Compare it against the running version first so we can short-circuit before
-      # doing any ACR/CLI/context verification when no update is required (unless -Force).
-      # Both /api/status and version.json report bare versions (e.g. 3.6.0), so no normalization is needed.
-      $engineVersionFile = Join-Path -Path $ROOT_DIR -ChildPath 'engine' -AdditionalChildPath 'app', 'version.json'
-      $ipamVersion = $(Get-Content -Path $engineVersionFile | ConvertFrom-Json).app
-
-      if (-not $Force) {
-        Write-Host "🔍 Comparing the running version with the repository..." -ForegroundColor Cyan -NoNewline
-
-        $runningVersion = Get-RunningVersion -ExistingApp $existingApp
-
-        $versionState = Get-IpamVersionState -Current $runningVersion -Target $ipamVersion
-
-        if ($versionState -eq [IpamVersionState]::Equal) {
-          Write-Host " ✅ Up to date (v$ipamVersion)" -ForegroundColor Green
-
-          Write-Section -Title "Azure IPAM Update Complete"
-          Write-Host "✅ Azure IPAM is already running the latest version (v$ipamVersion)" -ForegroundColor Green
-          Write-Host
-          exit
-        }
-        elseif ($versionState -eq [IpamVersionState]::Newer) {
-          Write-Host " ⚠️  Update available (v$runningVersion -> v$ipamVersion)" -ForegroundColor Yellow
-        }
-        elseif ($versionState -eq [IpamVersionState]::Older) {
-          Write-Host " ⚠️  Repository is older (v$runningVersion -> v$ipamVersion)" -ForegroundColor Yellow
-
-          Write-Section -Title "Azure IPAM Update Complete"
-          Write-Host "⚠️  The repository version (v$ipamVersion) is older than the running version (v$runningVersion)" -ForegroundColor Yellow
-          Write-Host "ℹ️  No image was built; re-run with -Force to build the older version anyway" -ForegroundColor Cyan
-          Write-Host
-          exit 1
-        }
-        else {
-          Write-Host " ℹ️  Unable to determine; proceeding with build" -ForegroundColor Cyan
-        }
-      }
-
-      # An update is required (or was forced); verify the ACR and tooling prerequisites.
-      Write-Host "🔍 Looking for the ACR in Resource Group '$ResourceGroupName'..." -ForegroundColor Cyan -NoNewline
-      $acrDetails = Get-AzContainerRegistry `
-        -Name $acrName `
-        -ResourceGroupName $ResourceGroupName `
-        -ErrorVariable acrErr `
-        -ErrorAction SilentlyContinue
-
-      if ($acrErr) {
-        Write-LogFile -Message "ACR lookup error: $acrErr" -Level "ERROR"
-
-        Write-Host " ⚠️  Not found" -ForegroundColor Yellow
-
-        $appNoun = $isFunction ? 'Function App' : 'App Service'
-
-        Write-Section -Title "Manual Image Update Required"
-        Write-Host "The container registry is not located in the $appNoun's resource group, so this" -ForegroundColor Yellow
-        Write-Host "image cannot be updated automatically." -ForegroundColor Yellow
-        Write-Host
-        Write-Host "  Container Registry: " -ForegroundColor Cyan -NoNewline
-        Write-Host $appAcr -ForegroundColor White
-        Write-Host
-
-        Write-Host "To perform this update manually, build and push a new image to the registry," -ForegroundColor Yellow
-        Write-Host "then restart the $appNoun to load it. For build instructions, see:" -ForegroundColor Yellow
-        Write-Host "  https://azure.github.io/ipam/#/update/README?id=container-build-failures" -ForegroundColor Cyan
-        Write-Host
-        exit 1
-      }
-
-      $acrName = $acrDetails.Name
-      Write-Host " ✅ Found" -ForegroundColor Green
-
-      # Verify Minimum Azure CLI Version
-      Write-Host "🔍 Verifying minimum Azure CLI version..." -ForegroundColor Cyan -NoNewline
-      $azureCliVer = [System.Version](az version | ConvertFrom-Json).'azure-cli'
-
-      if($azureCliVer -lt $MIN_AZ_CLI_VER) {
-        Write-Host " ❌ Outdated" -ForegroundColor Red
-        Write-Host "  ❌ Azure CLI must be version $MIN_AZ_CLI_VER or greater!" -ForegroundColor Red
-        exit 1
-      }
-      Write-Host " ✅ OK ($azureCliVer)" -ForegroundColor Green
-
-      # Verify Azure PowerShell and Azure CLI Contexts Match
-      Write-Host "🔍 Verifying Azure PowerShell and Azure CLI contexts match..." -ForegroundColor Cyan -NoNewline
-      $azureCliContext = $(az account show | ConvertFrom-Json) 2>$null
-
-      if(-not $azureCliContext) {
-        Write-Host " ❌ Not logged in" -ForegroundColor Red
-        Write-Host "  ❌ Azure CLI not logged in or no subscription has been selected!" -ForegroundColor Red
-        exit 1
-      }
-
-      $azureCliSub = $azureCliContext.id
-      $azurePowerShellSub = (Get-AzContext).Subscription.Id
-
-      if($azurePowerShellSub -ne $azureCliSub) {
-        Write-Host " ❌ Mismatch" -ForegroundColor Red
-        Write-Host "  ❌ Azure PowerShell and Azure CLI must be set to the same context!" -ForegroundColor Red
-        exit 1
-      }
-      Write-Host " ✅ Match" -ForegroundColor Green
-
-      # The distro selects the Dockerfile, so resolve it alongside the other prerequisites
-      # rather than part-way through the build.
-      if (-not $isFunction) {
-        $probedImage = $null
-
-        # Probe only when we need to: an explicit override wins, and a stopped app cannot answer.
-        if ([string]::IsNullOrWhiteSpace($ContainerType) -and -not $isStopped) {
-          Write-Host "🔍 Detecting container distro..." -ForegroundColor Cyan -NoNewline
-
-          $appUri = $existingApp.HostNames[0]
-          $statusUri = "https://${appUri}/api/status"
-
-          # A running app whose container failed to start accepts the connection but never
-          # answers, so this must be bounded.
-          try {
-            $status = Invoke-RestMethod -Method Get -Uri $statusUri -TimeoutSec 30 -ErrorAction Stop
-
-            # The app being updated can be any earlier release, and those before v4.0.0 only report image_id.
-            $probedImage = $status.container.imageId ?? $status.container.image_id
-
-            if ([string]::IsNullOrWhiteSpace($probedImage)) {
-              Write-Host " ⚠️  Unavailable" -ForegroundColor Yellow
-              Write-LogFile -Message "Container distro probe returned no container.imageId value." -Level "WARNING"
-            }
-            else {
-              Write-Host " ✅ Detected" -ForegroundColor Green
-            }
-          } catch {
-            Write-Host " ⚠️  Unavailable" -ForegroundColor Yellow
-            Write-LogFile -Message "Container distro probe failed: $($_.Exception.Message)" -Level "WARNING" -ErrorRecord $_
-          }
-        }
-
-        $effectiveContainerType = Resolve-ContainerType -Override $ContainerType -ProbedImage $probedImage
-
-        if (-not $effectiveContainerType) {
-          $distroReason = $isStopped ? 'the application is stopped' : 'the application status API could not be reached'
-
-          Write-Section -Title "Building Container Image"
-          Write-Host "The container distro cannot be detected because $distroReason, so the" -ForegroundColor Yellow
-          Write-Host "correct Dockerfile cannot be selected for the image build." -ForegroundColor Yellow
-          Write-Host
-          Write-Host "Re-run the update once the application is running, or specify the distro:" -ForegroundColor Yellow
-          Write-Host "  -ContainerType Debian" -ForegroundColor Cyan -NoNewline
-          Write-Host "  (default)" -ForegroundColor Gray
-          Write-Host "  -ContainerType RHEL" -ForegroundColor Cyan
-          Write-Host
-
-          Write-LogFile -Message "Container distro could not be resolved and no -ContainerType override was supplied." -Level "ERROR"
-
-          exit 1
-        }
-
-        Write-Host "🔍 Container distro: " -ForegroundColor Cyan -NoNewline
-        Write-Host $effectiveContainerType -ForegroundColor White
-      }
-    }
+  # A private ACR image is built unless the versions already match
+  if ($privateAcr -and -not $buildImage) {
+    Write-Section -Title "Azure IPAM Update Complete"
+    Write-Host "✅ Azure IPAM is already up to date ($targetLabel)" -ForegroundColor Green
+    Write-Host "ℹ️  Re-run with -Force to rebuild the image anyway" -ForegroundColor Cyan
+    Write-Host
+    exit
   }
 
   $skipZipDeploy = $false
@@ -2063,26 +2218,10 @@ try {
     Write-Section -Title "Updating Native (ZIP Deploy) Application"
 
     # Switching run-from-package mode requires a fresh deployment: the site would otherwise be
-    # left pointing at a package that does not exist, so never short-circuit on version here.
+    # left pointing at a package that does not exist, so never skip it for matching versions.
     # Nor after a Python runtime change, as the deployed packages were built for the old runtime.
-    # An older release has already stopped the update, before anything changed.
-    if (-not $archiveSupplied -and -not $Force -and -not $runFromPackageChanged -and -not $pythonRuntimeChanged) {
-      $runningClean = $runningVersion -replace '^v', ''
-      $latestClean = $latestRelease.Tag -replace '^v', ''
-
-      Write-Host "🔍 Comparing deployed version with the latest release..." -ForegroundColor Cyan -NoNewline
-
-      if ($releaseVersionState -eq [IpamVersionState]::Equal) {
-        Write-Host " ✅ Up to date (v$runningClean)" -ForegroundColor Green
-        $skipZipDeploy = $true
-      }
-      elseif ($releaseVersionState -eq [IpamVersionState]::Newer) {
-        Write-Host " ⚠️  Update available (v$runningClean -> v$latestClean)" -ForegroundColor Yellow
-      }
-      else {
-        Write-Host " ℹ️  Unable to determine; proceeding with deploy" -ForegroundColor Cyan
-      }
-    }
+    # An older version, or one that can't be compared, has already stopped the update.
+    $skipZipDeploy = -not $Force -and $decision -eq 'Equal' -and -not $runFromPackageChanged -and -not $pythonRuntimeChanged
   }
 
   if ($isContainer) {
@@ -2248,7 +2387,8 @@ try {
     }
   } elseif ($skipZipDeploy) {
     Write-Section -Title "Azure IPAM Update Complete"
-    Write-Host "✅ Azure IPAM is already running the latest version (v$runningClean)" -ForegroundColor Green
+    Write-Host "✅ Azure IPAM is already up to date ($targetLabel)" -ForegroundColor Green
+    Write-Host "ℹ️  Re-run with -Force to redeploy it anyway" -ForegroundColor Cyan
     Write-Host
   } else {
     $script:ZipFilePath = Get-Item -Path $ZipFilePath
@@ -2256,7 +2396,7 @@ try {
     # The runtime must match the Python version the archive declares: run-from-package archives carry
     # wheels built for that version, and the code itself targets it. The configuration check already
     # targeted the archive's version, so this only stops a deployment whose changes were declined.
-    $archivePythonVersion = Get-IpamZipPythonVersion -ZipFilePath $ZipFilePath
+    $archivePythonVersion = (Get-IpamZipVersionInfo -ZipFilePath $ZipFilePath).python
     $runtimePythonVersion = if ($existingApp.SiteConfig.LinuxFxVersion -match '^PYTHON\|(\d+\.\d+)$') { $Matches[1] } else { $null }
 
     if ($archivePythonVersion -match '^\d+\.\d+$' -and $archivePythonVersion -ne $runtimePythonVersion) {
