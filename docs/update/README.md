@@ -85,7 +85,7 @@ The update script handles version compatibility for you:
   - The update also stops when the two versions can't be compared, since it can't rule out a rollback. That's the case when the running version can't be read, or when the new version can't be read and the application runs v4.0.0 or later.
   - Every image from v4.0.0 has a version label, so an image without one (or with the unstamped `0.0.0`) is only treated as an update when the application runs a release from before v4.0.0.
   - The change plan is shown before the update stops, so you can review it before running the update again with `-Force`.
-  - Switching a container deployment from the legacy or development registry to `registry.azureipam.com` counts as a downgrade if the image there is older than the running version. An image without a version label is from a release before v4.0.0. The registry then stays unchanged, and the rest of the update is applied. Run it again with `-Force` to switch the registry anyway.
+  - Switching a container deployment to the standard image, such as from the legacy or development registry to `registry.azureipam.com`, counts as a downgrade if that image is older than the running version (see [Container Images](#container-images)). An image without a version label is from a release before v4.0.0. The image then stays unchanged, and the rest of the update is applied. Run it again with `-Force` to switch the image anyway.
 - **Health check configuration:** A missing health check is added during the update.
 - **Legacy detection:** The script detects Docker Compose deployments, which are deprecated, and points you to the migration guide.
 
@@ -111,6 +111,30 @@ Everything else, including the deployment type, the registry and the full config
 > **NOTE:** `/api/status` is read once, and not at all while the application is stopped. The request is bounded to 30 seconds, so a hung container can't stall the update.
 
 > **NOTE:** For public registry container deployments, no restart is performed while the application is stopped, since a stopped application never pulls the image. Start the application to pick up the latest image.
+
+### Container Images
+
+The update script maintains container deployments that run Azure IPAM's own images, and keeps each one on the image a current deployment uses:
+
+| Application  | Image                        |
+|--------------|------------------------------|
+| App Service  | `<registry>/ipam:latest`     |
+| Function App | `<registry>/ipamfunc:latest` |
+
+The registry is `registry.azureipam.com`, or your own Azure Container Registry for a private ACR deployment.
+
+When your application runs another Azure IPAM image, the change plan switches it to the one above:
+
+- **Legacy or development registry:** `azureipam.azurecr.io` and the development registry move to `registry.azureipam.com`.
+- **Pinned tag:** A version tag such as `ipam:3.6.0`, or a digest, moves to `latest`. A pinned image never changes, so restarting the application can't update it.
+- **Legacy Function image:** Function Apps deployed before v3.0.0 run `ipam-func`, an image of the Azure IPAM engine alone. They move to `ipamfunc`, which serves the same API. The UI stays off, since these deployments have no UI app registration.
+- **Other application type's image:** An App Service that runs `ipamfunc`, or a Function App that runs `ipam`, moves to its own image.
+
+On a public registry, the switch is one of the configuration changes. On a private registry, it happens once the new image is built, so the application keeps its current image if the build fails. If you decline the switch, the update stops when it couldn't change anything without it: for a pinned tag and on a private registry.
+
+Any other image, such as one in a repository of your own, may be a build you maintain, so the update stops without changing anything, even with `-Force`. To have the update maintain the application, change its container image to the one above (see [how to configure a custom container in App Service](https://learn.microsoft.com/azure/app-service/configure-custom-container)), then run the update again.
+
+> **NOTE:** Once a private ACR deployment moves from `ipam-func` to `ipamfunc`, nothing uses the `ipam-func` repository in your registry, so you can delete it.
 
 ## Authenticate to Azure PowerShell
 
@@ -316,14 +340,14 @@ Detection is based entirely on the **actual state of your Azure resources**, not
 
 Drift that may be detected and remediated:
 
-| Item                     | Description                                                                                           |
-|--------------------------|-------------------------------------------------------------------------------------------------------|
-| Container image registry | Repoints legacy (`azureipam.azurecr.io`) or development registries to `registry.azureipam.com`        |
-| Runtime stack            | Aligns the Python version with the version the ZIP file being deployed targets                        |
-| Startup command          | Aligns the App Service startup command with the current release                                       |
-| Health check             | Configures the `/api/status` health check endpoint if missing                                         |
-| App settings             | Adds any missing baseline settings, and removes settings that no longer apply to your deployment type |
-| Staging slot             | Creates the `staging` deployment slot if missing (see [Staging Slots](#staging-slots))                |
+| Item            | Description                                                                                           |
+|-----------------|-------------------------------------------------------------------------------------------------------|
+| Container image | Switches the application to Azure IPAM's standard image (see [Container Images](#container-images))   |
+| Runtime stack   | Aligns the Python version with the version the ZIP file being deployed targets                        |
+| Startup command | Aligns the App Service startup command with the current release                                       |
+| Health check    | Configures the `/api/status` health check endpoint if missing                                         |
+| App settings    | Adds any missing baseline settings, and removes settings that no longer apply to your deployment type |
+| Staging slot    | Creates the `staging` deployment slot if missing (see [Staging Slots](#staging-slots))                |
 
 Key behaviors:
 
@@ -332,7 +356,7 @@ Key behaviors:
 - **Removal is tightly scoped.** Only settings that Azure IPAM owns *and* that no longer apply to your deployment type can be removed (for example, `SCM_DO_BUILD_DURING_DEPLOYMENT` on an internet-restricted cloud deployment that now uses `WEBSITE_RUN_FROM_PACKAGE`). Instance-specific settings, such as storage connection strings, the content share and Application Insights keys, are never touched.
 - **Platform-managed settings are left alone.** The `DOCKER_REGISTRY_SERVER_*` settings are only required for registries that use stored credentials. Azure IPAM pulls its images anonymously (public registry) or with a managed identity (private ACR), so App Service adds and removes these settings on its own, and the update script doesn't manage them.
 - **Production and the staging slot are kept in sync.** When a staging slot exists, the same configuration is applied to both, so a future slot swap can never regress your production site.
-- **A registry change never downgrades.** If the image on `registry.azureipam.com` is older than the running version, the registry stays unchanged, as described in [Version Updates and Compatibility](/update/README.md#version-updates-and-compatibility).
+- **An image change never downgrades.** If the standard image is older than the running version, the image stays unchanged, as described in [Version Updates and Compatibility](/update/README.md#version-updates-and-compatibility).
 - **Safe to re-run.** A converged deployment reports *"Configuration is up to date, no changes required"* and moves straight to the code update.
 
 > **NOTE:** Applying configuration changes recycles the application, so expect a brief interruption. Production is converged **before** the staging slot, so a newly created slot inherits the corrected configuration rather than the old one.
@@ -346,7 +370,7 @@ Use `-SkipInfraUpdate` to skip creating the staging slot. Legacy Docker Compose 
 - Detects use of public Azure Container Registry (`registry.azureipam.com`, or the legacy `azureipam.azurecr.io`) by examining `LinuxFxVersion`
 - Compares the running version against the version label on the registry image before any configuration change, and **skips the restart when already up to date** (override with `-Force`)
 - Restarts the application to pull the latest container image from the registry
-- If the registry was repointed during drift remediation, the application is already recycling and pulling the new image, so no additional restart is performed
+- If the image was switched during drift remediation, the application is already recycling and pulling the new image, so no additional restart is performed
 - Nothing is built or deployed, so the update ends here
 
 #### For Private ACR Container Deployments
@@ -362,7 +386,8 @@ Use `-SkipInfraUpdate` to skip creating the staging slot. Legacy Docker Compose 
     - If it can't be resolved, the script explains why and stops, listing the `-ContainerType` values to choose from
 - Builds new container images using `az acr build` with appropriate Dockerfile
 - Tags images with both the current version and `latest` (`ipam:<version>` + `ipam:latest`, or `ipamfunc:<version>` + `ipamfunc:latest`) and pushes them to the private registry
-- Restarts the application, unless it was already stopped
+- Switches the application to the image it just built, when the change plan includes that switch (see [Container Images](#container-images)), which restarts it
+- Otherwise restarts the application, unless it was already stopped
 - Captures and logs build errors if container build fails
 
 #### For Native ZIP Deploy Deployments

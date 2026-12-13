@@ -729,54 +729,107 @@ function Get-IpamUpdateDecision {
 
 function Get-IpamImageReference {
   <#
-    The parts of a container's image reference ('DOCKER|<registry>/<repository>:<tag>'), with a missing
-    tag read as 'latest', as the registry does.
+    The parts of a container's image reference ('DOCKER|<registry>/<repository>:<tag>' or
+    'DOCKER|<registry>/<repository>@<digest>'). As Docker reads it, the first path segment is the registry
+    only when it looks like a host name, and a missing tag means 'latest'. Reference is what a registry
+    serves the image by: its digest, or otherwise its tag. Pinned means it's anything but 'latest'.
   #>
   param(
     [Parameter(Mandatory = $true)]
     [string]$LinuxFxVersion
   )
 
-  $imageRef = $LinuxFxVersion.Split('|')[1]
-  $registry = $imageRef.Split('/')[0]
-  $repoAndTag = $imageRef.Substring($imageRef.IndexOf('/') + 1)
-  $repository = $repoAndTag.Split(':')[0]
-  $tag = ($repoAndTag -split ':', 2)[1]
-  if ([string]::IsNullOrWhiteSpace($tag)) { $tag = 'latest' }
+  $imageRef = $LinuxFxVersion.Split('|', 2)[1]
+  $digest = $null
+
+  if ($imageRef.Contains('@')) {
+    $imageRef, $digest = $imageRef -split '@', 2
+  }
+
+  $registry = $null
+  $path = $imageRef
+  $firstSegment = $imageRef.Split('/')[0]
+
+  if ($imageRef.Contains('/') -and ($firstSegment -match '[.:]' -or $firstSegment -eq 'localhost')) {
+    $registry = $firstSegment
+    $path = $imageRef.Substring($firstSegment.Length + 1)
+  }
+
+  # A tag follows the last colon, unless that colon belongs to the registry's port
+  $tagIndex = $path.LastIndexOf(':')
+
+  if ($tagIndex -gt $path.LastIndexOf('/')) {
+    $repository = $path.Substring(0, $tagIndex)
+    $tag = $path.Substring($tagIndex + 1)
+  }
+  else {
+    $repository = $path
+    $tag = 'latest'
+  }
 
   return [PSCustomObject]@{
     Registry   = $registry
     Repository = $repository
     Tag        = $tag
-    Name       = "${registry}/${repository}:$tag"
+    Digest     = $digest
+    Reference  = $digest ?? $tag
+    Name       = "$($registry ? "$registry/" : '')$repository$($digest ? "@$digest" : ":$tag")"
+    Pinned     = [bool]$digest -or $tag -ne 'latest'
     IsPublic   = $registry -in $IPAM_PUBLIC_ACR
   }
 }
 
-function Get-IpamRegistrySwitch {
+function Get-IpamStandardImage {
   <#
-    For a container image on the legacy or development public registry, which configuration drift
-    switches to the official registry, whether that switch would roll the application back. Returns
-    $null when no switch is planned, or the official image, its version and one of these states:
+    The image an application should run for the update to maintain it: '<registry>/ipam:latest' for an App
+    Service, or '<registry>/ipamfunc:latest' for a Function App, with a legacy or development public
+    registry replaced by the official one. A pinned tag, the other application type's image and the legacy
+    'ipam-func' (engine-only, run by Function Apps deployed before v3.0.0) all map to it. Returns $null for
+    an image the update can't maintain: one without a registry, or in any other repository.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    $Image,
+    [Parameter(Mandatory = $true)]
+    [bool]$IsFunction
+  )
 
-    - Allowed: the official image isn't older than the version the application runs
-    - Older: the official image is older, or has no readable version while the application runs
-      v4.0.0 or later, as releases from v4.0.0 label their images
+  if (-not $Image.Registry -or $Image.Repository -notin 'ipam', 'ipamfunc', 'ipam-func') {
+    return $null
+  }
+
+  $registry = $Image.IsPublic ? $IPAM_PUBLIC_ACR[0] : $Image.Registry
+  $repository = $IsFunction ? 'ipamfunc' : 'ipam'
+
+  return Get-IpamImageReference -LinuxFxVersion "DOCKER|${registry}/${repository}:latest"
+}
+
+function Get-IpamImageSwitch {
+  <#
+    For an application on a public registry whose image differs from the standard one, which
+    configuration drift switches it to, whether that switch would roll the application back. Returns $null
+    when no switch is planned, or the standard image, its version and one of these states:
+
+    - Allowed: the standard image isn't older than the version the application runs
+    - Older: the standard image is older, or has no readable version while the application runs v4.0.0
+      or later, as releases from v4.0.0 label their images
     - Unverified: the version the application runs couldn't be determined
   #>
   param(
     [Parameter(Mandatory = $true)]
     $Image,
+    [Parameter(Mandatory = $true)]
+    $Target,
     [Parameter(Mandatory = $false)]
     [AllowNull()]
     [string]$CurrentVersion
   )
 
-  if (-not $Image.IsPublic -or ($Image.Registry -eq $IPAM_PUBLIC_ACR[0])) {
+  if (-not $Image.IsPublic -or $Target.Name -eq $Image.Name) {
     return $null
   }
 
-  $targetVersion = Get-RegistryImageVersion -Registry $IPAM_PUBLIC_ACR[0] -Repository $Image.Repository -Tag $Image.Tag
+  $targetVersion = Get-RegistryImageVersion -Registry $Target.Registry -Repository $Target.Repository -Tag $Target.Reference
   $decision = Get-IpamUpdateDecision -Current $CurrentVersion -Target $targetVersion -TargetIsImage
 
   $currentSemVer = $null
@@ -793,8 +846,8 @@ function Get-IpamRegistrySwitch {
   }
 
   return [PSCustomObject]@{
-    Registry      = $Image.Registry
-    TargetImage   = "$($IPAM_PUBLIC_ACR[0])/$($Image.Repository):$($Image.Tag)"
+    Image         = $Image.Name
+    TargetImage   = $Target.Name
     TargetVersion = $targetVersion
     State         = $state
   }
@@ -867,21 +920,15 @@ function Get-IpamTargetSiteConfig {
     [Parameter(Mandatory = $true)]
     [string]$PythonVersion,
     [Parameter(Mandatory = $false)]
-    [bool]$KeepRegistry
+    [string]$ContainerImage
   )
 
   $target = [ordered]@{}
 
   if ($IsContainer) {
-    # Containers pin the runtime inside the image; only the registry host is ours to correct.
-    $registryHost = $LinuxFxVersion.Split('|')[1].Split('/')[0]
-
-    if (-not $KeepRegistry -and ($registryHost -in $IPAM_PUBLIC_ACR) -and ($registryHost -ne $IPAM_PUBLIC_ACR[0])) {
-      $target['LinuxFxVersion'] = $LinuxFxVersion.Replace($registryHost, $IPAM_PUBLIC_ACR[0])
-    }
-    else {
-      $target['LinuxFxVersion'] = $LinuxFxVersion
-    }
+    # Containers pin the runtime inside the image, so only the image reference is ours to correct. The
+    # caller decides which image the application should run, and when.
+    $target['LinuxFxVersion'] = $ContainerImage ? "DOCKER|$ContainerImage" : $LinuxFxVersion
   }
   else {
     $target['LinuxFxVersion'] = "PYTHON|$PythonVersion"
@@ -1082,6 +1129,42 @@ function Invoke-IpamSiteConvergence {
       Set-AzWebApp -ResourceGroupName $ResourceGroupName -Name $AppName -AppSettings $settings | Out-Null
     }
   }
+}
+
+function Switch-IpamContainerImage {
+  <#
+    Points production, and the staging slot when there is one, at a container image. Changing the image
+    recycles a running application, which pulls it, and leaves a stopped one stopped.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    $ExistingApp,
+    [Parameter(Mandatory = $true)]
+    [string]$AppName,
+    [Parameter(Mandatory = $true)]
+    [string]$ResourceGroupName,
+    [Parameter(Mandatory = $true)]
+    [string]$Image
+  )
+
+  $drift = [PSCustomObject]@{
+    ConfigChanges  = [ordered]@{ LinuxFxVersion = [PSCustomObject]@{ Current = $ExistingApp.SiteConfig.LinuxFxVersion; Target = "DOCKER|$Image" } }
+    AddSettings    = [ordered]@{}
+    RemoveSettings = @()
+  }
+
+  Write-Host "🔧 Switching the application to " -ForegroundColor Cyan -NoNewline
+  Write-Host $Image -ForegroundColor White -NoNewline
+
+  Invoke-IpamSiteConvergence -Site $ExistingApp -Drift $drift -AppName $AppName -ResourceGroupName $ResourceGroupName
+
+  $slot = Get-AzWebAppSlot -ResourceGroupName $ResourceGroupName -Name $AppName -Slot $IPAM_SLOT_NAME -ErrorAction SilentlyContinue
+
+  if ($slot) {
+    Invoke-IpamSiteConvergence -Site $slot -Drift $drift -AppName $AppName -ResourceGroupName $ResourceGroupName -Slot $IPAM_SLOT_NAME
+  }
+
+  Write-Host " ✅ Done" -ForegroundColor Green
 }
 
 function Resolve-IpamManagedIdentityId {
@@ -1458,7 +1541,9 @@ function Get-IpamDriftPlan {
     [Parameter(Mandatory = $false)]
     [switch]$SkipInfra,
     [Parameter(Mandatory = $false)]
-    [switch]$KeepRegistry
+    [string]$ContainerImage,
+    [Parameter(Mandatory = $false)]
+    [string]$DeferredImage
   )
 
   $engineVersionFile = Join-Path -Path $ROOT_DIR -ChildPath 'engine' -AdditionalChildPath 'app', 'version.json'
@@ -1496,7 +1581,7 @@ function Get-IpamDriftPlan {
     -IsFunction $IsFunction `
     -IsContainer $IsContainer `
     -PythonVersion $pythonVersion `
-    -KeepRegistry $KeepRegistry.IsPresent
+    -ContainerImage $ContainerImage
 
   $targetAppSettings = Get-IpamTargetAppSettingMap `
     -AppSettings $appSettings `
@@ -1531,26 +1616,35 @@ function Get-IpamDriftPlan {
       -ForceRunFromPackage $ForceRunFromPackage
   }
 
+  # A private ACR application is switched to the standard image only once the update has built it, so the
+  # switch is shown with the plan but applied after the build
+  $deferredSwitch = $DeferredImage ? [PSCustomObject]@{
+    Current = $ExistingApp.SiteConfig.LinuxFxVersion.Split('|', 2)[1]
+    Target  = $DeferredImage
+  } : $null
+
   return [PSCustomObject]@{
     ProdDrift        = $prodDrift
     SlotDrift        = $slotDrift
     Slot             = $slot
     SlotContext      = $slotContext
+    DeferredImage    = $deferredSwitch
     IsFunction       = $IsFunction
     IsContainer      = $IsContainer
     HasDrift         = (
       $prodDrift.HasDrift -or
       ($slotDrift -and $slotDrift.HasDrift) -or
-      ($slotContext -and $slotContext.Supported)
+      ($slotContext -and $slotContext.Supported) -or
+      [bool]$deferredSwitch
     )
   }
 }
 
 function Format-IpamConfigChange {
   <#
-    Renders a site-config change as a label and a minimal before/after. For LinuxFxVersion only
-    the registry host (container) or Python version (native) can differ - the rest of the string
-    is identical either side - so only that portion is shown.
+    Renders a site-config change as a label and a minimal before/after. For LinuxFxVersion, a container
+    shows its whole image reference, and a native application only its Python version, as the rest of
+    the string is identical either side.
   #>
   param(
     [Parameter(Mandatory = $true)]
@@ -1566,14 +1660,14 @@ function Format-IpamConfigChange {
 
   switch ($Key) {
     'LinuxFxVersion' {
-      $label = $IsContainer ? 'Container Registry' : 'Python Version'
+      $label = $IsContainer ? 'Container Image' : 'Python Version'
 
       if ($current -match '\|') {
-        $current = $IsContainer ? $current.Split('|')[1].Split('/')[0] : $current.Split('|')[1]
+        $current = $current.Split('|', 2)[1]
       }
 
       if ($target -match '\|') {
-        $target = $IsContainer ? $target.Split('|')[1].Split('/')[0] : $target.Split('|')[1]
+        $target = $target.Split('|', 2)[1]
       }
     }
     'AppCommandLine'  { $label = 'Startup Command' }
@@ -1613,6 +1707,10 @@ function Show-IpamDriftPlan {
   foreach ($key in $Plan.ProdDrift.ConfigChanges.Keys) {
     $formatted = Format-IpamConfigChange -Key $key -Change $Plan.ProdDrift.ConfigChanges[$key] -IsContainer $Plan.IsContainer
     & $write $formatted.Label $formatted.Detail
+  }
+
+  if ($Plan.DeferredImage) {
+    & $write 'Container Image' "$($Plan.DeferredImage.Current) -> $($Plan.DeferredImage.Target) (once the new image is built)"
   }
 
   # Slot-only differences (production is already correct for these)
@@ -1771,7 +1869,26 @@ try {
 
   $appNoun = $isFunction ? 'Function App' : 'App Service'
   $image = $isContainer ? (Get-IpamImageReference -LinuxFxVersion $existingApp.SiteConfig.LinuxFxVersion) : $null
+  $standardImage = $isContainer ? (Get-IpamStandardImage -Image $image -IsFunction $isFunction) : $null
   $privateAcr = $isContainer -and -not $image.IsPublic
+
+  # An image outside Azure IPAM's repositories may be the customer's own build, so even -Force doesn't
+  # replace it. They decide whether it should run Azure IPAM's image.
+  if ($isContainer -and -not $standardImage) {
+    $expectedRegistry = ($image.Registry -and -not $image.IsPublic) ? $image.Registry : $IPAM_PUBLIC_ACR[0]
+    $expectedImage = "${expectedRegistry}/$($isFunction ? 'ipamfunc' : 'ipam'):latest"
+
+    Write-Section -Title "Azure IPAM Update Stopped"
+    Write-Host "⚠️  The $appNoun runs the image $($image.Name), which isn't an Azure IPAM image this update can maintain" -ForegroundColor Yellow
+    Write-Host "ℹ️  Nothing was changed; if it should run Azure IPAM, point it at $expectedImage and run the update again" -ForegroundColor Cyan
+    Write-Host "   Guidance: " -ForegroundColor Cyan -NoNewline
+    Write-Host "https://azure.github.io/ipam/#/update/README?id=container-images" -ForegroundColor Cyan
+    Write-Host
+    Write-LogFile -Message "Update stopped before any change: image '$($image.Name)' isn't an Azure IPAM image this update can maintain; expected '$expectedImage'." -Level "WARNING"
+
+    # The update wasn't applied, so automation must not read it as a success
+    exit 1
+  }
 
   if ($isStopped) {
     Write-Host
@@ -1806,7 +1923,7 @@ try {
   $currentVersion = $null
   $targetVersion = $null
   $decision = $null
-  $registrySwitch = $null
+  $imageSwitch = $null
   $needsDistro = $privateAcr -and -not $isFunction -and [string]::IsNullOrWhiteSpace($ContainerType)
 
   if (-not $isStopped -and (-not $Force -or $needsDistro)) {
@@ -1824,7 +1941,7 @@ try {
 
   if (-not $Force) {
     if ($isStopped -and $isContainer) {
-      $currentVersion = Get-RegistryImageVersion -Registry $image.Registry -Repository $image.Repository -Tag $image.Tag -UseAzureCredential:$privateAcr
+      $currentVersion = Get-RegistryImageVersion -Registry $image.Registry -Repository $image.Repository -Tag $image.Reference -UseAzureCredential:$privateAcr
     }
 
     if (-not $isContainer) {
@@ -1838,11 +1955,11 @@ try {
       $decision = Get-IpamUpdateDecision -Current $currentVersion -Target $targetVersion
     }
     else {
-      $registrySwitch = Get-IpamRegistrySwitch -Image $image -CurrentVersion $currentVersion
+      $imageSwitch = Get-IpamImageSwitch -Image $image -Target $standardImage -CurrentVersion $currentVersion
 
       # A stopped application pulls its image when it's started, so there's no restart to compare for
       if (-not $isStopped) {
-        $targetVersion = Get-RegistryImageVersion -Registry $image.Registry -Repository $image.Repository -Tag $image.Tag
+        $targetVersion = Get-RegistryImageVersion -Registry $image.Registry -Repository $image.Repository -Tag $image.Reference
         $targetName = "the image $($image.Name)"
         $decision = Get-IpamUpdateDecision -Current $currentVersion -Target $targetVersion -TargetIsImage
       }
@@ -1855,9 +1972,9 @@ try {
     $currentSemVer = $null
     $currentKnown = [System.Management.Automation.SemanticVersion]::TryParse(("$currentVersion" -replace '^v', ''), [ref]$currentSemVer)
 
-    # An unknown version is explained when the update stops, and a registry switch that goes ahead moves
-    # the application to another image
-    if ($decision -and $currentKnown -and $registrySwitch.State -ne 'Allowed') {
+    # An unknown version is explained when the update stops, and an image switch that goes ahead moves the
+    # application to another image
+    if ($decision -and $currentKnown -and $imageSwitch.State -ne 'Allowed') {
       Write-Host "🔍 Comparing $runsLabel with $targetName..." -ForegroundColor Cyan -NoNewline
 
       switch ($decision) {
@@ -1875,7 +1992,7 @@ try {
   $versionStop = $null
 
   if (-not $Force) {
-    $forceAction = ($registrySwitch.State -eq 'Unverified') ? 'switch the registry anyway' : 'update anyway'
+    $forceAction = ($imageSwitch.State -eq 'Unverified') ? 'switch the image anyway' : 'update anyway'
 
     $unknownCurrent = if ($isStopped -and $isContainer) {
       [PSCustomObject]@{
@@ -1902,9 +2019,9 @@ try {
       }
     }
 
-    if ($registrySwitch.State -eq 'Unverified') {
+    if ($imageSwitch.State -eq 'Unverified') {
       $versionStop = [PSCustomObject]@{
-        Problem = "This update switches the container registry from $($registrySwitch.Registry) to $($IPAM_PUBLIC_ACR[0]). $($unknownCurrent.Problem)"
+        Problem = "This update switches the container image from $($imageSwitch.Image) to $($imageSwitch.TargetImage). $($unknownCurrent.Problem)"
         Advice  = $unknownCurrent.Advice
       }
     }
@@ -1971,18 +2088,31 @@ try {
   # a newly created slot inherits corrected values instead of mirroring stale ones.
   Write-Section -Title "Checking for Configuration Drift"
 
-  # The configuration changes switch a container on the legacy or development public registry to the
-  # official registry, which restarts it on the official image. The switch is held back when that image
-  # is older than the version the application runs, and the rest of the update is applied.
-  $keepRegistry = $registrySwitch.State -eq 'Older'
+  # The configuration changes switch a container on a public registry to the standard image, which
+  # restarts it on that image. The switch is held back when that image is older than the version the
+  # application runs, and the rest of the update is applied. A private ACR application is switched once
+  # the update has built the image, so the switch comes after the build rather than with the other changes.
+  $keepImage = $imageSwitch.State -eq 'Older'
 
-  if ($keepRegistry) {
-    $switchLabel = $registrySwitch.TargetVersion ? "v$($registrySwitch.TargetVersion -replace '^v', '')" : 'from before v4.0.0'
+  if ($keepImage) {
+    $switchLabel = $imageSwitch.TargetVersion ? "v$($imageSwitch.TargetVersion -replace '^v', '')" : 'from before v4.0.0'
 
-    Write-Host "ℹ️  The container registry remains $($registrySwitch.Registry): $($registrySwitch.TargetImage) is $switchLabel, older than $runsLabel ($currentLabel)" -ForegroundColor Cyan
-    Write-Host "ℹ️  Run the update again once a release at least as new is published, or re-run with -Force to switch the registry anyway" -ForegroundColor Cyan
+    Write-Host "ℹ️  The container image remains $($imageSwitch.Image): $($imageSwitch.TargetImage) is $switchLabel, older than $runsLabel ($currentLabel)" -ForegroundColor Cyan
+    Write-Host "ℹ️  Run the update again once a release at least as new is published, or re-run with -Force to switch the image anyway" -ForegroundColor Cyan
     Write-Host
-    Write-LogFile -Message "Registry switch from $($registrySwitch.Registry) to $($registrySwitch.TargetImage) held back: image version '$($registrySwitch.TargetVersion)' is older than version '$currentVersion'." -Level "WARNING"
+    Write-LogFile -Message "Image switch from $($imageSwitch.Image) to $($imageSwitch.TargetImage) held back: image version '$($imageSwitch.TargetVersion)' is older than version '$currentVersion'." -Level "WARNING"
+  }
+
+  $containerImage = $null
+  $deferredImage = $null
+
+  if ($isContainer -and $standardImage.Name -ne $image.Name) {
+    if ($privateAcr) {
+      $deferredImage = $standardImage
+    }
+    elseif (-not $keepImage) {
+      $containerImage = $standardImage.Name
+    }
   }
 
   $driftPlan = Get-IpamDriftPlan `
@@ -1995,9 +2125,10 @@ try {
     -DeployedPythonVersion $releasePythonVersion `
     -ForceRunFromPackage $RunFromPackage `
     -SkipInfra:$SkipInfraUpdate `
-    -KeepRegistry:$keepRegistry
+    -ContainerImage $containerImage `
+    -DeferredImage $deferredImage.Name
 
-  $registryRepointed = $false
+  $imageRepointed = $false
   $runFromPackageChanged = $false
   $pythonRuntimeChanged = $false
 
@@ -2008,10 +2139,10 @@ try {
     Show-IpamDriftPlan -Plan $driftPlan
   }
 
-  # The plan is shown first, so it can be reviewed before running the update again with -Force. A
-  # registry switch that goes ahead moves the application off the image its versions were compared
-  # with, so only a declined switch is stopped by them, once it's declined.
-  if ($versionStop -and $registrySwitch.State -ne 'Allowed') {
+  # The plan is shown first, so it can be reviewed before running the update again with -Force. An
+  # image switch that goes ahead moves the application off the image its versions were compared with,
+  # so only a declined switch is stopped by them, once it's declined.
+  if ($versionStop -and $imageSwitch.State -ne 'Allowed') {
     Write-IpamUpdateStopped -Reason $versionStop
 
     # The update wasn't applied, so automation must not read it as a success
@@ -2020,8 +2151,9 @@ try {
 
   # A private ACR image build needs the registry in the application's resource group, the Azure CLI
   # and the container distro. All are checked before anything changes. With matching versions there's
-  # no build, so none of them is needed.
-  $buildImage = $privateAcr -and ($Force -or $decision -ne 'Equal')
+  # no build, so none of them is needed, unless the application is switched to the standard image,
+  # which the build provides.
+  $buildImage = $privateAcr -and ($Force -or $decision -ne 'Equal' -or $deferredImage)
 
   if ($buildImage) {
     $acrName = $image.Registry.Split('.')[0]
@@ -2124,7 +2256,7 @@ try {
     $applyDrift = $Force ? $true : (Get-UserConfirmation -PromptText "Apply these changes now?")
 
     if ($applyDrift) {
-      $registryRepointed = $isContainer -and $driftPlan.ProdDrift.ConfigChanges.Contains('LinuxFxVersion')
+      $imageRepointed = $isContainer -and $driftPlan.ProdDrift.ConfigChanges.Contains('LinuxFxVersion')
 
       $runFromPackageChanged = $driftPlan.ProdDrift.AddSettings.Contains('WEBSITE_RUN_FROM_PACKAGE') -or
                                ($driftPlan.ProdDrift.RemoveSettings -contains 'WEBSITE_RUN_FROM_PACKAGE')
@@ -2142,20 +2274,41 @@ try {
     }
     else {
       Write-Host "ℹ️  Configuration changes skipped by user" -ForegroundColor Cyan
+
+      # Without the image switch, a restart would only pull a pinned image again, and a private ACR build
+      # would push an image the application doesn't run, so the update would change nothing
+      $declinedStop = if ($deferredImage) {
+        [PSCustomObject]@{
+          Problem = "The update builds $($deferredImage.Name), but the $appNoun runs $($image.Name), so it can't take the update without switching"
+          Advice  = "run the update again and approve the configuration changes to switch it"
+        }
+      }
+      elseif ($containerImage -and $image.Pinned) {
+        [PSCustomObject]@{
+          Problem = "The $appNoun runs the pinned image $($image.Name), which a restart only pulls again, so it can't take the update without switching to $containerImage"
+          Advice  = "run the update again and approve the configuration changes to switch it"
+        }
+      }
+
+      if ($declinedStop) {
+        Write-IpamUpdateStopped -Reason $declinedStop
+
+        # The update wasn't applied, so automation must not read it as a success
+        exit 1
+      }
     }
   }
 
   if ($isContainer -and -not $privateAcr) {
-    # Switching the registry recycles the application, which pulls the image from the new registry, so
-    # there's no image work left
-    if ($registryRepointed) {
+    # Switching the image recycles the application, which pulls the new image, so there's no image work left
+    if ($imageRepointed) {
       Write-Section -Title "Azure IPAM Update Complete"
 
       if ($isStopped) {
-        Write-Host "✅ Azure IPAM registry updated; start the $appNoun to pull the latest image" -ForegroundColor Green
+        Write-Host "✅ Azure IPAM container image updated; start the $appNoun to pull the latest image" -ForegroundColor Green
       }
       else {
-        Write-Host "✅ Azure IPAM registry updated; the $appNoun is restarting to pull the latest image" -ForegroundColor Green
+        Write-Host "✅ Azure IPAM container image updated; the $appNoun is restarting to pull the latest image" -ForegroundColor Green
         Write-Host "ℹ️  Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
       }
 
@@ -2174,8 +2327,8 @@ try {
 
     Write-Section -Title "Updating Container Deployment"
 
-    # A declined registry switch leaves the application on the image its versions were compared with,
-    # so they can still stop the update. The switch was declined with the rest of the configuration
+    # A declined image switch leaves the application on the image its versions were compared with, so
+    # they can still stop the update. The switch was declined with the rest of the configuration
     # changes, so nothing was changed.
     if ($versionStop) {
       Write-IpamUpdateStopped -Reason $versionStop
@@ -2274,7 +2427,7 @@ try {
       if ($LASTEXITCODE -ne 0) {
         Write-Host " ❌ Failed" -ForegroundColor Red
 
-        $buildId = [regex]::Matches($funcBuildOutput, "(?<=Queued a build with ID: )[\w]*").Value.Trim()
+        $buildId = ([regex]::Match($funcBuildOutput, "(?<=Queued a build with ID: )[\w]*")).Value
 
         if ($buildId) {
           Write-Host "📋 Fetching build logs for ID: $buildId..." -ForegroundColor Cyan -NoNewline
@@ -2303,10 +2456,6 @@ try {
         $script:containerBuildError = $true
       } else {
         Write-Host " ✅ Success" -ForegroundColor Green
-      }
-
-      if (-not $isStopped -and -not $containerBuildError) {
-        Restart-IpamApp -AppName $AppName -ResourceGroupName $ResourceGroupName
       }
     } else {
       Write-Host "🚀 Building and pushing App container image (" -ForegroundColor Cyan -NoNewline
@@ -2328,7 +2477,7 @@ try {
       if ($LASTEXITCODE -ne 0) {
         Write-Host " ❌ Failed" -ForegroundColor Red
 
-        $buildId = [regex]::Matches($appBuildOutput, "(?<=Queued a build with ID: )[\w]*").Value.Trim()
+        $buildId = ([regex]::Match($appBuildOutput, "(?<=Queued a build with ID: )[\w]*")).Value
 
         if ($buildId) {
           Write-Host "📋 Fetching build logs for ID: $buildId..." -ForegroundColor Cyan -NoNewline
@@ -2359,8 +2508,15 @@ try {
         Write-Host " ✅ Success" -ForegroundColor Green
       }
 
-      # Without a new image there is nothing for a restart to pull
-      if (-not $isStopped -and -not $containerBuildError) {
+    }
+
+    # Without a new image there is nothing for a restart to pull, or for the application to switch to.
+    # Switching recycles a running application, which pulls the new image, so it replaces the restart.
+    if (-not $containerBuildError) {
+      if ($deferredImage) {
+        Switch-IpamContainerImage -ExistingApp $existingApp -AppName $AppName -ResourceGroupName $ResourceGroupName -Image $deferredImage.Name
+      }
+      elseif (-not $isStopped) {
         Restart-IpamApp -AppName $AppName -ResourceGroupName $ResourceGroupName
       }
     }
