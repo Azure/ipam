@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 
 import IconButton from '@mui/material/IconButton';
@@ -58,6 +58,11 @@ function NotificationCenter() {
   const [anchorEl, setAnchorEl] = useState(null);
   const open = Boolean(anchorEl);
 
+  // The panel is a dialog in both forms, named by its heading, so the bell can say what it opens.
+  const id = useId();
+  const titleId = `${id}-title`;
+  const panelId = `${id}-panel`;
+
   const [selectedId, setSelectedId] = useState(null);
   const selected = notifications.find((n) => n.id === selectedId) ?? null;
 
@@ -100,7 +105,7 @@ function NotificationCenter() {
         bgcolor: 'action.hover',
       }}
     >
-      <Typography variant="subtitle1" sx={{ fontWeight: 600, flexGrow: 1 }}>
+      <Typography id={titleId} variant="subtitle1" component="h2" sx={{ fontWeight: 600, flexGrow: 1 }}>
         Notifications
       </Typography>
       <Tooltip title="Refresh">
@@ -183,7 +188,10 @@ function NotificationCenter() {
         <IconButton
           size="large"
           color="inherit"
-          aria-label={`${unread} unread notifications`}
+          aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+          aria-haspopup="dialog"
+          aria-expanded={open ? 'true' : 'false'}
+          aria-controls={open ? panelId : undefined}
           onClick={handleOpen}
         >
           <Badge badgeContent={unread} color={badgeColor} overlap="circular">
@@ -202,7 +210,13 @@ function NotificationCenter() {
       </Tooltip>
 
       {fullScreen ? (
-        <Dialog fullScreen open={open} onClose={handleClose}>
+        <Dialog
+          fullScreen
+          open={open}
+          onClose={handleClose}
+          aria-labelledby={titleId}
+          slotProps={{ paper: { id: panelId } }}
+        >
           {panel}
         </Dialog>
       ) : (
@@ -214,6 +228,10 @@ function NotificationCenter() {
           transformOrigin={{ vertical: 'top', horizontal: 'right' }}
           slotProps={{
             paper: {
+              id: panelId,
+              role: 'dialog',
+              'aria-modal': true,
+              'aria-labelledby': titleId,
               elevation: 0,
               sx: {
                 width: 420,
