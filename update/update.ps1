@@ -10,8 +10,9 @@
 #Requires -Modules @{ ModuleName="Az.Websites"; ModuleVersion="3.2.0" }
 #Requires -Modules @{ ModuleName="Az.Resources"; ModuleVersion="6.16.0" }
 
-# Intake and set global parameters
-[CmdletBinding()]
+# Intake and set global parameters. The code to deploy comes either from a GitHub release (Release) or
+# from a ZIP file (ZipFile), so the parameters for each can't be combined.
+[CmdletBinding(DefaultParameterSetName = 'Release')]
 param(
   [Parameter(Mandatory = $true)]
   [string]
@@ -21,15 +22,15 @@ param(
   [string]
   $ResourceGroupName,
 
-  [Parameter(Mandatory=$false)]
+  [Parameter(Mandatory = $false, ParameterSetName = 'Release')]
   [string]
   $GitHubUserName = "Azure",
 
-  [Parameter(Mandatory=$false)]
+  [Parameter(Mandatory = $false, ParameterSetName = 'Release')]
   [string]
   $GitHubRepoName = "ipam",
 
-  [Parameter(Mandatory=$false)]
+  [Parameter(Mandatory = $false, ParameterSetName = 'Release')]
   [ValidateScript({
     $IndexOfInvalidChar = $_.IndexOfAny([System.IO.Path]::GetInvalidFileNameChars())
     if (-not ($IndexOfInvalidChar -eq -1)) {
@@ -43,7 +44,7 @@ param(
   [string]
   $ZipFileName = "ipam.zip",
 
-  [Parameter(Mandatory=$false)]
+  [Parameter(Mandatory = $false, ParameterSetName = 'Release')]
   [ValidateScript({
     if(-not ($_ | Get-Item) ) {
       throw [System.ArgumentException]::New("The specified 'AssetFolder' path does not exist. Please provide a pre-existing folder.")
@@ -53,7 +54,7 @@ param(
   [System.IO.DirectoryInfo]
   $AssetFolder,
 
-  [Parameter(Mandatory = $false)]
+  [Parameter(Mandatory = $true, ParameterSetName = 'ZipFile')]
   [ValidateScript({
     if(-not ($_ | Test-Path) ) {
       throw [System.ArgumentException]::New("The specified 'ZipFilePath' path does not exist.")
@@ -234,42 +235,43 @@ function Write-Section {
 }
 
 function Get-BuildLog {
+  # The log of an ACR build. Invoke-AzRestMethod uses the cloud and account Azure PowerShell is signed in to.
   param(
-    [Parameter(Mandatory=$true)]
+    [Parameter(Mandatory = $true)]
     [string]$SubscriptionId,
-    [Parameter(Mandatory=$true)]
+    [Parameter(Mandatory = $true)]
     [string]$ResourceGroupName,
-    [Parameter(Mandatory=$true)]
+    [Parameter(Mandatory = $true)]
     [string]$RegistryName,
-    [Parameter(Mandatory=$true)]
-    [string]$BuildId,
-    [Parameter(Mandatory=$true)]
-    [string]$AzureCloud
+    [Parameter(Mandatory = $true)]
+    [string]$BuildId
   )
 
-  $msArmMap = @{
-    AZURE_PUBLIC         = "management.azure.com"
-    AZURE_US_GOV         = "management.usgovcloudapi.net"
-    AZURE_US_GOV_SECRET  = "management.azure.microsoft.scloud"
-    AZURE_GERMANY        = "management.microsoftazure.de"
-    AZURE_CHINA          = "management.chinacloudapi.cn"
+  $response = Invoke-AzRestMethod `
+    -Method POST `
+    -Path "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName/providers/Microsoft.ContainerRegistry/registries/$RegistryName/runs/$BuildId/listLogSasUrl?api-version=2019-04-01"
+
+  if ($response.StatusCode -ne 200) {
+    throw "Unable to get the link to the build log (HTTP $($response.StatusCode)): $($response.Content)"
   }
 
-  $accessToken = Get-AccessToken
+  # The link carries its own access, so the log is read without signing in
+  $logLink = ($response.Content | ConvertFrom-Json).logLink
 
-  $response = Invoke-RestMethod `
-    -Method POST `
-    -Uri "https://$($msArmMap[$AzureCloud])/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName/providers/Microsoft.ContainerRegistry/registries/$RegistryName/runs/$BuildId/listLogSasUrl?api-version=2019-04-01" `
-    -Authentication Bearer `
-    -Token $accessToken
+  return Invoke-RestMethod -Method GET -Uri $logLink
+}
 
-  $logLink = $response.logLink
+function Get-AcrBuildId {
+  # The ID of the build 'az acr build' queued, from its output, or $null when it failed before queuing one
+  param(
+    [Parameter(Mandatory = $false)]
+    [AllowNull()]
+    $BuildOutput
+  )
 
-  $logs = Invoke-RestMethod `
-    -Method GET `
-    -Uri $logLink
+  $match = [regex]::Match("$BuildOutput", 'Queued a build with ID: (\w+)')
 
-  return $logs
+  return $match.Success ? $match.Groups[1].Value : $null
 }
 
 function Restart-IpamApp {
@@ -331,6 +333,12 @@ function Get-LatestRelease {
   } catch {
     Write-Host " ❌ Failed" -ForegroundColor Red
     Write-LogFile -Message "Unable to fetch the latest release: $($_.Exception.Message)" -Level "ERROR"
+
+    # GitHub limits requests without a token by IP address, which a busy shared network can use up
+    if ([int]$_.Exception.Response.StatusCode -in 403, 429) {
+      throw "GitHub is limiting requests from your network. Run the update again later, or download the release yourself and pass it with -ZipFilePath. Nothing was changed."
+    }
+
     throw "Unable to reach GitHub to find the latest release. Check access to api.github.com, or download the release yourself and pass it with -ZipFilePath. Nothing was changed."
   }
 
@@ -2142,6 +2150,18 @@ try {
   $standardImage = $isContainer ? (Get-IpamStandardImage -Image $image -IsFunction $isFunction) : $null
   $privateAcr = $isContainer -and -not $image.IsPublic
 
+  # A ZIP file holds code for a native deployment. A container runs an image instead, and updating that
+  # image isn't what was asked for, so even -Force doesn't go ahead.
+  if ($isContainer -and $ZipFilePath) {
+    Write-IpamUpdateStopped -Reason ([PSCustomObject]@{
+      Problem = "The $appNoun runs a container image, so the ZIP file given with -ZipFilePath can't be deployed to it"
+      Advice  = "run the update again without -ZipFilePath to update its image"
+    })
+
+    # The update wasn't applied, so automation must not read it as a success
+    exit 1
+  }
+
   # An image outside Azure IPAM's repositories may be the customer's own build, so even -Force doesn't
   # replace it. They decide whether it should run Azure IPAM's image.
   if ($isContainer -and -not $standardImage) {
@@ -2158,6 +2178,27 @@ try {
 
     # The update wasn't applied, so automation must not read it as a success
     exit 1
+  }
+
+  # Parameters for another kind of deployment do no harm here, so they're reported and the update goes on
+  $releaseParams = @(@('GitHubUserName', 'GitHubRepoName', 'ZipFileName', 'AssetFolder') | Where-Object { $PSBoundParameters.ContainsKey($_) })
+
+  $ignoredParams = @(
+    if ($isContainer -and $releaseParams) {
+      [PSCustomObject]@{ Names = $releaseParams; AppliesTo = 'native (ZIP Deploy) deployments' }
+    }
+
+    if ($PSBoundParameters.ContainsKey('ContainerType') -and -not ($privateAcr -and -not $isFunction)) {
+      [PSCustomObject]@{ Names = @('ContainerType'); AppliesTo = 'App Service containers on a private registry' }
+    }
+  )
+
+  foreach ($ignored in $ignoredParams) {
+    $names = ($ignored.Names | ForEach-Object { "-$_" }) -join ', '
+    $single = $ignored.Names.Count -eq 1
+
+    Write-Host "ℹ️  $names only $($single ? 'applies' : 'apply') to $($ignored.AppliesTo), so $($single ? "it's" : "they're") ignored" -ForegroundColor Cyan
+    Write-LogFile -Message "Ignored $names, which only $($single ? 'applies' : 'apply') to $($ignored.AppliesTo)." -Level "WARNING"
   }
 
   if ($isStopped) {
@@ -2685,9 +2726,6 @@ try {
 
     $dockerFileFunc = Join-Path -Path $ROOT_DIR -ChildPath 'Dockerfile.func'
 
-    $azureCloud = Get-AppSettingValue -AppSettings $existingApp.SiteConfig.AppSettings -Name 'AZURE_ENV'
-    if ([string]::IsNullOrWhiteSpace($azureCloud)) { $azureCloud = 'AZURE_PUBLIC' }
-
     if($isFunction) {
       Write-Host "🚀 Building and pushing Function container image..." -ForegroundColor Cyan -NoNewline
 
@@ -2703,7 +2741,7 @@ try {
       if ($LASTEXITCODE -ne 0) {
         Write-Host " ❌ Failed" -ForegroundColor Red
 
-        $buildId = ([regex]::Match($funcBuildOutput, "(?<=Queued a build with ID: )[\w]*")).Value
+        $buildId = Get-AcrBuildId -BuildOutput $funcBuildOutput
 
         if ($buildId) {
           Write-Host "📋 Fetching build logs for ID: $buildId..." -ForegroundColor Cyan -NoNewline
@@ -2713,8 +2751,7 @@ try {
               -SubscriptionId (Get-AzContext).Subscription.Id `
               -ResourceGroupName $ResourceGroupName `
               -RegistryName $acrName `
-              -BuildId $buildId `
-              -AzureCloud $azureCloud
+              -BuildId $buildId
 
             Write-Host " ✅ Success" -ForegroundColor Green
             Write-LogFile -Message "Container build logs:`n$($buildLogs | Out-String)" -Level "ERROR"
@@ -2726,7 +2763,8 @@ try {
           }
         }
         else {
-          Write-LogFile -Message "No build ID found in ACR build output" -Level "ERROR"
+          Write-Host "⚠️  The build failed before it was queued, so it has no build log; the error is in the detail log" -ForegroundColor Yellow
+          Write-LogFile -Message "The ACR build failed before it was queued:`n$($funcBuildOutput | Out-String)" -Level "ERROR"
         }
 
         $script:containerBuildError = $true
@@ -2753,7 +2791,7 @@ try {
       if ($LASTEXITCODE -ne 0) {
         Write-Host " ❌ Failed" -ForegroundColor Red
 
-        $buildId = ([regex]::Match($appBuildOutput, "(?<=Queued a build with ID: )[\w]*")).Value
+        $buildId = Get-AcrBuildId -BuildOutput $appBuildOutput
 
         if ($buildId) {
           Write-Host "📋 Fetching build logs for ID: $buildId..." -ForegroundColor Cyan -NoNewline
@@ -2763,8 +2801,7 @@ try {
               -SubscriptionId (Get-AzContext).Subscription.Id `
               -ResourceGroupName $ResourceGroupName `
               -RegistryName $acrName `
-              -BuildId $buildId `
-              -AzureCloud $azureCloud
+              -BuildId $buildId
 
             Write-Host " ✅ Success" -ForegroundColor Green
             Write-LogFile -Message "Container build logs:`n$($buildLogs | Out-String)" -Level "ERROR"
@@ -2776,7 +2813,8 @@ try {
           }
         }
         else {
-          Write-LogFile -Message "No build ID found in ACR build output" -Level "ERROR"
+          Write-Host "⚠️  The build failed before it was queued, so it has no build log; the error is in the detail log" -ForegroundColor Yellow
+          Write-LogFile -Message "The ACR build failed before it was queued:`n$($appBuildOutput | Out-String)" -Level "ERROR"
         }
 
         $script:containerBuildError = $true

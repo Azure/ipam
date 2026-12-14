@@ -130,7 +130,7 @@ function Write-LogFile {
     Add-Content -Path $logFile -Value $errorDetails -ErrorAction SilentlyContinue
   }
 
-  # Optionally write to console (for backwards compatibility)
+  # Optionally write to console
   if ($ToConsole) {
     switch ($Level) {
       "ERROR" { Write-Host $Message -ForegroundColor Red }
@@ -147,33 +147,6 @@ $azureCloud = $null    # Azure cloud environment (AZURE_PUBLIC, AZURE_US_GOV, et
 $privateAcr = $false   # Flag indicating if private ACR is used vs public registry
 
 # Helper Functions
-function Get-AccessToken {
-  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'Normalizes an ephemeral Azure access token across Az module versions (older Az returns a String, newer returns a SecureString). This is not a stored credential.')]
-  param(
-    [Parameter(Mandatory = $false)]
-    [string]$Resource,
-    [Parameter(Mandatory = $false)]
-    [switch]$AsPlainText
-  )
-
-  $params = @{}
-  if ($Resource) { $params['ResourceUrl'] = $Resource }
-
-  $token = (Get-AzAccessToken @params).Token
-
-  if ($AsPlainText) {
-    if ($token -is [System.Security.SecureString]) {
-      return ConvertFrom-SecureString $token -AsPlainText
-    }
-    return $token
-  } else {
-    if ($token -isnot [System.Security.SecureString]) {
-      return ConvertTo-SecureString $token -AsPlainText -Force
-    }
-    return $token
-  }
-}
-
 function Get-UserConfirmation {
   param(
     [Parameter(Mandatory = $false)]
@@ -485,43 +458,43 @@ function Get-ResourceDetailsFromId {
 }
 
 function Get-BuildLog {
+  # The log of an ACR build. Invoke-AzRestMethod uses the cloud and account Azure PowerShell is signed in to.
   param(
-    [Parameter(Mandatory=$true)]
+    [Parameter(Mandatory = $true)]
     [string]$SubscriptionId,
-    [Parameter(Mandatory=$true)]
+    [Parameter(Mandatory = $true)]
     [string]$ResourceGroupName,
-    [Parameter(Mandatory=$true)]
+    [Parameter(Mandatory = $true)]
     [string]$RegistryName,
-    [Parameter(Mandatory=$true)]
-    [string]$BuildId,
-    [Parameter(Mandatory=$true)]
-    [string]$AzureCloud
+    [Parameter(Mandatory = $true)]
+    [string]$BuildId
   )
 
-  # Azure management endpoint mapping for different cloud environments
-  $msArmMap = @{
-    AZURE_PUBLIC         = "management.azure.com"
-    AZURE_US_GOV         = "management.usgovcloudapi.net"
-    AZURE_US_GOV_SECRET  = "management.azure.microsoft.scloud"
-    AZURE_GERMANY        = "management.microsoftazure.de"
-    AZURE_CHINA          = "management.chinacloudapi.cn"
+  $response = Invoke-AzRestMethod `
+    -Method POST `
+    -Path "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName/providers/Microsoft.ContainerRegistry/registries/$RegistryName/runs/$BuildId/listLogSasUrl?api-version=2019-04-01"
+
+  if ($response.StatusCode -ne 200) {
+    throw "Unable to get the link to the build log (HTTP $($response.StatusCode)): $($response.Content)"
   }
 
-  $accessToken = Get-AccessToken
+  # The link carries its own access, so the log is read without signing in
+  $logLink = ($response.Content | ConvertFrom-Json).logLink
 
-  $response = Invoke-RestMethod `
-    -Method POST `
-    -Uri "https://$($msArmMap[$AzureCloud])/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName/providers/Microsoft.ContainerRegistry/registries/$RegistryName/runs/$BuildId/listLogSasUrl?api-version=2019-04-01" `
-    -Authentication Bearer `
-    -Token $accessToken
+  return Invoke-RestMethod -Method GET -Uri $logLink
+}
 
-  $logLink = $response.logLink
+function Get-AcrBuildId {
+  # The ID of the build 'az acr build' queued, from its output, or $null when it failed before queuing one
+  param(
+    [Parameter(Mandatory = $false)]
+    [AllowNull()]
+    $BuildOutput
+  )
 
-  $logs = Invoke-RestMethod `
-    -Method GET `
-    -Uri $logLink
+  $match = [regex]::Match("$BuildOutput", 'Queued a build with ID: (\w+)')
 
-  return $logs
+  return $match.Success ? $match.Groups[1].Value : $null
 }
 
 function Resolve-IpamManagedIdentityId {
@@ -1531,7 +1504,7 @@ function Build-ContainerImage {
       Write-LogFile -Message "ACR build failed with exit code: $LASTEXITCODE" -Level "ERROR"
 
       # Extract build ID for error logging
-      $buildId = [regex]::Matches($appBuildOutput, "(?<=Queued a build with ID: )[\w]*").Value.Trim()
+      $buildId = Get-AcrBuildId -BuildOutput $appBuildOutput
       Write-LogFile -Message "Extracted build ID: $buildId" -Level "INFO"
 
       if ($buildId) {
@@ -1552,7 +1525,7 @@ function Build-ContainerImage {
 
           # Fetch detailed build logs
           Write-LogFile -Message "Calling Get-BuildLog function for detailed error analysis" -Level "INFO"
-          $buildLogs = Get-BuildLog -SubscriptionId $subscriptionId -ResourceGroupName $acrResourceGroup -RegistryName $targetAcrName -BuildId $buildId -AzureCloud $script:azureCloud
+          $buildLogs = Get-BuildLog -SubscriptionId $subscriptionId -ResourceGroupName $acrResourceGroup -RegistryName $targetAcrName -BuildId $buildId
 
           Write-Host " ✅ Success" -ForegroundColor Green
           # Write-Host "📋 Build logs retrieved successfully:" -ForegroundColor Yellow
@@ -1571,8 +1544,8 @@ function Build-ContainerImage {
         }
       }
       else {
-        Write-LogFile -Message "No build ID found in ACR build output" -Level "ERROR"
-        $errorMessage = "Container build failed with exit code $LASTEXITCODE. Output: $($appBuildOutput -join ' '). No build ID found in output."
+        Write-LogFile -Message "The ACR build failed before it was queued" -Level "ERROR"
+        $errorMessage = "Container build failed with exit code $LASTEXITCODE before a build was queued, so it has no build log. Output: $($appBuildOutput -join ' ')"
       }
 
       Write-LogFile -Message "Final error message: $errorMessage" -Level "ERROR"

@@ -306,23 +306,23 @@ By default, the script keeps the ZIP file in a temporary folder, where a later r
 |----------------------|--------|----------|--------------------------------------------------------------------------------------------|
 | `-AppName`           | String | Yes      | Name of your existing Azure IPAM App Service or Function App                               |
 | `-ResourceGroupName` | String | Yes      | Resource group containing your App Service or Function App                                 |
-| `-GitHubUserName`    | String | No       | GitHub user or organization to download the release from **<sup>1</sup>**                 |
-| `-GitHubRepoName`    | String | No       | GitHub repository to download the release from **<sup>1</sup>**                           |
+| `-GitHubUserName`    | String | No       | GitHub user or organization to download the release from **<sup>1</sup>**                  |
+| `-GitHubRepoName`    | String | No       | GitHub repository to download the release from **<sup>1</sup>**                            |
 | `-ZipFileName`       | String | No       | ZIP file name to download from GitHub **<sup>1</sup>**                                     |
 | `-ZipFilePath`       | String | No       | Path to local ZIP file for deployment **<sup>1</sup>**                                     |
-| `-AssetFolder`       | String | No       | Folder to download the ZIP file to **<sup>2</sup>**                                        |
+| `-AssetFolder`       | String | No       | Folder to download the ZIP file to **<sup>1</sup>** **<sup>2</sup>**                       |
 | `-ContainerType`     | String | No       | Container distro (`Debian` or `RHEL`) to build. Overrides auto-detection **<sup>3</sup>**  |
 | `-SkipInfraUpdate`   | Switch | No       | Skips infrastructure changes: the `staging` slot and the managed identity's access         |
 | `-Force`             | Switch | No       | Skips confirmation prompts and redeploys even if already up to date **<sup>4</sup>**       |
 | `-Debug`             | Switch | No       | Writes verbose Azure deployment logs to `logs/debug_[timestamp].log`                       |
 
-> **NOTE 1:** Only for native (non-container) deployments. Container deployments ignore these parameters: public registry deployments pull the latest published image, and private ACR deployments build from your local copy of the repository.
+> **NOTE 1:** Only for native (non-container) deployments, which take their code either from a GitHub release (`-GitHubUserName`, `-GitHubRepoName`, `-ZipFileName` and `-AssetFolder`) or from a ZIP file (`-ZipFilePath`). You can't combine the two. A container deployment ignores the release parameters and says so, since public registry deployments pull the latest published image and private ACR deployments build from your local copy of the repository. If you pass `-ZipFilePath` for a container deployment, the update stops without changing anything, even with `-Force`, because the file can't be deployed to a container.
 
 > **NOTE 2:** If you don't specify a folder, the script uses `azure-ipam-update` in your temporary folder, and removes the copies it kept there for earlier releases. A folder you specify is never cleaned up.
 
-> **NOTE 3:** Only applies to private ACR deployments, which rebuild the container image. When omitted, the distro is taken from the application's status API (`/api/status`), which the update reads for the running version. Specify it when the application is stopped or not responding, or when the status API reports the wrong distro.
+> **NOTE 3:** Only applies to App Service containers on a private ACR, which rebuild the container image. Other deployments ignore it and say so. When omitted, the distro is taken from the application's status API (`/api/status`), which the update reads for the running version. Specify it when the application is stopped or not responding, or when the status API reports the wrong distro.
 
-> **NOTE 4:** `-Force` applies **every** detected configuration change without prompting, including changes to your production site that recycle the application. It also bypasses the version comparison entirely, so it deploys a version older than the one running, or one that can't be compared with it. A normal (non-forced) run shows the change plan even when the versions stop it, so review one first if you want to see the plan before committing to it. If you run the script unattended, for example from a scheduled job, start it from a PowerShell step or with `pwsh -Command '& ./update.ps1 -AppName "<your-ipam-app>" -ResourceGroupName "<your-ipam-rg>" -Force; exit $LASTEXITCODE'` rather than `pwsh -File`, so the job receives the script's exit code (see [PowerShell issue #23887](https://github.com/PowerShell/PowerShell/issues/23887)).
+> **NOTE 4:** `-Force` applies **every** detected configuration change without prompting, including changes to your production site that recycle the application. It also bypasses the version comparison entirely, so it deploys a version older than the one running, or one that can't be compared with it. A normal (non-forced) run shows the change plan even when the versions stop it, so review one first if you want to see the plan before committing to it. If you run the script unattended, for example from a scheduled job, start it from a PowerShell step or with `pwsh -Command '$ErrorActionPreference = "Stop"; & ./update.ps1 -AppName "<your-ipam-app>" -ResourceGroupName "<your-ipam-rg>" -Force; exit $LASTEXITCODE'` rather than `pwsh -File`, so the job receives the script's exit code (see [PowerShell issue #23887](https://github.com/PowerShell/PowerShell/issues/23887)). Setting `$ErrorActionPreference` first also returns a non-zero exit code when PowerShell rejects the parameters, such as a misspelled name or a combination the script doesn't accept, before the script runs.
 
 ## Update Process Flow
 
@@ -695,6 +695,7 @@ az account set --subscription "<subscription-id>"
 2. Check the App Service deployment logs in the Azure portal.
 3. Check that the App Service plan has enough storage space.
 4. Make sure the GitHub release contains the ZIP file name you specified (`ipam.zip` by default).
+5. If the script reports that GitHub is limiting requests from your network, run it again later, or download the release yourself and pass it with `-ZipFilePath`.
 
 #### Legacy Docker Compose Detection
 

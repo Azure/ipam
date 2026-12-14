@@ -438,6 +438,7 @@ process {
   }
 
   function Get-BuildLog {
+    # The log of an ACR build. Invoke-AzRestMethod uses the cloud and account Azure PowerShell is signed in to.
     param(
       [Parameter(Mandatory = $true)]
       [string]$SubscriptionId,
@@ -446,34 +447,34 @@ process {
       [Parameter(Mandatory = $true)]
       [string]$RegistryName,
       [Parameter(Mandatory = $true)]
-      [string]$BuildId,
-      [Parameter(Mandatory = $true)]
-      [string]$AzureCloud
+      [string]$BuildId
     )
 
-    $msArmMap = @{
-      AZURE_PUBLIC        = "management.azure.com"
-      AZURE_US_GOV        = "management.usgovcloudapi.net"
-      AZURE_US_GOV_SECRET = "management.azure.microsoft.scloud"
-      AZURE_GERMANY       = "management.microsoftazure.de"
-      AZURE_CHINA         = "management.chinacloudapi.cn"
+    $response = Invoke-AzRestMethod `
+      -Method POST `
+      -Path "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName/providers/Microsoft.ContainerRegistry/registries/$RegistryName/runs/$BuildId/listLogSasUrl?api-version=2019-04-01"
+
+    if ($response.StatusCode -ne 200) {
+      throw "Unable to get the link to the build log (HTTP $($response.StatusCode)): $($response.Content)"
     }
 
-    $accessToken = Get-AccessToken
+    # The link carries its own access, so the log is read without signing in
+    $logLink = ($response.Content | ConvertFrom-Json).logLink
 
-    $response = Invoke-RestMethod `
-      -Method POST `
-      -Uri "https://$($msArmMap[$AzureCloud])/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName/providers/Microsoft.ContainerRegistry/registries/$RegistryName/runs/$BuildId/listLogSasUrl?api-version=2019-04-01" `
-      -Authentication Bearer `
-      -Token $accessToken
+    return Invoke-RestMethod -Method GET -Uri $logLink
+  }
 
-    $logLink = $response.logLink
+  function Get-AcrBuildId {
+    # The ID of the build 'az acr build' queued, from its output, or $null when it failed before queuing one
+    param(
+      [Parameter(Mandatory = $false)]
+      [AllowNull()]
+      $BuildOutput
+    )
 
-    $logs = Invoke-RestMethod `
-      -Method GET `
-      -Uri $logLink
+    $match = [regex]::Match("$BuildOutput", 'Queued a build with ID: (\w+)')
 
-    return $logs
+    return $match.Success ? $match.Groups[1].Value : $null
   }
 
   function Invoke-WithGraphRetry {
@@ -1142,6 +1143,13 @@ process {
       $release = Invoke-RestMethod -Method GET -Uri "https://api.github.com/repos/$GitHubUserName/$GitHubRepoName/releases/latest" -ErrorAction Stop
     }
     catch {
+      # GitHub limits requests without a token by IP address, which a busy shared network can use up
+      if ([int]$_.Exception.Response.StatusCode -in 403, 429) {
+        Write-Host "ERROR: GitHub is limiting requests from your network!" -ForegroundColor Red
+        Write-Host "ERROR: Try again later, or download the release yourself and pass it with -ZipFilePath" -ForegroundColor Red
+        throw
+      }
+
       Write-Host "ERROR: Unable to reach GitHub to find the latest release!" -ForegroundColor Red
       Write-Host "ERROR: Check access to api.github.com, or download the release yourself and pass it with -ZipFilePath" -ForegroundColor Red
       throw
@@ -1535,18 +1543,29 @@ process {
         ) *>&1
 
         if ($LASTEXITCODE -ne 0) {
-          Write-Host "ERROR: Container build process failed, fetching error logs..." -ForegroundColor Red
+          $buildId = Get-AcrBuildId -BuildOutput $funcBuildOutput
 
-          $buildId = [regex]::Matches($funcBuildOutput, "(?<=Queued a build with ID: )[\w]*").Value.Trim()
+          if ($buildId) {
+            Write-Host "ERROR: Container build process failed, fetching error logs..." -ForegroundColor Red
 
-          $buildLogs = Get-BuildLog `
-            -SubscriptionId $deployment.Outputs["subscriptionId"].Value `
-            -ResourceGroupName $deployment.Outputs["resourceGroupName"].Value `
-            -RegistryName $deployment.Outputs["acrName"].Value `
-            -BuildId $buildId `
-            -AzureCloud $azureCloud
+            try {
+              $buildLogs = Get-BuildLog `
+                -SubscriptionId $deployment.Outputs["subscriptionId"].Value `
+                -ResourceGroupName $deployment.Outputs["resourceGroupName"].Value `
+                -RegistryName $deployment.Outputs["acrName"].Value `
+                -BuildId $buildId
 
-          $buildLogs | Out-File -FilePath $errorLog -Append
+              $buildLogs | Out-File -FilePath $errorLog -Append
+            }
+            catch {
+              Write-Host "ERROR: Unable to fetch the container build logs: $($_.Exception.Message)" -ForegroundColor Red
+              "Unable to fetch the logs for container build ${buildId}: $($_.Exception.Message)" | Out-File -FilePath $errorLog -Append
+            }
+          }
+          else {
+            Write-Host "ERROR: Container build process failed before it was queued, so it has no build log" -ForegroundColor Red
+            $funcBuildOutput | Out-File -FilePath $errorLog -Append
+          }
 
           $script:containerBuildError = $true
         }
@@ -1554,10 +1573,12 @@ process {
           Write-Host "INFO: Function container image build and push completed successfully" -ForegroundColor Green
         }
 
-        Write-Host "INFO: Restarting Function App" -ForegroundColor Green
+        if (-not $containerBuildError) {
+          Write-Host "INFO: Restarting Function App" -ForegroundColor Green
 
-        # Restart-AzFunctionApp first downloads the Functions runtime stacks, and fails whenever Azure adds one it doesn't recognize
-        Restart-AzWebApp -Name $deployment.Outputs["appServiceName"].Value -ResourceGroupName $deployment.Outputs["resourceGroupName"].Value | Out-Null
+          # Restart-AzFunctionApp first downloads the Functions runtime stacks, and fails whenever Azure adds one it doesn't recognize
+          Restart-AzWebApp -Name $deployment.Outputs["appServiceName"].Value -ResourceGroupName $deployment.Outputs["resourceGroupName"].Value | Out-Null
+        }
       }
       else {
         Write-Host "INFO: Building App container (" -ForegroundColor Green -NoNewline
@@ -1577,18 +1598,29 @@ process {
         ) *>&1
 
         if ($LASTEXITCODE -ne 0) {
-          Write-Host "ERROR: Container build process failed, fetching error logs..." -ForegroundColor Red
+          $buildId = Get-AcrBuildId -BuildOutput $appBuildOutput
 
-          $buildId = [regex]::Matches($appBuildOutput, "(?<=Queued a build with ID: )[\w]*").Value.Trim()
+          if ($buildId) {
+            Write-Host "ERROR: Container build process failed, fetching error logs..." -ForegroundColor Red
 
-          $buildLogs = Get-BuildLog `
-            -SubscriptionId $deployment.Outputs["subscriptionId"].Value `
-            -ResourceGroupName $deployment.Outputs["resourceGroupName"].Value `
-            -RegistryName $deployment.Outputs["acrName"].Value `
-            -BuildId $buildId `
-            -AzureCloud $azureCloud
+            try {
+              $buildLogs = Get-BuildLog `
+                -SubscriptionId $deployment.Outputs["subscriptionId"].Value `
+                -ResourceGroupName $deployment.Outputs["resourceGroupName"].Value `
+                -RegistryName $deployment.Outputs["acrName"].Value `
+                -BuildId $buildId
 
-          $buildLogs | Out-File -FilePath $errorLog -Append
+              $buildLogs | Out-File -FilePath $errorLog -Append
+            }
+            catch {
+              Write-Host "ERROR: Unable to fetch the container build logs: $($_.Exception.Message)" -ForegroundColor Red
+              "Unable to fetch the logs for container build ${buildId}: $($_.Exception.Message)" | Out-File -FilePath $errorLog -Append
+            }
+          }
+          else {
+            Write-Host "ERROR: Container build process failed before it was queued, so it has no build log" -ForegroundColor Red
+            $appBuildOutput | Out-File -FilePath $errorLog -Append
+          }
 
           $script:containerBuildError = $true
         }

@@ -163,7 +163,7 @@ You can add these optional parameters:
 
 > **NOTE 2:** Up to seven characters, because the prefix is part of the names of several resource types with different maximum lengths.
 
-> **NOTE 3:** `-Native` downloads the latest Azure IPAM release from GitHub, which may be newer than the copy of the repository you're deploying from. Use `-ZipFilePath` to deploy a specific package instead. `-Native` can't be combined with `-PrivateACR` or `-ContainerType`.
+> **NOTE 3:** `-Native` downloads the latest Azure IPAM release from GitHub, which may be newer than the copy of the repository you're deploying from. Use `-ZipFilePath` to deploy a specific package instead, or when the script reports that GitHub is limiting requests from your network. `-Native` can't be combined with `-PrivateACR` or `-ContainerType`.
 
 > **NOTE 4:** The `RHEL` option is for environments that require Red Hat Enterprise Linux, such as government, DoD or other controlled environments. In most cases the default `Debian` image is enough. The public Azure IPAM registry only provides the Debian image, so `RHEL` requires `-PrivateACR`, and `-ContainerType` can't be combined with `-Function` or `-Native`.
 
@@ -347,7 +347,7 @@ You can add these optional parameters:
 
 > **NOTE 2:** Up to seven characters, because the prefix is part of the names of several resource types with different maximum lengths.
 
-> **NOTE 3:** `-Native` downloads the latest Azure IPAM release from GitHub, which may be newer than the copy of the repository you're deploying from. Use `-ZipFilePath` to deploy a specific package instead. `-Native` can't be combined with `-PrivateACR` or `-ContainerType`.
+> **NOTE 3:** `-Native` downloads the latest Azure IPAM release from GitHub, which may be newer than the copy of the repository you're deploying from. Use `-ZipFilePath` to deploy a specific package instead, or when the script reports that GitHub is limiting requests from your network. `-Native` can't be combined with `-PrivateACR` or `-ContainerType`.
 
 > **NOTE 4:** The `RHEL` option is for environments that require Red Hat Enterprise Linux, such as government, DoD or other controlled environments. In most cases the default `Debian` image is enough. The public Azure IPAM registry only provides the Debian image, so `RHEL` requires `-PrivateACR`, and `-ContainerType` can't be combined with `-Function` or `-Native`.
 
