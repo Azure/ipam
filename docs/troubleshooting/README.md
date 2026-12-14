@@ -437,9 +437,9 @@ One or more of the following, depending on which app setting can't be resolved:
 - **`ENGINE_APP_SECRET`:** a notification titled *Azure IPAM's client secret isn't configured* appears in the notification center, and actions that read from Azure fail with an error stating *Azure IPAM's client secret isn't configured. Its Key Vault reference couldn't be resolved.*
 - **`ENGINE_APP_ID` or `TENANT_ID`:** signing in to Azure IPAM fails, and each API request made with a token logs an error naming the setting and returns `500` with an error stating *Azure IPAM is unable to validate access tokens due to a configuration issue. Please contact your administrator.*
 - **`UI_APP_ID`:** the Azure IPAM interface doesn't load, and its address returns `404 Not Found`, while the API at `/api/docs` still responds
-- **`MANAGED_IDENTITY_ID`:** Azure IPAM fails to start, because it can't authenticate to Cosmos DB, and errors appear in the Application Log during startup
+- **`MANAGED_IDENTITY_ID`:** Azure IPAM can't sign in to Cosmos DB, so it shows *Database unavailable* instead of loading, as described in [Database Unavailable](#database-unavailable), and the cause in the Application Log is *No User Assigned or Delegated Managed Identity found for specified ClientId/ResourceId/PrincipalId.*
 
-Each time Azure IPAM starts, before it connects to Cosmos DB, it logs an error to the Application Log naming each app setting whose Key Vault reference couldn't be resolved. It does this even when the problem stops it from starting:
+Each time Azure IPAM starts, before it connects to Cosmos DB, it logs an error to the Application Log naming each app setting whose Key Vault reference couldn't be resolved. It does this even when the problem keeps it from serving:
 
 ```text
 2026-11-27 22:34:34.941 | ERROR    | app.config_check:log_config_check:79 - Azure IPAM's configuration check failed: Unresolved Key Vault references: MANAGED_IDENTITY_ID.
@@ -518,21 +518,56 @@ A deployment where the role assignment was never created shows the same symptoms
 
 If the Engine was given **Reader** on a Management Group other than the Root Management Group (using `-MgmtGroupId`), Azure IPAM never sees resources outside that Management Group. This is expected.
 
+## Database Unavailable
+
+### Symptoms
+
+- Azure IPAM shows *Database unavailable* instead of loading
+- The API returns `503` with *Azure IPAM can't access its database. An administrator can identify the cause in /api/health and the Application Log.*
+- `/api/status` reports `mode` as `databaseUnavailable`
+- The `cosmos` check returned by `/api/health` is not `ok`, stating *Unable to read from Cosmos DB*, with the HTTP status code when Cosmos DB returned one
+- An error in the Application Log stating *Azure IPAM can't access its database, so its API is unavailable. It tries again every minute.*, followed by the cause, logged again each time Azure IPAM tries
+
+![Database Unavailable](./images/database_unavailable.png)
+
+### Verify
+
+Each time Azure IPAM starts, it checks that it can sign in to Cosmos DB and read its database. When it can't, it serves only its interface, `/api/status` and `/api/health`, and checks again every minute. The error in the Application Log ends with the cause, after *Cause:*:
+
+```text
+2026-12-14 08:22:40.758 | ERROR    | app.database_check:log_database_unavailable:89 - Azure IPAM can't access its database, so its API is unavailable. It tries again every minute. See https://azure.github.io/ipam/#/troubleshooting/README?id=database-unavailable for help. Cause: ServiceRequestError: Cannot connect to host <your-ipam-cosmos>.documents.azure.com:443 ssl:default [Name or service not known]
+```
+
+### Resolve
+
+Match the cause in the Application Log to a row below:
+
+| Cause Contains | Likely Cause | Resolution |
+| -------------- | ------------ | ---------- |
+| *Request is blocked because principal*, naming an RBAC permission | The managed identity no longer has its Cosmos DB role | See [Access Denied (Cosmos DB Data Role)](#access-denied-cosmos-db-data-role) |
+| *This is blocked by your Cosmos DB account firewall settings* | The Cosmos DB account's firewall doesn't allow Azure IPAM | Review the Cosmos DB account's **Networking** settings. See [Configure IP Firewall - Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/how-to-configure-firewall) |
+| *Cannot connect to host*, with *Name or service not known* | `COSMOS_URL` doesn't name an existing Cosmos DB account, or the account has been deleted | Check that `COSMOS_URL` matches the **URI** shown on the Cosmos DB account's **Overview** page |
+| *No User Assigned or Delegated Managed Identity found* | `MANAGED_IDENTITY_ID` doesn't name a managed identity assigned to the App Service or Function App, usually because its Key Vault reference isn't resolved | See [Key Vault Reference Not Resolved (App Service)](#key-vault-reference-not-resolved-app-service). If it's resolved, check that the Azure IPAM managed identity is still assigned to the App Service or Function App |
+
+Once the cause is fixed, Azure IPAM starts serving at its next check, without a restart, and the interface loads for anyone who has it open. Changing an app setting restarts Azure IPAM, which checks again as it starts.
+
+### Notes
+
+Azure IPAM checks its database only as it starts. If Cosmos DB becomes unavailable while Azure IPAM is serving, requests that need it fail with an error until it's available again.
+
 ## Access Denied (Cosmos DB Data Role)
 
 ### Symptoms
 
-- Azure IPAM doesn't start, so every request to it fails, including `/api/status`
-- An error in the Application Log stating *Cosmos database does not exist, error initializing Azure IPAM!*, followed by *(Forbidden) Request blocked by Auth*, stating that the principal *does not have required RBAC permissions to perform action [Microsoft.DocumentDB/databaseAccounts/readMetadata]*
+- Azure IPAM shows *Database unavailable* instead of loading, as described in [Database Unavailable](#database-unavailable)
+- The cause in the Application Log is *(Forbidden) Request blocked by Auth*, stating that the principal *does not have required RBAC permissions to perform action [Microsoft.DocumentDB/databaseAccounts/readMetadata]*
+- The `cosmos` check returned by `/api/health` states *Unable to read from Cosmos DB (HTTP 403).*
 
 ![Cosmos DB Request Blocked](./images/cosmos_db_request_blocked.png)
 
 ```text
-2026-12-13 20:25:53.447 +00:00 | ERROR    | app.main:ipam_init:141 - Cosmos database does not exist, error initializing Azure IPAM!
-azure.cosmos.exceptions.CosmosHttpResponseError: (Forbidden) Request blocked by Auth <your-ipam-cosmos> : Request is blocked because principal [<principal-id>] does not have required RBAC permissions to perform action [Microsoft.DocumentDB/databaseAccounts/readMetadata] on resource [/]. Learn more: https://aka.ms/cosmos-native-rbac.
+2026-12-14 08:06:24.726 | ERROR    | app.database_check:log_database_unavailable:89 - Azure IPAM can't access its database, so its API is unavailable. It tries again every minute. See https://azure.github.io/ipam/#/troubleshooting/README?id=database-unavailable for help. Cause: CosmosHttpResponseError: (Forbidden) Request blocked by Auth <your-ipam-cosmos> : Request is blocked because principal [<principal-id>] does not have required RBAC permissions to perform action [Microsoft.DocumentDB/databaseAccounts/readMetadata] on resource [/]. Learn more: https://aka.ms/cosmos-native-rbac.
 ```
-
-Azure IPAM logs the first message for any error from Cosmos DB while it starts, so the database isn't necessarily missing. The `Forbidden` error that follows it shows the cause.
 
 ### Verify
 
@@ -578,7 +613,7 @@ Each command lists the Cosmos DB account, or Azure IPAM's database within it, wh
 
 ### Resolve
 
-Assign the role to the managed identity again, using the principal ID found above, then restart Azure IPAM.
+Assign the role to the managed identity again, using the principal ID found above. Azure IPAM checks again every minute, so it starts serving shortly after the role takes effect, without a restart.
 
 #### Azure PowerShell
 
@@ -590,9 +625,6 @@ New-AzCosmosDBSqlRoleAssignment `
   -RoleDefinitionId "00000000-0000-0000-0000-000000000002" `
   -Scope "/" `
   -PrincipalId $principalId
-
-# Restart Azure IPAM
-Restart-AzWebApp -ResourceGroupName "<your-ipam-rg>" -Name "<your-ipam-app>"
 ```
 
 #### Azure CLI
@@ -605,9 +637,6 @@ az cosmosdb sql role assignment create \
   --role-definition-id "00000000-0000-0000-0000-000000000002" \
   --scope "/" \
   --principal-id "$principalId"
-
-# Restart Azure IPAM
-az webapp restart --resource-group "<your-ipam-rg>" --name "<your-ipam-app>"
 ```
 
 A scope of `/` covers the whole Cosmos DB account, as the deployment templates assign it.

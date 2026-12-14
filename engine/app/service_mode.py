@@ -8,6 +8,8 @@ The mode is set as the engine starts (see ``start_engine`` in ``app.main``):
 * ``incompatible``: this build is older than the data in the database.
 * ``upgrading``: the database is being prepared for this build.
 * ``upgradeFailed``: preparing the database stopped on a fault a retry can't fix.
+* ``databaseUnavailable``: the engine can't reach or use its database. The engine tries
+  to start again every minute, and the mode is then set as above.
 
 On the production slot, the mode follows the database rather than this process: it's
 ``upgrading`` until any instance has converged the data to this build's schema, so
@@ -33,15 +35,22 @@ SERVICE_MODE_STAGING = "staging"
 SERVICE_MODE_INCOMPATIBLE = "incompatible"
 SERVICE_MODE_UPGRADING = "upgrading"
 SERVICE_MODE_UPGRADE_FAILED = "upgradeFailed"
+SERVICE_MODE_DATABASE_UNAVAILABLE = "databaseUnavailable"
 
 # Modes the database decides, so they're checked again while the engine is in one.
 UPGRADE_MODES = {SERVICE_MODE_UPGRADING, SERVICE_MODE_UPGRADE_FAILED}
+
+# Modes the engine runs its once-a-minute job in. While the database is unavailable, the job retries starting the engine.
+SCHEDULED_MODES = {SERVICE_MODE_PRODUCTION, SERVICE_MODE_DATABASE_UNAVAILABLE} | UPGRADE_MODES
 
 # How often, at most, a request checks the database again while upgrading.
 MODE_REFRESH_SECONDS = 5
 
 # Sent with the 503 while upgrading, so clients know when to try again.
 UPGRADING_RETRY_AFTER_SECONDS = 30
+
+# Sent with the 503 while the database is unavailable, as often as the engine tries it again.
+DATABASE_RETRY_AFTER_SECONDS = 60
 
 # API paths that remain reachable even when the engine is not in production mode
 # (so a deploy pipeline can verify health/version on the staging slot).
@@ -153,6 +162,18 @@ async def blocked_response(request: Request):
                 )
             },
             status_code=503,
+        )
+
+    if mode == SERVICE_MODE_DATABASE_UNAVAILABLE:
+        return JSONResponse(
+            {
+                "error": (
+                    "Azure IPAM can't access its database. An administrator can identify the cause"
+                    " in /api/health and the Application Log."
+                )
+            },
+            status_code=503,
+            headers={"Retry-After": str(DATABASE_RETRY_AFTER_SECONDS)},
         )
 
     return JSONResponse(

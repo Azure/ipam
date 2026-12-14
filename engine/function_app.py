@@ -41,9 +41,10 @@ async def ipam_sentinel(mytimer: func.TimerRequest) -> None:
 
     try:
         # The timer can fire before the first HTTP request starts the engine, so it runs the same
-        # startup checks. On the production slot it then runs the engine's once-a-minute work within
-        # this invocation, as Azure Functions expects work to complete before an invocation returns:
-        # preparing the database for this build if it isn't yet, then reconciling Reservations.
+        # startup checks, and retries them every minute while the database can't be used. On the
+        # production slot it then runs the engine's once-a-minute work within this invocation, as
+        # Azure Functions expects work to complete before an invocation returns: preparing the
+        # database for this build if it isn't yet, then reconciling Reservations.
         await start_engine(ipam)
 
         mode = ipam.state.service_mode

@@ -30,7 +30,7 @@ const VERSION_CHECK_MS = 5 * 60 * 1000;
 const UI_VERSION = typeof IPAM_VERSION === 'string' && !import.meta.env.DEV ? IPAM_VERSION : null;
 
 // Modes the overlay explains. Any other mode a newer engine reports is shown as unavailable.
-const KNOWN_MODES = new Set(['upgrading', 'upgradeFailed', 'incompatible', 'staging']);
+const KNOWN_MODES = new Set(['upgrading', 'upgradeFailed', 'incompatible', 'staging', 'databaseUnavailable']);
 
 /**
  * Loads the interface only once the API is serving, and takes it down again if the API stops serving
@@ -94,6 +94,10 @@ function ServiceModeGate({ children }) {
       timerRef.current = setTimeout(() => checkRef.current(), ms);
     };
 
+    // An outage counts from when the first check that failed began, so a check that times out
+    // doesn't add its own wait to the grace period.
+    const startedAt = Date.now();
+
     let status;
 
     try {
@@ -106,7 +110,7 @@ function ServiceModeGate({ children }) {
 
     if (!status) {
       const now = Date.now();
-      troubleSinceRef.current ??= now;
+      troubleSinceRef.current ??= startedAt;
 
       const grace = readyRef.current ? SESSION_GRACE_MS : FIRST_LOAD_GRACE_MS;
 

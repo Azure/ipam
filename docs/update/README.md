@@ -618,8 +618,9 @@ Example of the full response body:
 | `upgradeFailed` | Preparing the database stopped on an error. `/api/health` reports the cause and the Application Log contains the full error. See [Database Preparation Failed (Update)](/troubleshooting/README.md#database-preparation-failed-update) |
 | `staging` | Running on a deployment slot that hasn't been swapped into production yet |
 | `incompatible` | This release is too old for the data in the database |
+| `databaseUnavailable` | Azure IPAM can't access its Cosmos DB database, and checks again every minute. `/api/health` reports the cause and the Application Log contains the full error. See [Database Unavailable](/troubleshooting/README.md#database-unavailable) |
 
-In every mode except `production`, every API route except `/api/status` and `/api/health` returns `503 Service Unavailable`, and the interface shows a notice explaining why it isn't available. It loads automatically once Azure IPAM is serving again. While `upgrading`, the response includes a `Retry-After` header with the number of seconds to wait before trying again. New modes may be added.
+In every mode except `production`, every API route except `/api/status` and `/api/health` returns `503 Service Unavailable`, and the interface shows a notice explaining why it isn't available. It loads automatically once Azure IPAM is serving again. While `upgrading` or `databaseUnavailable`, the response includes a `Retry-After` header with the number of seconds to wait before trying again. New modes may be added.
 
 The `image_id`, `image_version`, `image_codename` and `image_pretty_name` fields repeat the `container` details under the names earlier versions used. They're deprecated and will be removed in v5.0.0, as described in [Deprecated Names](/api/README.md#deprecated-names).
 

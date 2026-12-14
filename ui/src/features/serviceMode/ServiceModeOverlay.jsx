@@ -21,9 +21,14 @@ const DOCS = 'https://azure.github.io/ipam/#';
 const INFO = 'info.main';
 const WARNING = 'warning.main';
 
-const TROUBLESHOOTING = {
+const UPGRADE_TROUBLESHOOTING = {
   label: 'Troubleshooting guide',
   href: `${DOCS}/troubleshooting/README?id=database-preparation-failed-update`,
+};
+
+const DATABASE_TROUBLESHOOTING = {
+  label: 'Troubleshooting guide',
+  href: `${DOCS}/troubleshooting/README?id=database-unavailable`,
 };
 
 const UPDATE_GUIDE = { label: 'Update guide', href: `${DOCS}/update/README` };
@@ -52,7 +57,15 @@ const STATES = {
     title: 'Database preparation failed',
     message: () =>
       'Azure IPAM is unavailable because its database could not be prepared for this release. Please contact your administrator.',
-    link: TROUBLESHOOTING,
+    link: UPGRADE_TROUBLESHOOTING,
+  },
+  databaseUnavailable: {
+    icon: DatabaseIcon,
+    color: WARNING,
+    title: 'Database unavailable',
+    message: () =>
+      'Azure IPAM is unavailable because it cannot access its database. The application will resume automatically once it can. If this persists, please contact your administrator.',
+    link: DATABASE_TROUBLESHOOTING,
   },
   incompatible: {
     icon: WarningAmberIcon,

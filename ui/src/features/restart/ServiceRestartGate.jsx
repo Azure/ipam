@@ -71,6 +71,7 @@ function ServiceRestartGate() {
 
     let canceled = false;
     let sawDown = false;
+    let poller = null;
 
     const poll = async () => {
       try {
@@ -121,12 +122,20 @@ function ServiceRestartGate() {
       }
     };
 
-    poll();
-    const poller = setInterval(poll, POLL_INTERVAL_MS);
+    // Each check is scheduled once the last has finished, so a slow one never overlaps the next.
+    const pollThenSchedule = async () => {
+      await poll();
+
+      if (!canceled) {
+        poller = setTimeout(pollThenSchedule, POLL_INTERVAL_MS);
+      }
+    };
+
+    pollThenSchedule();
 
     return () => {
       canceled = true;
-      clearInterval(poller);
+      clearTimeout(poller);
     };
   }, [active, verify]);
 

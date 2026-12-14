@@ -17,10 +17,6 @@ from azure.core.exceptions import (
     ServiceRequestError,
     ServiceResponseError,
 )
-from azure.cosmos import PartitionKey
-from azure.cosmos.aio import CosmosClient
-from azure.cosmos.exceptions import CosmosHttpResponseError
-from azure.identity.aio import ManagedIdentityCredential
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import engine_access
 from app.config_check import log_config_check
+from app.database_check import DATABASE_ERRORS, check_database, log_database_unavailable
 from app.dependencies import close_jwks_session, prefetch_signing_keys
 from app.engine_access import EngineAccessError
 from app.globals import globals
@@ -47,12 +44,12 @@ from app.routers import (
     tool,
     user,
 )
-from app.schema import check_compatibility, read_upgrade_status
 from app.service_mode import (
+    SCHEDULED_MODES,
+    SERVICE_MODE_DATABASE_UNAVAILABLE,
     SERVICE_MODE_INCOMPATIBLE,
     SERVICE_MODE_PRODUCTION,
     SERVICE_MODE_STAGING,
-    UPGRADE_MODES,
     blocked_response,
     mode_for,
     set_mode,
@@ -120,45 +117,7 @@ async def ipam_init():
         with open(env_file, "w") as env_file:
             env_file.write(env_data_js)
 
-    managed_identity_credential = ManagedIdentityCredential(
-        client_id = globals.MANAGED_IDENTITY_ID
-    )
-
-    cosmos_client = CosmosClient(
-        globals.COSMOS_URL,
-        credential=globals.COSMOS_KEY if globals.COSMOS_KEY else managed_identity_credential,
-        transport=globals.SHARED_TRANSPORT
-    )
-
-    database_name = globals.DATABASE_NAME
-
-    try:
-        logger.info('Verifying Database Exists...')
-        database = await cosmos_client.create_database_if_not_exists(
-            id = database_name
-        )
-    except CosmosHttpResponseError as e:
-        logger.error('Cosmos database does not exist, error initializing Azure IPAM!')
-        raise e
-
-
-    database = cosmos_client.get_database_client(database_name)
-
-    container_name = globals.CONTAINER_NAME
-
-    try:
-        logger.info('Verifying Container Exists...')
-        await database.create_container_if_not_exists(
-            id = container_name,
-            partition_key = PartitionKey(path = "/tenant_id")
-        )
-    except CosmosHttpResponseError as e:
-        logger.error('Cosmos container does not exist, error initializing Azure IPAM!')
-        raise e
-
-    await cosmos_client.close()
-    await managed_identity_credential.close()
-
+async def send_heartbeat():
     hb_message = {
         "tenantId": globals.TENANT_ID,
         "version": globals.IPAM_VERSION,
@@ -177,6 +136,7 @@ async def ipam_init():
             pass
 
 _engine_start_lock = asyncio.Lock()
+_engine_initialized = False
 _engine_started = False
 
 async def start_engine(app: FastAPI):
@@ -185,11 +145,13 @@ async def start_engine(app: FastAPI):
 
     Function Apps start the FastAPI lifespan on the first HTTP request, but the timer function can fire
     before it, so both call this and whichever runs first does the work. A failed start isn't recorded,
-    so the next caller tries again. It never waits for the database to be converged, which the
-    once-a-minute job does, so the engine answers requests as soon as it's started.
+    so the next caller tries again. When the database can't be used, the engine starts in the
+    ``databaseUnavailable`` mode and the once-a-minute job, or a Function App's timer, calls this again
+    until it can. It never waits for the database to be converged, which the once-a-minute job does, so
+    the engine answers requests as soon as it's started.
     """
 
-    global _engine_started
+    global _engine_initialized, _engine_started
 
     async with _engine_start_lock:
         if _engine_started:
@@ -198,12 +160,25 @@ async def start_engine(app: FastAPI):
         # Before anything that depends on these settings, so a startup failure they cause is explained.
         log_config_check()
 
-        # IPAM Startup Tasks (also acts as a Cosmos / managed-identity connectivity probe).
-        await ipam_init()
+        # Prepares the interface, which can then explain a database that can't be used.
+        if not _engine_initialized:
+            await ipam_init()
+            _engine_initialized = True
+
+        retrying = getattr(app.state, "service_mode", None) == SERVICE_MODE_DATABASE_UNAVAILABLE
+
+        try:
+            compat, status = await check_database()
+        except DATABASE_ERRORS as e:
+            log_database_unavailable(e)
+            app.state.service_mode = SERVICE_MODE_DATABASE_UNAVAILABLE
+            return
+
+        if retrying:
+            logger.warning("Azure IPAM can access its database again; starting.")
 
         # Compatibility gate (runs in every slot): refuse to serve if this build is
         # older than the database's minimum readable schema.
-        compat = await check_compatibility()
         app.state.compat = compat
 
         if not compat.compatible:
@@ -218,8 +193,6 @@ async def start_engine(app: FastAPI):
         else:
             # Production slot only: the API serves once the data is converged to this build's
             # schema, which the once-a-minute job does. Staging never mutates the shared database.
-            status = await read_upgrade_status()
-
             set_mode(app, mode_for(status))
 
             if app.state.service_mode != SERVICE_MODE_PRODUCTION:
@@ -230,6 +203,8 @@ async def start_engine(app: FastAPI):
                     status.current,
                 )
 
+        await send_heartbeat()
+
         _engine_started = True
 
 @asynccontextmanager
@@ -238,7 +213,7 @@ async def lifespan(app: FastAPI):
 
     scheduler = None
 
-    if app.state.service_mode == SERVICE_MODE_PRODUCTION or app.state.service_mode in UPGRADE_MODES:
+    if app.state.service_mode in SCHEDULED_MODES:
         # Fetched now, as Microsoft's signing key guidance recommends, so the first
         # request after a start doesn't wait for it. A failure is logged and retried
         # when requests arrive, so it doesn't stop the engine from starting.
@@ -248,8 +223,21 @@ async def lifespan(app: FastAPI):
         if not os.environ.get("FUNCTIONS_WORKER_RUNTIME"):
             scheduler = AsyncIOScheduler()
 
-            # Also run now, so preparing the database starts as soon as the engine does.
-            scheduler.add_job(func=scheduled_job, args=[app], trigger='interval', minutes=1, next_run_time=datetime.now(UTC))
+            # Also run now, so preparing the database starts as soon as the engine does. Starting the
+            # engine again first is how it retries a database it couldn't use, so in that case the
+            # first run waits for the interval, as starting the engine has only just failed.
+            first_run = {}
+
+            if app.state.service_mode != SERVICE_MODE_DATABASE_UNAVAILABLE:
+                first_run["next_run_time"] = datetime.now(UTC)
+
+            scheduler.add_job(
+                func=scheduled_job,
+                args=[app, start_engine],
+                trigger='interval',
+                minutes=1,
+                **first_run
+            )
             scheduler.start()
 
     yield

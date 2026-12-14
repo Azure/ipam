@@ -904,7 +904,8 @@ class Status(BaseModel):
         description=(
             "`production` when serving normally; `upgrading` while the database is prepared for this build;"
             " `upgradeFailed` when preparing it stopped on an error; `staging` on a deployment slot that"
-            " hasn't been swapped into production; `incompatible` when this build is older than the data."
+            " hasn't been swapped into production; `incompatible` when this build is older than the data;"
+            " `databaseUnavailable` when Azure IPAM can't reach or use its database."
             " Every API route except `/api/status` and `/api/health` returns `503` outside `production`."
             " New modes may be added."
         )

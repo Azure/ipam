@@ -41,10 +41,14 @@ async def run_minute_job(app: FastAPI, run_limit=None):
     return True
 
 
-async def scheduled_job(app: FastAPI):
-    """The once-a-minute job, as APScheduler runs it on App Service and in containers."""
+async def scheduled_job(app: FastAPI, start_engine):
+    """
+    The once-a-minute job, as APScheduler runs it on App Service and in containers. Like a Function
+    App's timer, it first starts the engine, which only does anything if the database couldn't be used.
+    """
 
     try:
+        await start_engine(app)
         await run_minute_job(app)
     except asyncio.CancelledError:
         # The scheduler can't wait for a run in progress when the engine shuts down, so it cancels it and

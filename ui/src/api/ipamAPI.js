@@ -335,9 +335,14 @@ export function resolveNotification(id) {
   return api.post(url);
 }
 
+// Long enough for a healthy engine to answer through a new connection, which takes well under a
+// second, and short enough that a check never waits on a request App Service is holding while the
+// engine starts. Either gate then treats the engine as unreachable and checks again.
+const STATUS_TIMEOUT_MS = 5000;
+
 // /api/status is public: use bare axios (no auth token) and unwrap data manually.
 export function fetchStatus() {
   var url = new URL(`${ENGINE_URL}/api/status`);
 
-  return axios.get(url).then(response => response.data);
+  return axios.get(url, { timeout: STATUS_TIMEOUT_MS }).then(response => response.data);
 }
