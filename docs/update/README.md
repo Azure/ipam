@@ -16,11 +16,12 @@ You need the following to update Azure IPAM:
 - The following Azure roles:
   - [Contributor](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#contributor) or [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner) on the resource group containing your Azure IPAM resources
   - [Contributor](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#contributor) or [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner) on the **subscription**, needed only to create the [staging slot](#staging-slots), because that deployment is evaluated at subscription scope. If you can't get access at subscription scope, run the update with `-SkipInfraUpdate` to skip this step.
+  - For deployments created before v3.0.0, [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner) on the resource group containing your Azure IPAM resources, and [Contributor](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#contributor) on the **subscription**, so the update can give Azure IPAM's managed identity the access it needs (see [Managed Identity Access](#managed-identity-access)). `-SkipInfraUpdate` skips this step too.
 - [Git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git), to clone the Azure IPAM repository
 - [PowerShell](https://learn.microsoft.com/powershell/scripting/install/install-powershell) 7.2.0 or later
 - [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell) 11.4.0 or later
 - [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.40.2 or later
-  - Needed only when the update creates the [staging slot](#staging-slots), which `-SkipInfraUpdate` skips
+  - Needed only when the update creates the [staging slot](#staging-slots) or gives the managed identity its access, both of which `-SkipInfraUpdate` skips
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later (only for private Azure Container Registry deployments)
 
 > **NOTE:** The update script reads your current configuration, and restarts or redeploys the App Service or Function App, so you need permission to do both.
@@ -135,6 +136,28 @@ On a public registry, the switch is one of the configuration changes. On a priva
 Any other image, such as one in a repository of your own, may be a build you maintain, so the update stops without changing anything, even with `-Force`. To have the update maintain the application, change its container image to the one above (see [how to configure a custom container in App Service](https://learn.microsoft.com/azure/app-service/configure-custom-container)), then run the update again.
 
 > **NOTE:** Once a private ACR deployment moves from `ipam-func` to `ipamfunc`, nothing uses the `ipam-func` repository in your registry, so you can delete it.
+
+### Managed Identity Access
+
+Deployments created before v3.0.0 connect to Cosmos DB with the account key, which the `COSMOS_KEY` app setting reads from Key Vault, and their Key Vault uses access policies. Current deployments connect with Azure IPAM's managed identity instead. When the update finds a deployment like this, the change plan moves it to the current model:
+
+- Gives the managed identity the **Cosmos DB Built-in Data Contributor** role on the Cosmos DB account
+- Adds the `IDENTITY-ID` secret, holding the managed identity's client ID, and gives the managed identity the **Key Vault Secrets User** role
+- Switches the Key Vault from access policies to Azure RBAC
+- Adds the `MANAGED_IDENTITY_ID` app setting and removes `COSMOS_KEY`
+
+The managed identity gets its roles and secret before the Key Vault switches, and the app settings change only once all of it succeeds. If any step fails, the application keeps using the key, and running the update again completes it (see [Managed Identity Access Failed](#managed-identity-access-failed)).
+
+- **Permissions:** Assigning roles takes more than Contributor. You need Owner on the resource group containing the Key Vault and Cosmos DB account, and Contributor on the subscription, as the change is deployed at subscription scope.
+- **Key Vault access:** Access policies stop applying once the Key Vault uses Azure RBAC. If you or your automation manage its secrets, give each a Key Vault role, such as [Key Vault Secrets Officer](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/security#key-vault-secrets-officer). The Key Vault's other settings, including its network rules and tags, don't change. For more about the switch, see [Migrate to Azure role-based access control](https://learn.microsoft.com/azure/key-vault/general/rbac-migration).
+- **Customized settings:** `COSMOS_KEY` is removed only while it holds the Key Vault reference the original templates created. If you changed it, it's kept, and Azure IPAM keeps using the key it points to.
+- **When the access isn't given:** With `-SkipInfraUpdate`, the change plan leaves this access out and says why. It does the same if the script can't find the managed identity, the Key Vault or the Cosmos DB account, for example because they're in another subscription. The application keeps using the key, and a later update can complete the move.
+
+These deployments also have the `CLIENT_ID` and `CLIENT_SECRET` app settings, which current releases replace with `ENGINE_APP_ID` and `ENGINE_APP_SECRET`. The update adds the new settings, and removes the old ones when they hold the same values. If they hold different values, the old ones are kept, since they take precedence.
+
+If Azure IPAM can't read its settings from Key Vault after the update, see [Key Vault Reference Not Resolved (App Service)](/troubleshooting/README.md#key-vault-reference-not-resolved-app-service).
+
+> **NOTE:** The update leaves Cosmos DB key-based authentication enabled, along with the `COSMOS-KEY` secret (see [The Legacy `COSMOS-KEY` Secret](#the-legacy-cosmos-key-secret)). Once Azure IPAM uses its managed identity, you can [disable key-based authentication](https://learn.microsoft.com/azure/cosmos-db/how-to-connect-role-based-access-control) if nothing else uses the keys.
 
 ## Authenticate to Azure PowerShell
 
@@ -289,7 +312,7 @@ By default, the script keeps the ZIP file in a temporary folder, where a later r
 | `-ZipFilePath`       | String | No       | Path to local ZIP file for deployment **<sup>1</sup>**                                     |
 | `-AssetFolder`       | String | No       | Folder to download the ZIP file to **<sup>2</sup>**                                        |
 | `-ContainerType`     | String | No       | Container distro (`Debian` or `RHEL`) to build. Overrides auto-detection **<sup>3</sup>**  |
-| `-SkipInfraUpdate`   | Switch | No       | Skips creating the `staging` deployment slot                                               |
+| `-SkipInfraUpdate`   | Switch | No       | Skips infrastructure changes: the `staging` slot and the managed identity's access         |
 | `-Force`             | Switch | No       | Skips confirmation prompts and redeploys even if already up to date **<sup>4</sup>**       |
 | `-Debug`             | Switch | No       | Writes verbose Azure deployment logs to `logs/debug_[timestamp].log`                       |
 
@@ -340,20 +363,21 @@ Detection is based entirely on the **actual state of your Azure resources**, not
 
 Drift that may be detected and remediated:
 
-| Item            | Description                                                                                           |
-|-----------------|-------------------------------------------------------------------------------------------------------|
-| Container image | Switches the application to Azure IPAM's standard image (see [Container Images](#container-images))   |
-| Runtime stack   | Aligns the Python version with the version the ZIP file being deployed targets                        |
-| Startup command | Aligns the App Service startup command with the current release                                       |
-| Health check    | Configures the `/api/status` health check endpoint if missing                                         |
-| App settings    | Adds any missing baseline settings, and removes settings that no longer apply to your deployment type |
-| Staging slot    | Creates the `staging` deployment slot if missing (see [Staging Slots](#staging-slots))                |
+| Item                    | Description                                                                                                                       |
+|-------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
+| Container image         | Switches the application to Azure IPAM's standard image (see [Container Images](#container-images))                               |
+| Runtime stack           | Aligns the Python version with the version the ZIP file being deployed targets                                                    |
+| Startup command         | Aligns the App Service startup command with the current release                                                                   |
+| Health check            | Configures the `/api/status` health check endpoint if missing                                                                     |
+| Managed identity access | Gives the managed identity the Key Vault and Cosmos DB access it needs (see [Managed Identity Access](#managed-identity-access))  |
+| App settings            | Adds any missing baseline settings, and removes settings that no longer apply to your deployment type or that releases replaced   |
+| Staging slot            | Creates the `staging` deployment slot if missing (see [Staging Slots](#staging-slots))                                            |
 
 Key behaviors:
 
 - **Nothing is changed without your approval.** The full list of changes is displayed first, then you are prompted to continue. Use `-Force` to apply without prompting.
 - **Your customizations are preserved.** Existing values are *never* overwritten. Only settings that are missing entirely are added. Settings you have added yourself are never modified or removed.
-- **Removal is tightly scoped.** Only settings that Azure IPAM owns *and* that no longer apply to your deployment type can be removed (for example, `SCM_DO_BUILD_DURING_DEPLOYMENT` on an internet-restricted cloud deployment that now uses `WEBSITE_RUN_FROM_PACKAGE`). Instance-specific settings, such as storage connection strings, the content share and Application Insights keys, are never touched.
+- **Removal is tightly scoped.** Only settings that Azure IPAM owns *and* that no longer apply to your deployment type can be removed (for example, `SCM_DO_BUILD_DURING_DEPLOYMENT` on an internet-restricted cloud deployment that now uses `WEBSITE_RUN_FROM_PACKAGE`). The same goes for settings a release replaced, and only while removing them leaves the application unchanged (see [Managed Identity Access](#managed-identity-access)). Instance-specific settings, such as storage connection strings, the content share and Application Insights keys, are never touched.
 - **Platform-managed settings are left alone.** The `DOCKER_REGISTRY_SERVER_*` settings are only required for registries that use stored credentials. Azure IPAM pulls its images anonymously (public registry) or with a managed identity (private ACR), so App Service adds and removes these settings on its own, and the update script doesn't manage them.
 - **Production and the staging slot are kept in sync.** When a staging slot exists, the same configuration is applied to both, so a future slot swap can never regress your production site.
 - **An image change never downgrades.** If the standard image is older than the running version, the image stays unchanged, as described in [Version Updates and Compatibility](/update/README.md#version-updates-and-compatibility).
@@ -361,7 +385,7 @@ Key behaviors:
 
 > **NOTE:** Applying configuration changes recycles the application, so expect a brief interruption. Production is converged **before** the staging slot, so a newly created slot inherits the corrected configuration rather than the old one.
 
-Use `-SkipInfraUpdate` to skip creating the staging slot. Legacy Docker Compose deployments aren't handled here. The script points them to the [migration guide](/migration/README.md).
+Use `-SkipInfraUpdate` to skip infrastructure changes: creating the staging slot and giving the managed identity of a deployment created before v3.0.0 its access. Legacy Docker Compose deployments aren't handled here. The script points them to the [migration guide](/migration/README.md).
 
 ### Deployment Type Detection and Processing
 
@@ -473,9 +497,9 @@ Some differences between older and current deployments are deliberately left alo
 
 ### The Legacy `COSMOS-KEY` Secret
 
-Deployments originally created with older Azure IPAM versions (v3.0.0 and earlier) have a `COSMOS-KEY` secret in Key Vault, created by the deployment templates of the day. It was **never used by the application**, since Azure IPAM has always authenticated to Cosmos DB with its managed identity.
+Deployments created before v3.0.0 keep the Cosmos DB account key in a `COSMOS-KEY` secret in Key Vault, which their `COSMOS_KEY` app setting reads. Once the update moves Azure IPAM to its managed identity (see [Managed Identity Access](#managed-identity-access)), Azure IPAM no longer uses the secret, but the update leaves it in place.
 
-Removing a secret is a Key Vault **data-plane** operation. Azure IPAM's Key Vault uses Azure RBAC, and the deployment grants a data-plane role (**Key Vault Secrets User**) *only to the Azure IPAM managed identity*. Nobody else has data-plane access by default, including the person who deployed Azure IPAM. Removing the secret therefore means granting yourself **Key Vault Secrets Officer** first, which is a deliberate, auditable decision rather than something an update script should do on your behalf.
+Removing a secret is a Key Vault **data-plane** operation. Once Azure IPAM's Key Vault uses Azure RBAC, only the Azure IPAM managed identity has a data-plane role (**Key Vault Secrets User**). Nobody else has data-plane access by default, including the person who deployed Azure IPAM. Removing the secret therefore means granting yourself **Key Vault Secrets Officer** first, which is a deliberate, auditable decision rather than something an update script should do on your behalf.
 
 If you want to remove it:
 
@@ -686,6 +710,42 @@ To migrate to the current single-container deployment, follow the migration guid
 ```
 
 **Solution:** Follow the [Azure IPAM Legacy Migration Guide](/migration/README.md) instead of using the update script.
+
+#### Managed Identity Access Failed
+
+**Issue:** The update stops after *Granting the managed identity access to Key Vault and Cosmos DB* fails
+
+```text
+🔧 Granting the managed identity access to Key Vault and Cosmos DB... ❌ Failed
+⚠️  11:52:52 AM - Error: Code=AuthorizationFailed; Message=The client '<client-id>' with object id '<object-id>' does not have authorization to perform action 'Microsoft.Resources/deployments/validate/action' over scope '/subscriptions/<subscription-id>' or the scope is invalid. If access was recently granted, please refresh your credentials.
+ℹ️  The application's configuration wasn't changed; once the problem is resolved, run the update again
+```
+
+The update gives the managed identity of a deployment created before v3.0.0 its access before it changes anything else (see [Managed Identity Access](#managed-identity-access)), so the application is unchanged and keeps using the Cosmos DB key. A role or secret added before the failure stays, which does no harm, and running the update again repeats the whole step.
+
+**Solution:** Find the cause in the error the script shows, which is also in `logs/detail_[timestamp].log`, then run the update again.
+
+- **`AuthorizationFailed`:** The signed-in account is missing a role from the [Prerequisites](#prerequisites). Assigning roles needs Owner on the resource group containing the Key Vault and Cosmos DB account, and the deployment needs Contributor on the subscription. Ask for them, or have someone who has them run the update. To update without moving to the managed identity for now, run the update with `-SkipInfraUpdate`.
+- **`RoleAssignmentExists`:** The managed identity already has the **Key Vault Secrets User** role on the Key Vault, through an assignment added outside the update, and Azure doesn't allow a second assignment of the same role. The error gives the existing assignment's ID, without hyphens. Remove that assignment as shown below, then run the update again, which adds its own.
+
+##### Azure PowerShell
+
+```powershell
+# Remove the Role Assignment Named in the Error
+$keyVault = Get-AzKeyVault -ResourceGroupName "<your-ipam-rg>" -VaultName "<your-ipam-kv>"
+
+Get-AzRoleAssignment -Scope $keyVault.ResourceId |
+  Where-Object { $_.RoleAssignmentName.Replace("-", "") -eq "<role-assignment-id>" } |
+  Remove-AzRoleAssignment
+```
+
+##### Azure CLI
+
+```bash
+# Remove the Role Assignment Named in the Error
+az role assignment delete \
+  --ids "/subscriptions/<subscription-id>/resourceGroups/<your-ipam-rg>/providers/Microsoft.KeyVault/vaults/<your-ipam-kv>/providers/Microsoft.Authorization/roleAssignments/<role-assignment-id>"
+```
 
 ### Health Check Issues
 

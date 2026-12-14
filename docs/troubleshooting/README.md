@@ -518,6 +518,106 @@ A deployment where the role assignment was never created shows the same symptoms
 
 If the Engine was given **Reader** on a Management Group other than the Root Management Group (using `-MgmtGroupId`), Azure IPAM never sees resources outside that Management Group. This is expected.
 
+## Access Denied (Cosmos DB Data Role)
+
+### Symptoms
+
+- Azure IPAM doesn't start, so every request to it fails, including `/api/status`
+- An error in the Application Log stating *Cosmos database does not exist, error initializing Azure IPAM!*, followed by *(Forbidden) Request blocked by Auth*, stating that the principal *does not have required RBAC permissions to perform action [Microsoft.DocumentDB/databaseAccounts/readMetadata]*
+
+![Cosmos DB Request Blocked](./images/cosmos_db_request_blocked.png)
+
+```text
+2026-12-13 20:25:53.447 +00:00 | ERROR    | app.main:ipam_init:141 - Cosmos database does not exist, error initializing Azure IPAM!
+azure.cosmos.exceptions.CosmosHttpResponseError: (Forbidden) Request blocked by Auth <your-ipam-cosmos> : Request is blocked because principal [<principal-id>] does not have required RBAC permissions to perform action [Microsoft.DocumentDB/databaseAccounts/readMetadata] on resource [/]. Learn more: https://aka.ms/cosmos-native-rbac.
+```
+
+Azure IPAM logs the first message for any error from Cosmos DB while it starts, so the database isn't necessarily missing. The `Forbidden` error that follows it shows the cause.
+
+### Verify
+
+Azure IPAM's managed identity reads and writes its data through the **Cosmos DB Built-in Data Contributor** role on the Cosmos DB account. Cosmos DB role assignments are separate from Azure role assignments, so they don't appear on the account's **Access control (IAM)** page. Check that the managed identity still has one.
+
+#### Azure PowerShell
+
+```powershell
+# Find the Managed Identity's Principal ID
+$principalId = (Get-AzUserAssignedIdentity -ResourceGroupName "<your-ipam-rg>" -Name "<your-ipam-identity>").PrincipalId
+
+# List the Scope of Its Cosmos DB Built-in Data Contributor Assignments
+Get-AzCosmosDBSqlRoleAssignment -ResourceGroupName "<your-ipam-rg>" -AccountName "<your-ipam-cosmos>" |
+  Where-Object { $_.PrincipalId -eq $principalId -and $_.RoleDefinitionId -like "*/00000000-0000-0000-0000-000000000002" } |
+  Select-Object Scope
+```
+
+```text
+Scope
+-----
+/subscriptions/<subscription-id>/resourceGroups/<your-ipam-rg>/providers/Microsoft.DocumentDB/databaseAccounts/<your-ipam-cosmos>
+```
+
+#### Azure CLI
+
+```bash
+# Find the Managed Identity's Principal ID
+principalId=$(az identity show --resource-group "<your-ipam-rg>" --name "<your-ipam-identity>" --query principalId --output tsv)
+
+# List the Scope of Its Cosmos DB Built-in Data Contributor Assignments
+az cosmosdb sql role assignment list \
+  --resource-group "<your-ipam-rg>" \
+  --account-name "<your-ipam-cosmos>" \
+  --query "[?principalId=='$principalId' && ends_with(roleDefinitionId, '00000000-0000-0000-0000-000000000002')].scope" \
+  --output tsv
+```
+
+```text
+/subscriptions/<subscription-id>/resourceGroups/<your-ipam-rg>/providers/Microsoft.DocumentDB/databaseAccounts/<your-ipam-cosmos>
+```
+
+Each command lists the Cosmos DB account, or Azure IPAM's database within it, when the managed identity has the role. If it lists nothing, the role assignment has been removed.
+
+### Resolve
+
+Assign the role to the managed identity again, using the principal ID found above, then restart Azure IPAM.
+
+#### Azure PowerShell
+
+```powershell
+# Assign Cosmos DB Built-in Data Contributor
+New-AzCosmosDBSqlRoleAssignment `
+  -ResourceGroupName "<your-ipam-rg>" `
+  -AccountName "<your-ipam-cosmos>" `
+  -RoleDefinitionId "00000000-0000-0000-0000-000000000002" `
+  -Scope "/" `
+  -PrincipalId $principalId
+
+# Restart Azure IPAM
+Restart-AzWebApp -ResourceGroupName "<your-ipam-rg>" -Name "<your-ipam-app>"
+```
+
+#### Azure CLI
+
+```bash
+# Assign Cosmos DB Built-in Data Contributor
+az cosmosdb sql role assignment create \
+  --resource-group "<your-ipam-rg>" \
+  --account-name "<your-ipam-cosmos>" \
+  --role-definition-id "00000000-0000-0000-0000-000000000002" \
+  --scope "/" \
+  --principal-id "$principalId"
+
+# Restart Azure IPAM
+az webapp restart --resource-group "<your-ipam-rg>" --name "<your-ipam-app>"
+```
+
+A scope of `/` covers the whole Cosmos DB account, as the deployment templates assign it.
+
+### Notes
+
+The role assignment can be removed by a cleanup script or policy, or by someone who doesn't recognize it. Deleting and recreating the managed identity has the same effect, as the new identity has a different principal ID.
+
+Deployments created before v3.0.0 connect to Cosmos DB with the account key, so they don't need this role until the update moves them to the managed identity. See [Managed Identity Access](/update/README.md#managed-identity-access).
+
 ## Timeouts Reaching Azure (Network)
 
 ### Symptoms

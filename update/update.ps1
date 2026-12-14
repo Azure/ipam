@@ -1011,11 +1011,44 @@ function Get-IpamTargetAppSettingMap {
   return $target
 }
 
+function Get-IpamRetiredSettingMap {
+  <#
+    Settings that deployments from before v3.0.0 used and the engine no longer needs, each with the value
+    it must hold for its removal to leave the application unchanged. CLIENT_ID and CLIENT_SECRET take
+    precedence over ENGINE_APP_ID and ENGINE_APP_SECRET, so each is removed only when it matches the
+    value its replacement holds once converged. COSMOS_KEY is removed only when the managed identity has
+    Cosmos DB access and the setting holds the reference those templates created.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [AllowNull()]
+    $AppSettings,
+    [Parameter(Mandatory = $true)]
+    $TargetAppSettings,
+    [Parameter(Mandatory = $false)]
+    [string]$CosmosKeyReference
+  )
+
+  $retired = [ordered]@{}
+  $liveNames = @($AppSettings | ForEach-Object { $_.Name })
+
+  foreach ($pair in @(@('CLIENT_ID', 'ENGINE_APP_ID'), @('CLIENT_SECRET', 'ENGINE_APP_SECRET'))) {
+    $retired[$pair[0]] = ($pair[1] -in $liveNames) ? (Get-AppSettingValue -AppSettings $AppSettings -Name $pair[1]) : $TargetAppSettings[$pair[1]]
+  }
+
+  if ($CosmosKeyReference) {
+    $retired['COSMOS_KEY'] = $CosmosKeyReference
+  }
+
+  return $retired
+}
+
 function Get-IpamSiteDrift {
   <#
     Compares a single site (production or staging slot) against the supplied target state.
-    Existing values are NEVER overwritten - only entirely missing settings are added, and only
-    shape-conditional settings may be removed.
+    Existing values are NEVER overwritten - only entirely missing settings are added. Only
+    shape-conditional settings, and retired settings holding the value supplied for them, may
+    be removed.
   #>
   param(
     [Parameter(Mandatory = $true)]
@@ -1023,7 +1056,9 @@ function Get-IpamSiteDrift {
     [Parameter(Mandatory = $true)]
     $TargetSiteConfig,
     [Parameter(Mandatory = $true)]
-    $TargetAppSettings
+    $TargetAppSettings,
+    [Parameter(Mandatory = $false)]
+    [System.Collections.IDictionary]$RetiredSettings = @{}
   )
 
   $configChanges = [ordered]@{}
@@ -1050,6 +1085,13 @@ function Get-IpamSiteDrift {
   $removeSettings = @(
     $IPAM_SHAPE_APP_SETTINGS | Where-Object { ($_ -in $liveNames) -and ($_ -notin $TargetAppSettings.Keys) }
   )
+
+  # A customized value is kept, so the comparison is exact
+  foreach ($key in $RetiredSettings.Keys) {
+    if (($key -in $liveNames) -and ((Get-AppSettingValue -AppSettings $Site.SiteConfig.AppSettings -Name $key) -ceq $RetiredSettings[$key])) {
+      $removeSettings += $key
+    }
+  }
 
   return [PSCustomObject]@{
     ConfigChanges  = $configChanges
@@ -1474,6 +1516,149 @@ function New-IpamStagingSlot {
   }
 }
 
+function Get-IpamIdentityContext {
+  <#
+    Preflight for giving Azure IPAM's managed identity the Key Vault and Cosmos DB access a current
+    deployment has. Returns what update/main.bicep needs, read from the app's settings, the managed
+    identity, the Key Vault and the Cosmos DB account. Never throws - when any of them can't be found,
+    it reports Supported = $false with the reason.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    $ExistingApp
+  )
+
+  $unsupported = {
+    param([string]$Reason)
+    return [PSCustomObject]@{ Supported = $false; Reason = $Reason }
+  }
+
+  try {
+    $appSettings = $ExistingApp.SiteConfig.AppSettings
+    $keyVaultUri = $null
+    $cosmosDbUri = $null
+
+    if (-not [System.Uri]::TryCreate((Get-AppSettingValue -AppSettings $appSettings -Name 'KEYVAULT_URL'), 'Absolute', [ref]$keyVaultUri)) {
+      return & $unsupported "the KEYVAULT_URL setting doesn't hold a Key Vault URL"
+    }
+
+    if (-not [System.Uri]::TryCreate((Get-AppSettingValue -AppSettings $appSettings -Name 'COSMOS_URL'), 'Absolute', [ref]$cosmosDbUri)) {
+      return & $unsupported "the COSMOS_URL setting doesn't hold a Cosmos DB URL"
+    }
+
+    # Get-AzWebApp leaves KeyVaultReferenceIdentity empty, so it's read from ARM
+    $siteResource = Get-AzResource -ResourceId $ExistingApp.Id -ExpandProperties -ErrorAction SilentlyContinue
+
+    $identity = Resolve-IpamManagedIdentityId `
+      -AssignedIdentityIds @($ExistingApp.Identity.UserAssignedIdentities.Keys) `
+      -KeyVaultReferenceIdentity $siteResource.Properties.keyVaultReferenceIdentity
+
+    if (-not $identity.Id) {
+      return & $unsupported $identity.Reason
+    }
+
+    $identityResource = Get-AzResource -ResourceId $identity.Id -ExpandProperties -ErrorAction SilentlyContinue
+
+    if ([string]::IsNullOrWhiteSpace($identityResource.Properties.principalId) -or [string]::IsNullOrWhiteSpace($identityResource.Properties.clientId)) {
+      return & $unsupported "the managed identity couldn't be read"
+    }
+
+    # Both are found by name across the subscription, as either can be in another resource group.
+    # Searching can't expand properties, so the Key Vault is then read by its ID.
+    $keyVaultName = $keyVaultUri.Host.Split('.')[0]
+    $keyVault = @(Get-AzResource -ResourceType 'Microsoft.KeyVault/vaults' -Name $keyVaultName -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -eq $keyVaultName })
+
+    if ($keyVault.Count -ne 1) {
+      return & $unsupported "the Key Vault '$keyVaultName' wasn't found in this subscription"
+    }
+
+    $keyVault = Get-AzResource -ResourceId $keyVault[0].ResourceId -ExpandProperties -ErrorAction SilentlyContinue
+
+    if (-not $keyVault) {
+      return & $unsupported "the Key Vault '$keyVaultName' couldn't be read"
+    }
+
+    $cosmosAccountName = $cosmosDbUri.Host.Split('.')[0]
+    $cosmosAccount = @(Get-AzResource -ResourceType 'Microsoft.DocumentDB/databaseAccounts' -Name $cosmosAccountName -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -eq $cosmosAccountName })
+
+    if ($cosmosAccount.Count -ne 1) {
+      return & $unsupported "the Cosmos DB account '$cosmosAccountName' wasn't found in this subscription"
+    }
+
+    return [PSCustomObject]@{
+      Supported        = $true
+      Reason           = ''
+      IdentityName     = $identityResource.Name
+      KeyVaultName     = $keyVault.Name
+      KeyVaultUsesRbac = [bool]$keyVault.Properties.enableRbacAuthorization
+      Identity         = @{
+        principalId       = $identityResource.Properties.principalId
+        clientId          = $identityResource.Properties.clientId
+        keyVaultName      = $keyVault.Name
+        keyVaultRG        = $keyVault.ResourceGroupName
+        cosmosAccountName = $cosmosAccount[0].Name
+        cosmosAccountRG   = $cosmosAccount[0].ResourceGroupName
+      }
+    }
+  }
+  catch {
+    Write-LogFile -Message "Unable to read the managed identity, Key Vault or Cosmos DB account." -Level "WARNING" -ErrorRecord $_
+    return & $unsupported "the managed identity, Key Vault or Cosmos DB account couldn't be read"
+  }
+}
+
+function Grant-IpamIdentityAccess {
+  <#
+    Gives Azure IPAM's managed identity the Key Vault and Cosmos DB access a current deployment has, from
+    update/main.bicep. It runs before any application setting changes, so a failure leaves the
+    application unchanged, and running the update again deploys it again. Reports a failure with
+    guidance and returns $false, for the caller to stop.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    $IdentityContext,
+    [Parameter(Mandatory = $true)]
+    [string]$Location
+  )
+
+  $bicepPath = Join-Path -Path $ROOT_DIR -ChildPath "update" -AdditionalChildPath "main.bicep"
+
+  Write-Host "🔧 Granting the managed identity access to Key Vault and Cosmos DB..." -ForegroundColor Cyan -NoNewline
+
+  # Capture the Azure deployment debug stream to the debug log when -Debug is set
+  $DebugPreference = $debugSetting
+
+  try {
+    New-AzSubscriptionDeployment `
+      -Name "ipamIdentityUpdate-$(Get-Date -Format 'yyyyMMddhhmmsstt')" `
+      -Location $Location `
+      -TemplateFile $bicepPath `
+      -TemplateParameterObject @{ location = $Location; identity = $IdentityContext.Identity } `
+      -ErrorAction Stop 5>$($DEBUG_MODE ? $debugLog : $null) `
+      | Out-Null
+  }
+  catch {
+    Write-Host " ❌ Failed" -ForegroundColor Red
+    Write-LogFile -Message "Granting the managed identity access to Key Vault and Cosmos DB failed." -Level "ERROR" -ErrorRecord $_
+
+    Write-Host "⚠️  $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "ℹ️  The application's configuration wasn't changed; once the problem is resolved, run the update again" -ForegroundColor Cyan
+    Write-Host "   Guidance: " -ForegroundColor Cyan -NoNewline
+    Write-Host "https://azure.github.io/ipam/#/update/README?id=managed-identity-access-failed" -ForegroundColor Cyan
+    Write-Host
+
+    return $false
+  }
+  finally {
+    $DebugPreference = 'SilentlyContinue'
+  }
+
+  Write-Host " ✅ Done" -ForegroundColor Green
+
+  return $true
+}
 function Get-IpamZipVersionInfo {
   <#
     Reads the engine's app/version.json out of a ZIP Deploy archive: the release it holds (app) and the
@@ -1590,8 +1775,6 @@ function Get-IpamDriftPlan {
     -RunFromPackage $runFromPackage `
     -AzureCloud $azureCloud
 
-  $prodDrift = Get-IpamSiteDrift -Site $ExistingApp -TargetSiteConfig $targetSiteConfig -TargetAppSettings $targetAppSettings
-
   # Staging slot: mirror production so a future swap cannot regress the live site
   $slot = Get-AzWebAppSlot `
     -ResourceGroupName $ResourceGroupName `
@@ -1599,11 +1782,52 @@ function Get-IpamDriftPlan {
     -Slot $IPAM_SLOT_NAME `
     -ErrorAction SilentlyContinue
 
+  # A deployment from before v3.0.0 reaches Cosmos DB with a key, and its managed identity lacks the
+  # access a current deployment gives it. Only such a deployment has its identity's access checked.
+  $keyVaultUri = Get-AppSettingValue -AppSettings $appSettings -Name 'KEYVAULT_URL'
+  $cosmosKeyReference = "@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/COSMOS-KEY/)"
+
+  $legacyAccess = @($ExistingApp, $slot) | Where-Object {
+    $_ -and (
+      ('MANAGED_IDENTITY_ID' -notin @($_.SiteConfig.AppSettings | ForEach-Object { $_.Name })) -or
+      ((Get-AppSettingValue -AppSettings $_.SiteConfig.AppSettings -Name 'COSMOS_KEY') -ceq $cosmosKeyReference)
+    )
+  }
+
+  # -SkipInfraUpdate leaves out infrastructure changes, which giving the managed identity its access is
+  $identityContext = $null
+
+  if ($legacyAccess) {
+    $identityContext = $SkipInfra ?
+      [PSCustomObject]@{ Supported = $false; Reason = '-SkipInfraUpdate was given' } :
+      (Get-IpamIdentityContext -ExistingApp $ExistingApp)
+  }
+
+  # MANAGED_IDENTITY_ID refers to the IDENTITY-ID secret, and an unresolved reference reaches the
+  # engine as the reference itself, so it's added only when the secret is being created. Without
+  # that access, the Cosmos DB key stays.
+  if ($identityContext -and -not $identityContext.Supported) {
+    $targetAppSettings.Remove('MANAGED_IDENTITY_ID')
+    Write-LogFile -Message "Cosmos DB access remains key-based because $($identityContext.Reason)." -Level "WARNING"
+  }
+
+  $retiredCosmosKey = $identityContext.Supported ? $cosmosKeyReference : $null
+
+  $prodDrift = Get-IpamSiteDrift `
+    -Site $ExistingApp `
+    -TargetSiteConfig $targetSiteConfig `
+    -TargetAppSettings $targetAppSettings `
+    -RetiredSettings (Get-IpamRetiredSettingMap -AppSettings $appSettings -TargetAppSettings $targetAppSettings -CosmosKeyReference $retiredCosmosKey)
+
   $slotDrift = $null
   $slotContext = $null
 
   if ($slot) {
-    $slotDrift = Get-IpamSiteDrift -Site $slot -TargetSiteConfig $targetSiteConfig -TargetAppSettings $targetAppSettings
+    $slotDrift = Get-IpamSiteDrift `
+      -Site $slot `
+      -TargetSiteConfig $targetSiteConfig `
+      -TargetAppSettings $targetAppSettings `
+      -RetiredSettings (Get-IpamRetiredSettingMap -AppSettings $slot.SiteConfig.AppSettings -TargetAppSettings $targetAppSettings -CosmosKeyReference $retiredCosmosKey)
   }
   elseif (-not $SkipInfra) {
     $slotContext = Get-IpamSlotContext `
@@ -1629,13 +1853,15 @@ function Get-IpamDriftPlan {
     Slot             = $slot
     SlotContext      = $slotContext
     DeferredImage    = $deferredSwitch
+    IdentityContext  = $identityContext
     IsFunction       = $IsFunction
     IsContainer      = $IsContainer
     HasDrift         = (
       $prodDrift.HasDrift -or
       ($slotDrift -and $slotDrift.HasDrift) -or
       ($slotContext -and $slotContext.Supported) -or
-      [bool]$deferredSwitch
+      [bool]$deferredSwitch -or
+      [bool]$identityContext.Supported
     )
   }
 }
@@ -1728,6 +1954,17 @@ function Show-IpamDriftPlan {
     $addedSettings = @($addedSettings + @($Plan.SlotDrift.AddSettings.Keys) | Select-Object -Unique)
   }
 
+  $identityContext = $Plan.IdentityContext
+
+  if ($identityContext.Supported) {
+    if (-not $identityContext.KeyVaultUsesRbac) {
+      & $write 'Key Vault Access' "$($identityContext.KeyVaultName): access policies -> Azure RBAC"
+    }
+
+    & $write 'Key Vault Secret' 'IDENTITY-ID (managed identity client ID)'
+    & $write 'Identity Roles' "Key Vault Secrets User, Cosmos DB Built-in Data Contributor ($($identityContext.IdentityName))"
+  }
+
   if ($addedSettings.Count -gt 0) {
     & $write 'Add Settings' ($addedSettings -join ', ')
   }
@@ -1751,8 +1988,31 @@ function Show-IpamDriftPlan {
 
   Write-Host
 
+  if ($identityContext.Supported -and -not $identityContext.KeyVaultUsesRbac) {
+    Write-Host "ℹ️  Access policies stop applying once the Key Vault uses Azure RBAC. Anyone who manages its" -ForegroundColor Cyan
+    Write-Host "   secrets needs a Key Vault role, such as Key Vault Secrets Officer." -ForegroundColor Cyan
+    Write-Host
+  }
+
+  Write-IpamIdentityNotice -IdentityContext $identityContext
+
   if ($Plan.SlotContext -and -not $Plan.SlotContext.Supported) {
     Write-Host "ℹ️  The staging slot cannot be created because $($Plan.SlotContext.Reason)." -ForegroundColor Cyan
+    Write-Host
+  }
+}
+
+function Write-IpamIdentityNotice {
+  <#
+    Explains why the Cosmos DB key stays when the managed identity isn't being given its access.
+  #>
+  param(
+    [Parameter(Mandatory = $false)]
+    $IdentityContext
+  )
+
+  if ($IdentityContext -and -not $IdentityContext.Supported) {
+    Write-Host "ℹ️  Cosmos DB access remains key-based because $($IdentityContext.Reason)." -ForegroundColor Cyan
     Write-Host
   }
 }
@@ -1772,6 +2032,14 @@ function Invoke-IpamDriftRemediation {
     [Parameter(Mandatory = $true)]
     [string]$ResourceGroupName
   )
+
+  # The app settings that retire the Cosmos DB key rely on this access, so it comes first, and nothing
+  # else changes if it fails
+  if ($Plan.IdentityContext.Supported) {
+    if (-not (Grant-IpamIdentityAccess -IdentityContext $Plan.IdentityContext -Location $ExistingApp.Location)) {
+      return $false
+    }
+  }
 
   if ($Plan.ProdDrift.HasDrift) {
     Write-Host "🔧 Updating application configuration..." -ForegroundColor Cyan -NoNewline
@@ -1804,6 +2072,8 @@ function Invoke-IpamDriftRemediation {
   if ($Plan.SlotContext -and $Plan.SlotContext.Supported) {
     New-IpamStagingSlot -SlotContext $Plan.SlotContext
   }
+
+  return $true
 }
 
 Start-Transcript -Path $transcriptLog | Out-Null
@@ -2134,6 +2404,7 @@ try {
 
   if (-not $driftPlan.HasDrift) {
     Write-Host "✅ Configuration is up to date, no changes required" -ForegroundColor Green
+    Write-IpamIdentityNotice -IdentityContext $driftPlan.IdentityContext
   }
   else {
     Show-IpamDriftPlan -Plan $driftPlan
@@ -2263,11 +2534,16 @@ try {
 
       $pythonRuntimeChanged = -not $isContainer -and $driftPlan.ProdDrift.ConfigChanges.Contains('LinuxFxVersion')
 
-      Invoke-IpamDriftRemediation `
+      $remediated = Invoke-IpamDriftRemediation `
         -Plan $driftPlan `
         -ExistingApp $existingApp `
         -AppName $AppName `
         -ResourceGroupName $ResourceGroupName
+
+      # The failure was reported, and the application wasn't changed, so automation must not read it as a success
+      if (-not $remediated) {
+        exit 1
+      }
 
       # Re-read the site so the update phase operates on the converged configuration
       $existingApp = Get-AzWebApp -ResourceGroupName $ResourceGroupName -Name $AppName
