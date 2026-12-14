@@ -47,6 +47,14 @@ param privateAcr bool = false
 @description('IPAM Resources')
 param resourceDetails resourceObject
 
+@description('Which resources to send logs and metrics to the workspace. migrate.ps1 turns off any that already sends them through another diagnostic setting, which Azure Monitor won\'t allow twice.')
+param diagnostics object = {
+  site: true
+  plan: true
+  cosmos: true
+  keyVault: true
+}
+
 // Log Analytics Workspace
 module logAnalyticsWorkspace './modules/logAnalyticsWorkspace.bicep' ={
   name: 'logAnalyticsWorkspaceModule'
@@ -72,6 +80,7 @@ module keyVault './modules/keyVault.bicep' = {
     identityPrincipalId:  managedIdentity.properties.principalId
     identityClientId:  managedIdentity.properties.clientId
     workspaceId: logAnalyticsWorkspace.outputs.workspaceId
+    deployDiagnostics: diagnostics.keyVault
   }
 }
 
@@ -95,6 +104,7 @@ module cosmos './modules/cosmos.bicep' = {
     cosmosAccountName: resourceDetails.cosmosAccount.cosmosAccountName
     workspaceId: logAnalyticsWorkspace.outputs.workspaceId
     principalId: managedIdentity.properties.principalId
+    deployDiagnostics: diagnostics.cosmos
   }
 }
 
@@ -102,6 +112,12 @@ module cosmos './modules/cosmos.bicep' = {
 resource containerRegistry 'Microsoft.ContainerRegistry/registries@2025-04-01' existing = if (privateAcr) {
   name: resourceDetails.containerRegistry.containerRegistryName!
   scope: resourceGroup(resourceDetails.containerRegistry.containerRegistryRG!)
+}
+
+// The App Service as it stands, whose tags, identities and app settings the migration keeps
+resource existingAppService 'Microsoft.Web/sites@2025-03-01' existing = {
+  name: resourceDetails.appService.appServiceName
+  scope: resourceGroup(resourceDetails.appService.appServiceRG)
 }
 
 // App Service (its Key Vault references are resolved once the Key Vault uses Azure RBAC)
@@ -125,6 +141,13 @@ module appService './modules/appService.bicep' = {
     workspaceId: logAnalyticsWorkspace.outputs.workspaceId
     privateAcr: privateAcr
     privateAcrUri: privateAcr ? containerRegistry!.properties.loginServer : ''
+    existingTags: existingAppService.?tags ?? {}
+    existingIdentity: existingAppService.?identity ?? {}
+    existingAppSettings: list('${existingAppService.id}/config/appsettings', '2025-03-01').properties
+    diagnostics: {
+      site: diagnostics.site
+      plan: diagnostics.plan
+    }
   }
 }
 

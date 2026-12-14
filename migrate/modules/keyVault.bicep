@@ -10,6 +10,9 @@ param identityClientId string
 @description('Log Analytics Worskpace ID')
 param workspaceId string
 
+@description('Whether to send the Key Vault\'s logs and metrics to the workspace. Off when another diagnostic setting already does, which Azure Monitor won\'t allow twice.')
+param deployDiagnostics bool = true
+
 var keyVaultUser = '4633458b-17de-408a-b874-0445c86b69e6'
 var keyVaultUserId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultUser)
 var keyVaultUserRoleAssignmentId = guid(keyVaultUser, identityPrincipalId, keyVault.id)
@@ -28,7 +31,7 @@ resource identityId 'Microsoft.KeyVault/vaults/secrets@2025-05-01' = {
   }
 }
 
-resource diagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+resource diagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = if (deployDiagnostics) {
   name: 'diagSettings'
   scope: keyVault
   properties: {

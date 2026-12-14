@@ -1320,10 +1320,48 @@ function ConvertTo-MigrationObject {
   }
 }
 
+function Get-DiagnosticsToDeploy {
+  <#
+    Which resources the templates should send logs and metrics to the workspace. Azure Monitor won't send a
+    category to the same workspace through two diagnostic settings, so a resource that already does so through
+    a setting the templates didn't create keeps that setting, and the templates leave it alone.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [PSCustomObject]$Details
+  )
+
+  $resources = [ordered]@{
+    site     = $Details.WebAppResourceId
+    plan     = $Details.AppServicePlanResourceId
+    cosmos   = $Details.CosmosDbResourceId
+    keyVault = $Details.KeyVaultResourceId
+  }
+
+  $diagnostics = @{}
+
+  foreach ($key in $resources.Keys) {
+    $existing = @(Get-AzDiagnosticSetting -ResourceId $resources[$key] -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -ne 'diagSettings' -and $_.WorkspaceId -eq $Details.LogAnalyticsWorkspaceId })
+
+    $diagnostics[$key] = $existing.Count -eq 0
+
+    if ($existing.Count -gt 0) {
+      $resourceName = $resources[$key].Split('/')[-1]
+      Write-Host "ℹ️  '$resourceName' already sends its logs to the workspace through '$($existing[0].Name)', which is kept" -ForegroundColor Cyan
+      Write-LogFile -Message "Keeping diagnostic setting '$($existing[0].Name)' on '$($resources[$key])', which already sends to the workspace" -Level "INFO"
+    }
+  }
+
+  return $diagnostics
+}
+
 function Deploy-Bicep {
   param(
     [Parameter(Mandatory = $false)]
-    [PSCustomObject]$Details
+    [PSCustomObject]$Details,
+    [Parameter(Mandatory = $false)]
+    [hashtable]$Diagnostics
   )
 
   Write-Host "=====================================================" -ForegroundColor Blue
@@ -1344,6 +1382,10 @@ function Deploy-Bicep {
       azureCloud = $script:azureCloud
       privateAcr = $script:privateAcr
       resourceDetails = $Details
+    }
+
+    if ($Diagnostics) {
+      $deploymentParameters['diagnostics'] = $Diagnostics
     }
     Write-LogFile -Message "Deployment parameters prepared: $(ConvertTo-Json $deploymentParameters -Depth 5 -Compress)" -Level "INFO"
     Write-Host " ✅ Success" -ForegroundColor Green
@@ -1830,7 +1872,7 @@ try {
 
   # Deploy Bicep templates to update Azure IPAM infrastructure
   Write-LogFile -Message "Starting Bicep template deployment" -Level "INFO"
-  Deploy-Bicep -Details $migrationObject | Out-Null
+  Deploy-Bicep -Details $migrationObject -Diagnostics (Get-DiagnosticsToDeploy -Details $details) | Out-Null
   Write-LogFile -Message "Bicep template deployment completed successfully" -Level "SUCCESS"
 
   # Build and push container image to target ACR (if using private ACR)

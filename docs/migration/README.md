@@ -359,6 +359,8 @@ After the migration, check your Azure IPAM deployment:
 
 3. **Check that Azure IPAM works:** Open Azure IPAM, check that it loads, and try some basic tasks, such as viewing Spaces and Blocks.
 
+4. **Add the staging slot:** Run the update script, as described in the [Azure IPAM Update Guide](/update/README.md), to add the `staging` deployment slot current deployments have. Use the same script for future updates.
+
 ## Troubleshooting
 
 ### Common Issues and Solutions
@@ -438,8 +440,27 @@ All of your existing data is kept:
 
 - Cosmos DB data remains unchanged
 - Key Vault secrets are maintained
-- App settings are migrated
+- App settings are kept, apart from those only Docker Compose used (see [What Changes in My App Service?](#what-changes-in-my-app-service))
 - User configurations are preserved
+
+### What Changes in My App Service?
+
+The migration changes only what the single-container deployment needs:
+
+- Replaces the Docker Compose configuration with the Azure IPAM container image, and sets the health check path to `/api/status`
+- Adds the app settings current deployments use, such as `MANAGED_IDENTITY_ID`, and removes the three only Docker Compose used: `COSMOS_KEY`, `DOCKER_ENABLE_CI` and `DOCKER_REGISTRY_SERVER_URL`
+- Adds Azure IPAM's managed identity, if it's missing, and gives it the **Cosmos DB Built-in Data Contributor** role on the Cosmos DB account
+
+Everything else stays as it is, including:
+
+- Your other app settings, such as any you've added
+- The App Service Plan's pricing tier and instance count
+- Tags and any other managed identities
+- Networking, access restrictions and TLS settings
+
+The migration sends the App Service's, App Service Plan's, Cosmos DB account's and Key Vault's logs and metrics to the Log Analytics workspace. If a resource already sends them there through a diagnostic setting of your own, the migration keeps yours and says so in its output, as Azure Monitor doesn't allow two settings to send the same logs to the same workspace.
+
+The migration doesn't add the `staging` deployment slot current deployments have. To add it, run the update script afterwards, as described in the [Azure IPAM Update Guide](/update/README.md).
 
 ### What Changes in My Key Vault?
 

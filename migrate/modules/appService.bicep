@@ -37,13 +37,80 @@ param privateAcr bool
 @description('Uri for Private Container Registry')
 param privateAcrUri string
 
+@description('The App Service\'s tags, kept as they are')
+param existingTags object
+
+@description('The App Service\'s identity, kept as it is, with the Azure IPAM managed identity added')
+param existingIdentity object
+
+@description('The App Service\'s app settings, kept except for those the Docker Compose deployment needed')
+param existingAppSettings object
+
+@description('Whether to send the App Service\'s and its plan\'s logs and metrics to the workspace. Off for either that already sends them through another diagnostic setting, which Azure Monitor won\'t allow twice.')
+param diagnostics object = {
+  site: true
+  plan: true
+}
+
 // ACR Uri Variable
 var acrUri = privateAcr ? privateAcrUri : 'registry.azureipam.com'
 
 // Inject the sovereign cloud root certificates, which are not in the default trust store
 var includeCloudCerts = azureCloud == 'AZURE_US_GOV_SECRET' ? true : false
 
-// Shared App Service site configuration (reused by the production site and the staging slot)
+// Settings the single-container deployment needs. They take the place of any existing setting with the same name.
+var requiredAppSettings = union(
+  {
+    AZURE_ENV: azureCloud
+    COSMOS_URL: cosmosDbUri
+    DATABASE_NAME: databaseName
+    CONTAINER_NAME: containerName
+    MANAGED_IDENTITY_ID: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/IDENTITY-ID/)'
+    UI_APP_ID: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/UI-ID/)'
+    ENGINE_APP_ID: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/ENGINE-ID/)'
+    ENGINE_APP_SECRET: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/ENGINE-SECRET/)'
+    TENANT_ID: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/TENANT-ID/)'
+    KEYVAULT_URL: keyVaultUri
+    WEBSITE_HEALTHCHECK_MAXPINGFAILURES: '2'
+    WEBSITE_ENABLE_SYNC_UPDATE_SITE: 'true'
+  },
+  includeCloudCerts ? { WEBSITES_INCLUDE_CLOUD_CERTS: 'true' } : {}
+)
+
+// Settings only the Docker Compose deployment used. COSMOS_KEY goes too, as the engine prefers it to the
+// managed identity, which now has access to Cosmos DB.
+var composeAppSettings = [
+  'COSMOS_KEY'
+  'DOCKER_ENABLE_CI'
+  'DOCKER_REGISTRY_SERVER_URL'
+]
+
+// Every other setting, such as one the customer added, is kept.
+var appSettings = map(
+  filter(items(union(existingAppSettings, requiredAppSettings)), setting => !contains(composeAppSettings, setting.key)),
+  setting => {
+    name: setting.key
+    value: setting.value
+  }
+)
+
+// The Azure IPAM managed identity, alongside any other identity the App Service has. Resource IDs differ in case
+// between what Azure returns and what Bicep builds, so the existing entry for the same identity is dropped.
+var existingUserIdentities = existingIdentity.?userAssignedIdentities ?? {}
+
+var userAssignedIdentities = union(
+  toObject(
+    filter(items(existingUserIdentities), identity => toLower(identity.key) != toLower(managedIdentityId)),
+    identity => identity.key,
+    identity => {}
+  ),
+  {
+    '${managedIdentityId}': {}
+  }
+)
+
+var keepSystemAssigned = contains(toLower(existingIdentity.?type ?? ''), 'systemassigned')
+
 var appServiceSiteConfig = {
   acrUseManagedIdentityCreds: privateAcr ? true : false
   acrUserManagedIdentityID: privateAcr ? managedIdentityClientId : null
@@ -51,113 +118,24 @@ var appServiceSiteConfig = {
   linuxFxVersion: 'DOCKER|${acrUri}/ipam:latest'
   appCommandLine: ''
   healthCheckPath: '/api/status'
-  appSettings: concat(
-    [
-      {
-        name: 'AZURE_ENV'
-        value: azureCloud
-      }
-      {
-        name: 'COSMOS_URL'
-        value: cosmosDbUri
-      }
-      {
-        name: 'DATABASE_NAME'
-        value: databaseName
-      }
-      {
-        name: 'CONTAINER_NAME'
-        value: containerName
-      }
-      {
-        name: 'MANAGED_IDENTITY_ID'
-        value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/IDENTITY-ID/)'
-      }
-      {
-        name: 'UI_APP_ID'
-        value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/UI-ID/)'
-      }
-      {
-        name: 'ENGINE_APP_ID'
-        value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/ENGINE-ID/)'
-      }
-      {
-        name: 'ENGINE_APP_SECRET'
-        value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/ENGINE-SECRET/)'
-      }
-      {
-        name: 'TENANT_ID'
-        value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/TENANT-ID/)'
-      }
-      {
-        name: 'KEYVAULT_URL'
-        value: keyVaultUri
-      }
-      {
-        name: 'WEBSITE_HEALTHCHECK_MAXPINGFAILURES'
-        value: '2'
-      }
-      {
-        name: 'WEBSITE_ENABLE_SYNC_UPDATE_SITE'
-        value: 'true'
-      }
-    ],
-    includeCloudCerts ? [
-      {
-        name: 'WEBSITES_INCLUDE_CLOUD_CERTS'
-        value: 'true'
-      }
-    ] : []
-  )
+  appSettings: appSettings
 }
 
-resource appServicePlan 'Microsoft.Web/serverfarms@2025-03-01' = {
+// The plan is left as it is, including its size and scale.
+resource appServicePlan 'Microsoft.Web/serverfarms@2025-03-01' existing = {
   name: appServicePlanName
-  location: location
-  sku: {
-    name: 'P1v3'
-    size: 'P1v3'
-    tier: 'PremiumV3'
-    capacity: 1
-  }
-  kind: 'linux'
-  properties: {
-    reserved: true
-  }
 }
 
 resource appService 'Microsoft.Web/sites@2025-03-01' = {
   name: appServiceName
   location: location
   kind: 'app,linux,container'
+  tags: existingTags
   identity: {
-    type: 'UserAssigned'
-    userAssignedIdentities: {
-      '${managedIdentityId}': {}
-    }
+    type: keepSystemAssigned ? 'SystemAssigned, UserAssigned' : 'UserAssigned'
+    userAssignedIdentities: userAssignedIdentities
   }
   properties: {
-    httpsOnly: true
-    serverFarmId: appServicePlan.id
-    keyVaultReferenceIdentity: managedIdentityId
-    siteConfig: appServiceSiteConfig
-  }
-}
-
-// Staging slot (created dormant; started on demand for slot-based upgrades/swaps)
-resource appServiceStagingSlot 'Microsoft.Web/sites/slots@2025-03-01' = {
-  name: 'staging'
-  parent: appService
-  location: location
-  kind: 'app,linux,container'
-  identity: {
-    type: 'UserAssigned'
-    userAssignedIdentities: {
-      '${managedIdentityId}': {}
-    }
-  }
-  properties: {
-    enabled: false
     httpsOnly: true
     serverFarmId: appServicePlan.id
     keyVaultReferenceIdentity: managedIdentityId
@@ -185,27 +163,7 @@ resource appServiceLogs 'Microsoft.Web/sites/config@2025-03-01' = {
   }
 }
 
-resource appServiceStagingSlotLogs 'Microsoft.Web/sites/slots/config@2025-03-01' = {
-  name: 'logs'
-  parent: appServiceStagingSlot
-  properties: {
-    detailedErrorMessages: {
-      enabled: true
-    }
-    failedRequestsTracing: {
-      enabled: true
-    }
-    httpLogs: {
-      fileSystem: {
-        enabled: true
-        retentionInDays: 7
-        retentionInMb: 50
-      }
-    }
-  }
-}
-
-resource diagnosticSettingsPlan 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+resource diagnosticSettingsPlan 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = if (diagnostics.plan) {
   name: 'diagSettings'
   scope: appServicePlan
   properties: {
@@ -223,7 +181,7 @@ resource diagnosticSettingsPlan 'Microsoft.Insights/diagnosticSettings@2021-05-0
   }
 }
 
-resource diagnosticSettingsApp 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+resource diagnosticSettingsApp 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = if (diagnostics.site) {
   name: 'diagSettings'
   scope: appService
   properties: {
@@ -308,4 +266,3 @@ resource diagnosticSettingsApp 'Microsoft.Insights/diagnosticSettings@2021-05-01
 }
 
 output appServiceHostName string = appService.properties.defaultHostName
-output appServiceStagingSlotHostName string = appServiceStagingSlot.properties.defaultHostName
