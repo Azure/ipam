@@ -441,6 +441,16 @@ All of your existing data is kept:
 - App settings are migrated
 - User configurations are preserved
 
+### What Changes in My Key Vault?
+
+The migration gives Azure IPAM's managed identity access to the Key Vault as current deployments do:
+
+- Adds the `IDENTITY-ID` secret, holding the managed identity's client ID
+- Gives the managed identity the **Key Vault Secrets User** role
+- Switches the Key Vault from access policies to Azure RBAC, if it still uses them
+
+The managed identity gets its role before the Key Vault switches, and the Key Vault's other settings, including its network rules and tags, don't change. Access policies stop applying once the Key Vault uses Azure RBAC, so if you or your automation manage its secrets, give each a Key Vault role, such as [Key Vault Secrets Officer](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/security#key-vault-secrets-officer). For more about the switch, see [Migrate to Azure role-based access control](https://learn.microsoft.com/azure/key-vault/general/rbac-migration).
+
 ### What If My Deployment Uses a Custom Configuration?
 
 The script handles most custom configurations. For more complex ones:

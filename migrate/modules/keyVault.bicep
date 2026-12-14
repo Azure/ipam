@@ -1,17 +1,11 @@
 @description('KeyVault Name')
 param keyVaultName string
 
-@description('Deployment Location')
-param location string = resourceGroup().location
-
 @description('Managed Identity PrincipalId')
 param identityPrincipalId string
 
 @description('Managed Identity ClientId')
 param identityClientId string
-
-@description('AzureAD TenantId')
-param tenantId string = subscription().tenantId
 
 @description('Log Analytics Worskpace ID')
 param workspaceId string
@@ -20,23 +14,10 @@ var keyVaultUser = '4633458b-17de-408a-b874-0445c86b69e6'
 var keyVaultUserId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultUser)
 var keyVaultUserRoleAssignmentId = guid(keyVaultUser, identityPrincipalId, keyVault.id)
 
-resource keyVault 'Microsoft.KeyVault/vaults@2025-05-01' = {
+// The existing Key Vault is left as it is here. keyVaultRbac.bicep switches it to Azure RBAC once the
+// identity has its secret and role, carrying every other setting forward.
+resource keyVault 'Microsoft.KeyVault/vaults@2025-05-01' existing = {
   name: keyVaultName
-  location: location
-  properties: {
-    enableSoftDelete: true
-    enablePurgeProtection: true
-    enableRbacAuthorization: true
-    tenantId: tenantId
-    sku: {
-      name: 'standard'
-      family: 'A'
-    }
-    networkAcls: {
-      defaultAction: 'Allow'
-      bypass: 'AzureServices'
-    }
-  }
 }
 
 resource identityId 'Microsoft.KeyVault/vaults/secrets@2025-05-01' = {
@@ -87,3 +68,8 @@ resource keyVaultUserAssignment 'Microsoft.Authorization/roleAssignments@2022-04
 
 output keyVaultName string = keyVault.name
 output keyVaultUri string = keyVault.properties.vaultUri
+
+// The Key Vault as it stands, which keyVaultRbac.bicep redeploys once the identity has its access
+output location string = keyVault.location
+output tags object = keyVault.tags ?? {}
+output properties object = keyVault.properties

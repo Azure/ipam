@@ -63,16 +63,27 @@ resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-
   scope: resourceGroup(resourceDetails.managedIdentity.managedIdentityRG)
 }
 
-// Key Vault
+// Key Vault secret and role for the managed identity, given before the Key Vault switches to Azure RBAC
 module keyVault './modules/keyVault.bicep' = {
   name: 'keyVaultModule'
   scope: resourceGroup(resourceDetails.keyVault.keyVaultRG)
   params: {
-    location: location
     keyVaultName: resourceDetails.keyVault.keyVaultName
     identityPrincipalId:  managedIdentity.properties.principalId
     identityClientId:  managedIdentity.properties.clientId
     workspaceId: logAnalyticsWorkspace.outputs.workspaceId
+  }
+}
+
+// Key Vault switched from access policies to Azure RBAC, keeping every other setting
+module keyVaultRbac './modules/keyVaultRbac.bicep' = {
+  name: 'keyVaultRbacModule'
+  scope: resourceGroup(resourceDetails.keyVault.keyVaultRG)
+  params: {
+    keyVaultName: keyVault.outputs.keyVaultName
+    location: keyVault.outputs.location
+    tags: keyVault.outputs.tags
+    properties: keyVault.outputs.properties
   }
 }
 
@@ -93,10 +104,13 @@ resource containerRegistry 'Microsoft.ContainerRegistry/registries@2025-04-01' e
   scope: resourceGroup(resourceDetails.containerRegistry.containerRegistryRG!)
 }
 
-// App Service
+// App Service (its Key Vault references are resolved once the Key Vault uses Azure RBAC)
 module appService './modules/appService.bicep' = {
   scope: resourceGroup(resourceDetails.appService.appServiceRG)
   name: 'appServiceModule'
+  dependsOn: [
+    keyVaultRbac
+  ]
   params: {
     location: location
     azureCloud: azureCloud
