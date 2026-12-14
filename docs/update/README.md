@@ -379,7 +379,7 @@ Key behaviors:
 - **Your customizations are preserved.** Existing values are *never* overwritten. Only settings that are missing entirely are added. Settings you have added yourself are never modified or removed.
 - **Removal is tightly scoped.** Only settings that Azure IPAM owns *and* that no longer apply to your deployment type can be removed (for example, `SCM_DO_BUILD_DURING_DEPLOYMENT` on an internet-restricted cloud deployment that now uses `WEBSITE_RUN_FROM_PACKAGE`). The same goes for settings a release replaced, and only while removing them leaves the application unchanged (see [Managed Identity Access](#managed-identity-access)). Instance-specific settings, such as storage connection strings, the content share and Application Insights keys, are never touched.
 - **Platform-managed settings are left alone.** The `DOCKER_REGISTRY_SERVER_*` settings are only required for registries that use stored credentials. Azure IPAM pulls its images anonymously (public registry) or with a managed identity (private ACR), so App Service adds and removes these settings on its own, and the update script doesn't manage them.
-- **Production and the staging slot are kept in sync.** When a staging slot exists, the same configuration is applied to both, so a future slot swap can never regress your production site.
+- **Production and the staging slot get the same Azure IPAM configuration.** When a staging slot exists, the settings Azure IPAM manages are applied to both. Settings you've added to production yourself aren't copied to the slot (see [Staging Slots](#staging-slots)).
 - **An image change never downgrades.** If the standard image is older than the running version, the image stays unchanged, as described in [Version Updates and Compatibility](/update/README.md#version-updates-and-compatibility).
 - **Safe to re-run.** A converged deployment reports *"Configuration is up to date, no changes required"* and moves straight to the code update.
 
@@ -440,11 +440,13 @@ This additional deployment slot:
 - Runs on the **same App Service Plan** at no additional plan cost
 - Reuses the **same managed identity**, so it inherits Key Vault and Cosmos DB access automatically
 - Is created **disabled** so it consumes no runtime capacity until needed
-- Mirrors production, making it a safe target for future **slot-swap** upgrades (deploy to the slot, validate, then swap)
+- Gets the same Azure IPAM configuration as production, as groundwork for future **slot-swap** upgrades (deploy to the slot, validate, then swap)
 
 When you run `update.ps1` against an older deployment that predates slots, the script auto-detects the missing slot and includes it in the change plan (see [Configuration Drift Detection and Remediation](#configuration-drift-detection-and-remediation)). Use `-SkipInfraUpdate` to bypass it, or `-Force` to add it without the confirmation prompt.
 
 > **NOTE:** Adding the slot is **additive**, and your existing app-setting values are always preserved. Only missing baseline settings are backfilled.
+
+> **IMPORTANT:** App settings move with the code when slots are swapped, so any setting the `staging` slot lacks is removed from production by a swap. The update script doesn't copy settings you've added to production yourself, such as `IPAM_UI_URL` or an Application Insights connection string, to the slot. Before you swap slots yourself, add them to the slot. For what a swap moves, see [Which settings are swapped](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#which-settings-are-swapped).
 
 ### vNet Integration on the Staging Slot
 
