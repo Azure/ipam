@@ -126,6 +126,15 @@ resource appServicePlan 'Microsoft.Web/serverfarms@2025-03-01' existing = {
   name: appServicePlanName
 }
 
+// File change audit and antivirus scan logs are available only on Premium and Isolated plans, and Azure rejects a
+// diagnostic setting that asks for them on any other.
+var premiumPlan = contains(toLower(appServicePlan.sku.tier), 'premium') || contains(toLower(appServicePlan.sku.tier), 'isolated')
+
+var premiumLogCategories = [
+  'AppServiceAntivirusScanAuditLogs'
+  'AppServiceFileAuditLogs'
+]
+
 resource appService 'Microsoft.Web/sites@2025-03-01' = {
   name: appServiceName
   location: location
@@ -185,7 +194,7 @@ resource diagnosticSettingsApp 'Microsoft.Insights/diagnosticSettings@2021-05-01
   name: 'diagSettings'
   scope: appService
   properties: {
-    logs: [
+    logs: filter([
       {
         category: 'AppServiceAntivirusScanAuditLogs'
         enabled: true
@@ -250,7 +259,7 @@ resource diagnosticSettingsApp 'Microsoft.Insights/diagnosticSettings@2021-05-01
           enabled: false
         }
       }
-    ]
+    ], log => premiumPlan || !contains(premiumLogCategories, log.category))
     metrics: [
       {
         category: 'AllMetrics'

@@ -458,7 +458,7 @@ Everything else stays as it is, including:
 - Tags and any other managed identities
 - Networking, access restrictions and TLS settings
 
-The migration sends the App Service's, App Service Plan's, Cosmos DB account's and Key Vault's logs and metrics to the Log Analytics workspace. If a resource already sends them there through a diagnostic setting of your own, the migration keeps yours and says so in its output, as Azure Monitor doesn't allow two settings to send the same logs to the same workspace.
+The migration sends the App Service's, App Service Plan's, Cosmos DB account's and Key Vault's logs and metrics to the Log Analytics workspace. If a resource already sends them there through a diagnostic setting of your own, the migration keeps yours and says so in its output, as Azure Monitor doesn't allow two settings to send the same logs to the same workspace. On an App Service Plan below the Premium tier, the App Service's file change audit and antivirus scan logs are left out, as only Premium plans and above provide them.
 
 The migration doesn't add the `staging` deployment slot current deployments have. To add it, run the update script afterwards, as described in the [Azure IPAM Update Guide](/update/README.md).
 

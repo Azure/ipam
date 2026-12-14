@@ -442,6 +442,8 @@ This additional deployment slot:
 - Is created **disabled** so it consumes no runtime capacity until needed
 - Gets the same Azure IPAM configuration as production, as groundwork for future **slot-swap** upgrades (deploy to the slot, validate, then swap)
 
+Deployment slots need an App Service Plan in the Standard tier or higher. On a lower tier, such as Basic, the update leaves the slot out, says why in the change plan and updates everything else as normal.
+
 When you run `update.ps1` against an older deployment that predates slots, the script auto-detects the missing slot and includes it in the change plan (see [Configuration Drift Detection and Remediation](#configuration-drift-detection-and-remediation)). Use `-SkipInfraUpdate` to bypass it, or `-Force` to add it without the confirmation prompt.
 
 > **NOTE:** Adding the slot is **additive**, and your existing app-setting values are always preserved. Only missing baseline settings are backfilled.
