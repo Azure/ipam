@@ -22,6 +22,9 @@ REQUIRED_SETTINGS = {
 # The required settings token validation reads, so a subset of what check_config() covers.
 TOKEN_SETTINGS = ("TENANT_ID", "ENGINE_APP_ID")
 
+# App Service provides each app setting twice, under its own name and with this prefix.
+APP_SETTING_PREFIX = "APPSETTING_"
+
 # The result log_config_check() last logged.
 _logged = None
 
@@ -60,9 +63,20 @@ def check_config():
         missing.append("MANAGED_IDENTITY_ID|COSMOS_KEY")
 
     # Every app setting is checked, not just the required ones, so none is overlooked.
-    unresolved = sorted(name for name, value in os.environ.items() if value.startswith(KEY_VAULT_REFERENCE_PREFIX))
+    unresolved = sorted(
+        name for name, value in os.environ.items()
+        if value.startswith(KEY_VAULT_REFERENCE_PREFIX) and not _app_service_copy(name, value)
+    )
 
     return ConfigCheck(missing=tuple(missing), unresolved=tuple(unresolved))
+
+
+def _app_service_copy(name, value):
+    """Whether a variable is the copy of an app setting App Service also provides, prefixed APPSETTING_."""
+
+    original = name.removeprefix(APP_SETTING_PREFIX)
+
+    return original != name and os.environ.get(original) == value
 
 
 def check_token_settings():
