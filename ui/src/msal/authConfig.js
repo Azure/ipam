@@ -44,6 +44,14 @@ export const loginRequest = {
   extraScopesToConsent: ["openid", "profile", "offline_access", "User.Read", "Directory.Read.All"]
 };
 
+// Signing in without an account to continue with, which asks the user to pick one with Microsoft Entra
+// ID's account picker, so single sign-on can't continue with another account they're signed in with,
+// such as an elevated one, without them choosing it.
+export const selectAccountRequest = {
+  ...loginRequest,
+  prompt: "select_account",
+};
+
 export const apiRequest = {
   scopes: [`api://${ENGINE_APP_ID}/access_as_user`],
 };

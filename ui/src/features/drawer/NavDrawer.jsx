@@ -15,7 +15,7 @@ import { plural, singular } from 'pluralize';
 import { Routes, Route, Link, Navigate, useNavigate } from "react-router";
 
 import { callMsGraph, callMsGraphPhoto } from "@/msal/graph";
-import { copyApiToken } from "@/msal/tokenService";
+import { copyApiToken, getAccount } from "@/msal/tokenService";
 import { getInitials } from "@/utils/initials";
 
 import NotificationCenter from "@/features/notifications/NotificationCenter";
@@ -599,8 +599,16 @@ export default function NavDrawer() {
     })();
   }
 
+  // Signing out clears every account MSAL has cached, so the app can't come back signed in as another one.
+  // The hint lets Microsoft Entra ID end the session without asking which account to sign out of, and
+  // with no redirect back, the user stays on Microsoft Entra ID's page confirming they signed out.
   function handleLogout() {
-    instance.logoutRedirect().catch((e) => {
+    const account = getAccount();
+
+    instance.logoutRedirect({
+      logoutHint: account?.loginHint ?? account?.idTokenClaims?.login_hint,
+      postLogoutRedirectUri: null,
+    }).catch((e) => {
       console.error(e);
     });
   }

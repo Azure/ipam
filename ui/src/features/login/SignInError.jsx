@@ -15,7 +15,11 @@ import {
 } from "@mui/icons-material";
 
 import { BrowserAuthErrorCodes } from "@azure/msal-browser";
+import { useMsal } from "@azure/msal-react";
 import { visuallyHidden } from "@mui/utils";
+
+import { selectAccountRequest } from "@/msal/authConfig";
+import { clearSignIns, signInFailed, signInStarted } from "@/msal/signInRedirect";
 
 const TROUBLESHOOTING_URL = "https://azure.github.io/ipam/#/troubleshooting/README";
 
@@ -38,21 +42,40 @@ const COPY_STATUS = {
   failed: "Unable to copy the details to the clipboard",
 };
 
+// Pages that need the user rather than an administrator, each with a single button that signs in again.
+const PROMPTS = {
+  canceled: {
+    title: "Sign-in canceled",
+    message: "Authentication with Microsoft Entra ID was not completed. Please try again to continue using Azure IPAM.",
+    action: "Try again",
+  },
+  signedOut: {
+    title: "Signed out",
+    message: "You signed out of Azure IPAM in another window or tab. Please sign in again to continue.",
+    action: "Sign in",
+  },
+};
+
 /**
  * Shown in place of the app when signing in fails, either when Microsoft Entra ID returns an error
  * from sign-in or when signing in again during a session can't start, instead of a redirect that
  * would repeat it. Microsoft's error text is meant for administrators, so it's kept in a separate
- * box below a message for the user. A user who leaves Microsoft Entra ID without signing in
- * sees only a prompt to try again.
+ * box below a message for the user. A user who leaves Microsoft Entra ID without signing in, or who
+ * signed out in another tab, sees only a prompt to sign in again.
  */
-function SignInError({ error }) {
+function SignInError({ error, signedOut = false }) {
+  const { instance } = useMsal();
   const [copyState, setCopyState] = useState(null);
 
   const errorCode = error?.errorCode || error?.name || "unknown_error";
   const errorMessage = error?.errorMessage || error?.message || "";
   const details = errorMessage ? `${errorCode}\n${errorMessage}` : errorCode;
   const transient = TRANSIENT_ERRORS.has(errorCode);
-  const canceled = errorCode === BrowserAuthErrorCodes.userCancelled;
+  const prompt = signedOut
+    ? PROMPTS.signedOut
+    : errorCode === BrowserAuthErrorCodes.userCancelled
+      ? PROMPTS.canceled
+      : null;
 
   useEffect(() => {
     if (!copyState) {
@@ -76,22 +99,40 @@ function SignInError({ error }) {
 
   // A reload starts sign-in again from the beginning. MSAL keeps the result of the failed
   // redirect for as long as the page is open, so retrying without a reload fails straight away.
+  // Choosing to sign in again also lets the app redirect for a resource it has already signed in for.
+  //
+  // After signing out, the user picks the account to sign in with, so the tab doesn't continue with
+  // another account still signed in, such as one used in another tab. The tab stays signed out until that
+  // sign-in comes back with an account, even if the user leaves the account picker. AuthHandler isn't
+  // shown with this page, so the sign-in is recorded here, letting the page explain it if the user comes
+  // back with Back.
   const handleRetry = () => {
+    clearSignIns();
+
+    if (signedOut) {
+      signInStarted(selectAccountRequest.scopes);
+      instance.loginRedirect(selectAccountRequest).catch((e) => {
+        console.error(e);
+        signInFailed();
+      });
+      return;
+    }
+
     window.location.reload();
   };
 
-  if (canceled) {
+  if (prompt) {
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', px: 2, py: 4 }}>
         <Box sx={{ maxWidth: 720, width: '100%', textAlign: 'center' }}>
           <Typography variant="h3" gutterBottom component="h1">
-            Sign-in canceled
+            {prompt.title}
           </Typography>
           <Typography variant="body1" component="p" sx={{ mb: 3 }}>
-            Authentication with Microsoft Entra ID was not completed. Please try again to continue using Azure IPAM.
+            {prompt.message}
           </Typography>
           <Button variant="contained" onClick={handleRetry}>
-            Try again
+            {prompt.action}
           </Button>
         </Box>
       </Box>
