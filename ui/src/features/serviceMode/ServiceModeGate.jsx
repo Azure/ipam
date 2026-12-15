@@ -74,16 +74,20 @@ function ServiceModeGate({ children }) {
     setOverlay(state);
   }, []);
 
-  const check = useCallback(async () => {
-    if (checkingRef.current) {
-      return;
+  // A restart the interface started is the restart gate's to follow, including an outage already being
+  // tracked when it began. It reloads the page when the restart completes.
+  const restartOwnsRecovery = useCallback(() => {
+    if (!readyRef.current || !restartingRef.current) {
+      return false;
     }
 
-    // A restart the interface started is the restart gate's to follow, including an outage already being
-    // tracked when it began. It reloads the page when the restart completes.
-    if (readyRef.current && restartingRef.current) {
-      clearTimeout(timerRef.current);
-      troubleSinceRef.current = null;
+    clearTimeout(timerRef.current);
+    troubleSinceRef.current = null;
+    return true;
+  }, []);
+
+  const check = useCallback(async () => {
+    if (checkingRef.current || restartOwnsRecovery()) {
       return;
     }
 
@@ -106,6 +110,12 @@ function ServiceModeGate({ children }) {
       status = null;
     } finally {
       checkingRef.current = false;
+    }
+
+    // A restart that began while this check was waiting has taken over. Showing an overlay now would
+    // remove the restart gate.
+    if (restartOwnsRecovery()) {
+      return;
     }
 
     if (!status) {
@@ -155,7 +165,7 @@ function ServiceModeGate({ children }) {
       readyRef.current = true;
       setReady(true);
     }
-  }, [show]);
+  }, [show, restartOwnsRecovery]);
 
   useEffect(() => {
     checkRef.current = check;
