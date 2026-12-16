@@ -47,6 +47,6 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "serve": "^14.2.8",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   }
 }
