@@ -150,11 +150,13 @@ const ConfigureGrid = ({
     filter: false,
   }), []);
 
-  // Row selection configuration - single row only
+  // Row selection configuration - single row only. Selection is controlled by selectedRow alone:
+  // if the grid also selected rows on click, a click that left selectedRow unchanged would leave
+  // the grid showing a row the parent doesn't consider selected.
   const rowSelection = useMemo(() => ({
     mode: 'singleRow',
     checkboxes: false,
-    enableClickSelection: true,
+    enableClickSelection: false,
   }), []);
 
   // Provide stable row identity so AG Grid preserves scroll position across data updates
