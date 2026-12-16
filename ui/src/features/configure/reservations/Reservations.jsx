@@ -11,6 +11,8 @@ import localizedFormat from "dayjs/plugin/localizedFormat";
 
 dayjs.extend(localizedFormat);
 
+import { visuallyHidden } from "@mui/utils";
+
 import { DataGrid } from "@/components/grids/DataGrid";
 import AutocompleteWidePopper from "@/components/AutocompleteWidePopper";
 
@@ -113,49 +115,23 @@ const MESSAGE_MAP = {
 
 const ReservationContext = createContext({});
 
-function ReservationStatus(props) {
-  const { value } = props;
-
-  const MsgIcon = MESSAGE_MAP[value].icon;
-  const MsgColor = MESSAGE_MAP[value].color;
-
-  const onClick = (e) => {
-    e.stopPropagation();
-  };
-
-  const flexCenter = {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center"
-  }
+// MUI hides the icon from screen readers, so they get the message as hidden text instead.
+// titleAccess would add the browser's own tooltip on top of this one.
+function ReservationStatus({ value }) {
+  const { msg, icon: StatusIcon, color } = MESSAGE_MAP[value];
 
   return (
-    <Tooltip
-      arrow
-      disableFocusListener
-      placement="top"
-      title={
-        <div style={{ textAlign: "center" }}>
-          {MESSAGE_MAP[value].msg}
-        </div>
-      }
-    >
-      <span style={{...flexCenter}}>
-        <IconButton
-          color={MsgColor}
-          size="small"
-          sx={{
-            padding: 0
-          }}
-          onClick={onClick}
-          disableFocusRipple
-          disableTouchRipple
-          disableRipple
-        >
-          <MsgIcon fontSize="inherit" />
-        </IconButton>
-      </span>
-    </Tooltip>
+    <>
+      <Tooltip
+        arrow
+        placement="top"
+        title={msg}
+        slotProps={{ tooltip: { sx: { textAlign: 'center' } } }}
+      >
+        <StatusIcon color={color} sx={{ fontSize: '1.125rem' }} />
+      </Tooltip>
+      <Box component="span" sx={visuallyHidden}>{msg}</Box>
+    </>
   );
 }
 
@@ -202,6 +178,9 @@ function ReservationId(props) {
         { !contentCopied
           ?
             <IconButton
+              // The tooltip can't name the button: its title isn't plain text, and the span it needs
+              // to show over a disabled button sits in between.
+              aria-label="Copy Reservation ID"
               disableRipple
               disableFocusRipple
               disableTouchRipple

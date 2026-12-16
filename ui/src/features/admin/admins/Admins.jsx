@@ -31,6 +31,8 @@ import {
 
 import Shrug from "@/img/pam/Shrug";
 
+import { visuallyHidden } from "@mui/utils";
+
 import {
   getAdmins,
   replaceAdmins
@@ -43,6 +45,13 @@ import {
   callMsGraphUsersFilter,
   callMsGraphPrincipalsFilter
 } from "@/msal/graph";
+
+const ADMIN_TYPES = {
+  User: { title: "User", icon: Person },
+  Principal: { title: "Principal", icon: Apps }
+};
+
+const UNKNOWN_ADMIN_TYPE = { title: "Unknown", icon: QuestionMark };
 
 const AdminContext = createContext({});
 
@@ -105,9 +114,10 @@ function RenderDelete(props) {
     justifyContent: "center"
   }
 
+  // The tooltip wraps the button directly, as MUI's Tooltip names the element inside it for screen readers.
   return (
-    <Tooltip title="Delete">
-      <span style={{...flexCenter}}>
+    <span style={{...flexCenter}}>
+      <Tooltip title="Delete">
         <IconButton
           color="error"
           sx={{
@@ -121,37 +131,23 @@ function RenderDelete(props) {
         >
           <HighlightOff />
         </IconButton>
-      </span>
-    </Tooltip>
+      </Tooltip>
+    </span>
   );
 }
 
-function RenderType(props) {
-  const { value } = props;
-
-  const flexCenter = {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center"
-  }
-
-  const typeMap = {
-    "User": {
-      title: "User",
-      icon: <Person />
-    },
-    "Principal" : {
-      title: "Principal",
-      icon: <Apps />
-    }
-  };
+// MUI hides the icon from screen readers, so they get the type as hidden text instead.
+// titleAccess would add the browser's own tooltip on top of this one.
+function RenderType({ value }) {
+  const { title, icon: TypeIcon } = ADMIN_TYPES[value] ?? UNKNOWN_ADMIN_TYPE;
 
   return (
-    <Tooltip title={ typeMap[value]?.title || "Unknown" }>
-      <span style={{...flexCenter}}>
-        { typeMap[value]?.icon || <QuestionMark />}
-      </span>
-    </Tooltip>
+    <>
+      <Tooltip title={title}>
+        <TypeIcon />
+      </Tooltip>
+      <Box component="span" sx={visuallyHidden}>{title}</Box>
+    </>
   );
 }
 

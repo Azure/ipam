@@ -191,9 +191,10 @@ export default function DiscoverTable(props) {
       setMenuExpand(true);
     };
 
+    // The tooltip wraps the button directly, as MUI's Tooltip names the element inside it for screen readers.
     return (
-      <Tooltip title="Details">
-        <span style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <span style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <Tooltip title="Details">
           <IconButton
             color="primary"
             sx={{ padding: 0 }}
@@ -204,8 +205,8 @@ export default function DiscoverTable(props) {
           >
             <ChevronRight />
           </IconButton>
-        </span>
-      </Tooltip>
+        </Tooltip>
+      </span>
     );
   }, []);
 

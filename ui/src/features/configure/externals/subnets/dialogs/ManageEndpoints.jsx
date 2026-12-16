@@ -177,9 +177,10 @@ function DeleteCellRenderer(props) {
 
   const isSelected = selectedRow && selectedRow.id === data.id;
 
+  // The tooltip wraps the button directly, as MUI's Tooltip names the element inside it for screen readers.
   return (
-    <Tooltip title="Delete">
-      <span style={{...flexCenter}}>
+    <span style={{...flexCenter}}>
+      <Tooltip title="Delete">
         <IconButton
           color="error"
           sx={{
@@ -197,8 +198,8 @@ function DeleteCellRenderer(props) {
         >
           <PlaylistRemoveOutlined />
         </IconButton>
-      </span>
-    </Tooltip>
+      </Tooltip>
+    </span>
   );
 }
 
