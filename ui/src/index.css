@@ -72,3 +72,12 @@ code {
 .ag-tooltip {
   white-space: pre-line;
 }
+
+/*
+ * A cell tooltip opens above its row and stays open while the pointer is over it, so it would
+ * cover the row above and the floating filters, showing the wrong row's details and swallowing
+ * clicks. Letting the pointer through to whatever is underneath closes it as the pointer leaves the cell.
+ */
+.ag-cell-tooltip {
+  pointer-events: none;
+}
