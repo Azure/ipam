@@ -1,27 +1,34 @@
-# Global
-.env
-Dockerfile
-Dockerfile.*
+# The root images (Dockerfile.deb, Dockerfile.rhel and Dockerfile.func) copy only the UI, the engine and
+# init.sh, so everything is excluded and only those are added back. A file added to the repository root
+# stays out of these images unless it's added here.
+#
+# Rules must suit both Docker and 'az acr build', which applies them itself while packing the context:
+# - No leading or trailing slashes: 'az acr build' keeps them, so '/docs' and 'docs/' never match.
+# - '**/name' doesn't match 'name' at the context root in 'az acr build', which '*' covers here.
+*
+!engine
+!ui
+!init.sh
 
-# Root Project
-.github/
-.vscode/
-.VSCodeCounter/
-assets/
-deploy/
-docs/
-examples/
-tests/
-tools/
-/*.md
-.gitattributes
-.gitignore
-LICENSE
-
-# IPAM UI
+# Generated and Cached Files
 **/node_modules
-build
-dist
+**/dist
+**/build
+**/__pycache__
+**/*.pyc
+**/.ruff_cache
+**/.pytest_cache
+**/.venv
+**/.eslintcache
 
-# IPAM Engine
-__pycache__
+# Local Settings and Secrets (a UI .env would be built into the UI, ahead of its runtime settings)
+**/.env
+**/.env.*
+**/local.settings.json
+
+# Development and Repository Files
+**/.devcontainer
+**/Dockerfile*
+**/.dockerignore
+**/.gitignore
+**/*.example
