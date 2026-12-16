@@ -298,7 +298,7 @@ function Restart-IpamApp {
     }
     catch {
       if ($attempt -lt $restartAttempts) {
-        Write-Host " ⚠️  Restart failed, retrying..." -ForegroundColor Yellow
+        Write-Host " ⚠️ Restart failed, retrying..." -ForegroundColor Yellow
         Write-LogFile -Message "Restart attempt $attempt of $restartAttempts failed: $($_.Exception.Message)" -Level "WARNING" -ErrorRecord $_
 
         # An immediate retry meets the same conflict or throttling, so give it a moment to clear
@@ -446,7 +446,7 @@ function Publish-ZipFile {
   )
 
   if ($UseAPI) {
-    Write-Host "ℹ️  Using Kudu API for ZIP Deploy" -ForegroundColor Cyan
+    Write-Host "ℹ️ Using Kudu API for ZIP Deploy" -ForegroundColor Cyan
   }
 
   $publishRetries = 3
@@ -488,7 +488,7 @@ function Publish-ZipFile {
       $publishSuccess = $True
     } catch {
       if($publishRetries -gt 0) {
-        Write-Host "  ⚠️  Upload failed, retrying..." -ForegroundColor Yellow
+        Write-Host "  ⚠️ Upload failed, retrying..." -ForegroundColor Yellow
         $publishRetries--
       } else {
         Write-Host "  ❌ Unable to upload ZIP Deploy archive!" -ForegroundColor Red
@@ -872,8 +872,8 @@ function Write-IpamUpdateStopped {
   )
 
   Write-Section -Title "Azure IPAM Update Stopped"
-  Write-Host "⚠️  $($Reason.Problem)" -ForegroundColor Yellow
-  Write-Host "ℹ️  Nothing was changed; $($Reason.Advice)" -ForegroundColor Cyan
+  Write-Host "⚠️ $($Reason.Problem)" -ForegroundColor Yellow
+  Write-Host "ℹ️ Nothing was changed; $($Reason.Advice)" -ForegroundColor Cyan
   Write-Host
   Write-LogFile -Message "Update stopped before any change: $($Reason.Problem)." -Level "WARNING"
 }
@@ -1398,7 +1398,7 @@ function New-IpamStagingSlot {
     $bicepPath = Join-Path -Path $ROOT_DIR -ChildPath "update" -AdditionalChildPath "main.bicep"
 
     if (-not (Test-Path -Path $bicepPath)) {
-      Write-Host "⚠️  Infrastructure template not found at '$bicepPath'; skipping slot creation" -ForegroundColor Yellow
+      Write-Host "⚠️ Infrastructure template not found at '$bicepPath'; skipping slot creation" -ForegroundColor Yellow
       return
     }
 
@@ -1438,7 +1438,7 @@ function New-IpamStagingSlot {
       $isVnetFailure = $hasVnet -and ($deployError.ToString() -match 'subnet|virtualnetwork|delegat')
 
       if ($isVnetFailure) {
-        Write-Host " ⚠️  Retrying without vNet integration" -ForegroundColor Yellow
+        Write-Host " ⚠️ Retrying without vNet integration" -ForegroundColor Yellow
         Write-LogFile -Message "Slot deployment failed; retrying without vNet integration." -Level "ERROR" -ErrorRecord $deployError
 
         $deploymentParameters.replicateVnet = $false
@@ -1480,7 +1480,7 @@ function New-IpamStagingSlot {
         }
 
         Write-Host
-        Write-Host "⚠️  vNet integration was not applied to the slot automatically." -ForegroundColor Yellow
+        Write-Host "⚠️ vNet integration was not applied to the slot automatically." -ForegroundColor Yellow
         Write-Host "   To make the slot swap-ready, manually add regional vNet integration" -ForegroundColor Yellow
         Write-Host "   to the '$IPAM_SLOT_NAME' slot using the subnet below:" -ForegroundColor Yellow
         Write-Host
@@ -1511,7 +1511,7 @@ function New-IpamStagingSlot {
     Write-Host " ❌ Failed" -ForegroundColor Red
     Write-LogFile -Message "Staging slot creation failed (non-fatal): $($_.Exception.Message)" -Level "ERROR" -ErrorRecord $_
 
-    Write-Host "  ⚠️  The staging slot could not be created." -ForegroundColor Yellow
+    Write-Host "  ⚠️ The staging slot could not be created." -ForegroundColor Yellow
     Write-Host "     The application update will continue — only this step was skipped." -ForegroundColor Yellow
     Write-Host "     This is most often caused by insufficient deployment permissions at the" -ForegroundColor Yellow
     Write-Host "     subscription scope. Review the prerequisites, or re-run with -SkipInfraUpdate" -ForegroundColor Yellow
@@ -1651,8 +1651,8 @@ function Grant-IpamIdentityAccess {
     Write-Host " ❌ Failed" -ForegroundColor Red
     Write-LogFile -Message "Granting the managed identity access to Key Vault and Cosmos DB failed." -Level "ERROR" -ErrorRecord $_
 
-    Write-Host "⚠️  $($_.Exception.Message)" -ForegroundColor Yellow
-    Write-Host "ℹ️  The application's configuration wasn't changed; once the problem is resolved, run the update again" -ForegroundColor Cyan
+    Write-Host "⚠️ $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "ℹ️ The application's configuration wasn't changed; once the problem is resolved, run the update again" -ForegroundColor Cyan
     Write-Host "   Guidance: " -ForegroundColor Cyan -NoNewline
     Write-Host "https://azure.github.io/ipam/#/update/README?id=managed-identity-access-failed" -ForegroundColor Cyan
     Write-Host
@@ -1997,7 +1997,7 @@ function Show-IpamDriftPlan {
   Write-Host
 
   if ($identityContext.Supported -and -not $identityContext.KeyVaultUsesRbac) {
-    Write-Host "ℹ️  Access policies stop applying once the Key Vault uses Azure RBAC. Anyone who manages its" -ForegroundColor Cyan
+    Write-Host "ℹ️ Access policies stop applying once the Key Vault uses Azure RBAC. Anyone who manages its" -ForegroundColor Cyan
     Write-Host "   secrets needs a Key Vault role, such as Key Vault Secrets Officer." -ForegroundColor Cyan
     Write-Host
   }
@@ -2005,7 +2005,7 @@ function Show-IpamDriftPlan {
   Write-IpamIdentityNotice -IdentityContext $identityContext
 
   if ($Plan.SlotContext -and -not $Plan.SlotContext.Supported) {
-    Write-Host "ℹ️  The staging slot cannot be created because $($Plan.SlotContext.Reason)." -ForegroundColor Cyan
+    Write-Host "ℹ️ The staging slot cannot be created because $($Plan.SlotContext.Reason)." -ForegroundColor Cyan
     Write-Host
   }
 }
@@ -2020,7 +2020,7 @@ function Write-IpamIdentityNotice {
   )
 
   if ($IdentityContext -and -not $IdentityContext.Supported) {
-    Write-Host "ℹ️  Cosmos DB access remains key-based because $($IdentityContext.Reason)." -ForegroundColor Cyan
+    Write-Host "ℹ️ Cosmos DB access remains key-based because $($IdentityContext.Reason)." -ForegroundColor Cyan
     Write-Host
   }
 }
@@ -2169,8 +2169,8 @@ try {
     $expectedImage = "${expectedRegistry}/$($isFunction ? 'ipamfunc' : 'ipam'):latest"
 
     Write-Section -Title "Azure IPAM Update Stopped"
-    Write-Host "⚠️  The $appNoun runs the image $($image.Name), which isn't an Azure IPAM image this update can maintain" -ForegroundColor Yellow
-    Write-Host "ℹ️  Nothing was changed; if it should run Azure IPAM, point it at $expectedImage and run the update again" -ForegroundColor Cyan
+    Write-Host "⚠️ The $appNoun runs the image $($image.Name), which isn't an Azure IPAM image this update can maintain" -ForegroundColor Yellow
+    Write-Host "ℹ️ Nothing was changed; if it should run Azure IPAM, point it at $expectedImage and run the update again" -ForegroundColor Cyan
     Write-Host "   Guidance: " -ForegroundColor Cyan -NoNewline
     Write-Host "https://azure.github.io/ipam/#/update/README?id=container-images" -ForegroundColor Cyan
     Write-Host
@@ -2197,7 +2197,7 @@ try {
     $names = ($ignored.Names | ForEach-Object { "-$_" }) -join ', '
     $single = $ignored.Names.Count -eq 1
 
-    Write-Host "ℹ️  $names only $($single ? 'applies' : 'apply') to $($ignored.AppliesTo), so $($single ? "it's" : "they're") ignored" -ForegroundColor Cyan
+    Write-Host "ℹ️ $names only $($single ? 'applies' : 'apply') to $($ignored.AppliesTo), so $($single ? "it's" : "they're") ignored" -ForegroundColor Cyan
     Write-LogFile -Message "Ignored $names, which only $($single ? 'applies' : 'apply') to $($ignored.AppliesTo)." -Level "WARNING"
   }
 
@@ -2246,7 +2246,7 @@ try {
       $currentVersion = $status.version
     }
     else {
-      Write-Host " ⚠️  No response" -ForegroundColor Yellow
+      Write-Host " ⚠️ No response" -ForegroundColor Yellow
     }
   }
 
@@ -2290,10 +2290,10 @@ try {
 
       switch ($decision) {
         'Equal'      { Write-Host " ✅ Up to date ($targetLabel)" -ForegroundColor Green }
-        'Newer'      { Write-Host " ⚠️  Update available ($currentLabel -> $targetLabel)" -ForegroundColor Yellow }
-        'Older'      { Write-Host " ⚠️  Older ($currentLabel -> $targetLabel)" -ForegroundColor Yellow }
-        'Unknown'    { Write-Host " ℹ️  No version label; treated as an update" -ForegroundColor Cyan }
-        'Unverified' { Write-Host " ⚠️  Unable to compare" -ForegroundColor Yellow }
+        'Newer'      { Write-Host " ⚠️ Update available ($currentLabel -> $targetLabel)" -ForegroundColor Yellow }
+        'Older'      { Write-Host " ⚠️ Older ($currentLabel -> $targetLabel)" -ForegroundColor Yellow }
+        'Unknown'    { Write-Host " ℹ️ No version label; treated as an update" -ForegroundColor Cyan }
+        'Unverified' { Write-Host " ⚠️ Unable to compare" -ForegroundColor Yellow }
       }
     }
   }
@@ -2408,8 +2408,8 @@ try {
   if ($keepImage) {
     $switchLabel = $imageSwitch.TargetVersion ? "v$($imageSwitch.TargetVersion -replace '^v', '')" : 'from before v4.0.0'
 
-    Write-Host "ℹ️  The container image remains $($imageSwitch.Image): $($imageSwitch.TargetImage) is $switchLabel, older than $runsLabel ($currentLabel)" -ForegroundColor Cyan
-    Write-Host "ℹ️  Run the update again once a release at least as new is published, or re-run with -Force to switch the image anyway" -ForegroundColor Cyan
+    Write-Host "ℹ️ The container image remains $($imageSwitch.Image): $($imageSwitch.TargetImage) is $switchLabel, older than $runsLabel ($currentLabel)" -ForegroundColor Cyan
+    Write-Host "ℹ️ Run the update again once a release at least as new is published, or re-run with -Force to switch the image anyway" -ForegroundColor Cyan
     Write-Host
     Write-LogFile -Message "Image switch from $($imageSwitch.Image) to $($imageSwitch.TargetImage) held back: image version '$($imageSwitch.TargetVersion)' is older than version '$currentVersion'." -Level "WARNING"
   }
@@ -2483,7 +2483,7 @@ try {
     if ($acrErr) {
       Write-LogFile -Message "ACR lookup error: $acrErr" -Level "ERROR"
 
-      Write-Host " ⚠️  Not found" -ForegroundColor Yellow
+      Write-Host " ⚠️ Not found" -ForegroundColor Yellow
 
       Write-Section -Title "Manual Image Update Required"
       Write-Host "The container registry is not located in the $appNoun's resource group, so this" -ForegroundColor Yellow
@@ -2590,7 +2590,7 @@ try {
       $existingApp = Get-AzWebApp -ResourceGroupName $ResourceGroupName -Name $AppName
     }
     else {
-      Write-Host "ℹ️  Configuration changes skipped by user" -ForegroundColor Cyan
+      Write-Host "ℹ️ Configuration changes skipped by user" -ForegroundColor Cyan
 
       # Without the image switch, a restart would only pull a pinned image again, and a private ACR build
       # would push an image the application doesn't run, so the update would change nothing
@@ -2626,7 +2626,7 @@ try {
       }
       else {
         Write-Host "✅ Azure IPAM container image updated; the $appNoun is restarting to pull the latest image" -ForegroundColor Green
-        Write-Host "ℹ️  Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
+        Write-Host "ℹ️ Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
       }
 
       Write-Host
@@ -2636,8 +2636,8 @@ try {
     # A stopped application pulls its image when it's started, so restarting it accomplishes nothing
     if ($isStopped) {
       Write-Section -Title "Azure IPAM Update Complete"
-      Write-Host "ℹ️  The application is stopped, so no restart was performed" -ForegroundColor Cyan
-      Write-Host "ℹ️  Start the $appNoun to pull the latest image from $($image.Registry)" -ForegroundColor Cyan
+      Write-Host "ℹ️ The application is stopped, so no restart was performed" -ForegroundColor Cyan
+      Write-Host "ℹ️ Start the $appNoun to pull the latest image from $($image.Registry)" -ForegroundColor Cyan
       Write-Host
       exit
     }
@@ -2657,18 +2657,18 @@ try {
     if (-not $Force -and $decision -eq 'Equal') {
       Write-Section -Title "Azure IPAM Update Complete"
       Write-Host "✅ Azure IPAM is already up to date ($targetLabel)" -ForegroundColor Green
-      Write-Host "ℹ️  Re-run with -Force to restart it anyway" -ForegroundColor Cyan
+      Write-Host "ℹ️ Re-run with -Force to restart it anyway" -ForegroundColor Cyan
       Write-Host
       exit
     }
 
-    Write-Host "ℹ️  Restarting to pull the latest image from " -ForegroundColor Cyan -NoNewline
+    Write-Host "ℹ️ Restarting to pull the latest image from " -ForegroundColor Cyan -NoNewline
     Write-Host $image.Registry -ForegroundColor White
     Restart-IpamApp -AppName $AppName -ResourceGroupName $ResourceGroupName
 
     Write-Section -Title "Azure IPAM Update Complete"
     Write-Host "✅ Azure IPAM solution updated successfully" -ForegroundColor Green
-    Write-Host "ℹ️  Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
+    Write-Host "ℹ️ Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
     Write-Host
     exit
   }
@@ -2677,7 +2677,7 @@ try {
   if ($privateAcr -and -not $buildImage) {
     Write-Section -Title "Azure IPAM Update Complete"
     Write-Host "✅ Azure IPAM is already up to date ($targetLabel)" -ForegroundColor Green
-    Write-Host "ℹ️  Re-run with -Force to rebuild the image anyway" -ForegroundColor Cyan
+    Write-Host "ℹ️ Re-run with -Force to rebuild the image anyway" -ForegroundColor Cyan
     Write-Host
     exit
   }
@@ -2758,12 +2758,12 @@ try {
           }
           catch {
             Write-Host " ❌ Failed" -ForegroundColor Red
-            Write-Host "⚠️  Failed to retrieve build logs: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "⚠️ Failed to retrieve build logs: $($_.Exception.Message)" -ForegroundColor Yellow
             Write-LogFile -Message "Failed to retrieve build logs: $($_.Exception.Message)" -Level "ERROR" -ErrorRecord $_
           }
         }
         else {
-          Write-Host "⚠️  The build failed before it was queued, so it has no build log; the error is in the detail log" -ForegroundColor Yellow
+          Write-Host "⚠️ The build failed before it was queued, so it has no build log; the error is in the detail log" -ForegroundColor Yellow
           Write-LogFile -Message "The ACR build failed before it was queued:`n$($funcBuildOutput | Out-String)" -Level "ERROR"
         }
 
@@ -2808,12 +2808,12 @@ try {
           }
           catch {
             Write-Host " ❌ Failed" -ForegroundColor Red
-            Write-Host "⚠️  Failed to retrieve build logs: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "⚠️ Failed to retrieve build logs: $($_.Exception.Message)" -ForegroundColor Yellow
             Write-LogFile -Message "Failed to retrieve build logs: $($_.Exception.Message)" -Level "ERROR" -ErrorRecord $_
           }
         }
         else {
-          Write-Host "⚠️  The build failed before it was queued, so it has no build log; the error is in the detail log" -ForegroundColor Yellow
+          Write-Host "⚠️ The build failed before it was queued, so it has no build log; the error is in the detail log" -ForegroundColor Yellow
           Write-LogFile -Message "The ACR build failed before it was queued:`n$($appBuildOutput | Out-String)" -Level "ERROR"
         }
 
@@ -2840,16 +2840,16 @@ try {
       Write-Host "✅ Azure IPAM solution updated successfully" -ForegroundColor Green
 
       if ($isStopped) {
-        Write-Host "ℹ️  The application is stopped; start it to pull the updated image" -ForegroundColor Cyan
+        Write-Host "ℹ️ The application is stopped; start it to pull the updated image" -ForegroundColor Cyan
       }
       else {
-        Write-Host "ℹ️  Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
+        Write-Host "ℹ️ Please allow a few minutes for the container to restart and load the updated image" -ForegroundColor Cyan
       }
 
       Write-Host
     } else {
       Write-Section -Title "Azure IPAM Update Completed With Errors"
-      Write-Host "⚠️  Azure IPAM solution deployed with errors, see logs for details!" -ForegroundColor Yellow
+      Write-Host "⚠️ Azure IPAM solution deployed with errors, see logs for details!" -ForegroundColor Yellow
       Write-Host "   Run Log:    $transcriptLog" -ForegroundColor Yellow
       Write-Host "   Detail Log: $logFile" -ForegroundColor Yellow
       Write-Host
@@ -2858,7 +2858,7 @@ try {
   } elseif ($skipZipDeploy) {
     Write-Section -Title "Azure IPAM Update Complete"
     Write-Host "✅ Azure IPAM is already up to date ($targetLabel)" -ForegroundColor Green
-    Write-Host "ℹ️  Re-run with -Force to redeploy it anyway" -ForegroundColor Cyan
+    Write-Host "ℹ️ Re-run with -Force to redeploy it anyway" -ForegroundColor Cyan
     Write-Host
   } else {
     $script:ZipFilePath = Get-Item -Path $ZipFilePath
@@ -2889,13 +2889,13 @@ try {
     try {
       Publish-ZipFile -AppName $AppName -ResourceGroupName $ResourceGroupName -ZipFilePath $ZipFilePath
     } catch {
-      Write-Host "  ⚠️  Standard ZIP Deploy failed, retrying with Kudu API..." -ForegroundColor Yellow
+      Write-Host "  ⚠️ Standard ZIP Deploy failed, retrying with Kudu API..." -ForegroundColor Yellow
       Publish-ZipFile -AppName $AppName -ResourceGroupName $ResourceGroupName -ZipFilePath $ZipFilePath -UseAPI
     }
 
     Write-Section -Title "Azure IPAM Update Complete"
     Write-Host "✅ Azure IPAM solution updated successfully" -ForegroundColor Green
-    Write-Host "ℹ️  Please allow ~5 minutes for the ZIP Deploy process to complete" -ForegroundColor Cyan
+    Write-Host "ℹ️ Please allow ~5 minutes for the ZIP Deploy process to complete" -ForegroundColor Cyan
     Write-Host
   }
 }

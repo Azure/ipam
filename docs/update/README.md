@@ -723,8 +723,8 @@ To migrate to the current single-container deployment, follow the migration guid
 
 ```text
 🔧 Granting the managed identity access to Key Vault and Cosmos DB... ❌ Failed
-⚠️  11:52:52 AM - Error: Code=AuthorizationFailed; Message=The client '<client-id>' with object id '<object-id>' does not have authorization to perform action 'Microsoft.Resources/deployments/validate/action' over scope '/subscriptions/<subscription-id>' or the scope is invalid. If access was recently granted, please refresh your credentials.
-ℹ️  The application's configuration wasn't changed; once the problem is resolved, run the update again
+⚠️ 11:52:52 AM - Error: Code=AuthorizationFailed; Message=The client '<client-id>' with object id '<object-id>' does not have authorization to perform action 'Microsoft.Resources/deployments/validate/action' over scope '/subscriptions/<subscription-id>' or the scope is invalid. If access was recently granted, please refresh your credentials.
+ℹ️ The application's configuration wasn't changed; once the problem is resolved, run the update again
 ```
 
 The update gives the managed identity of a deployment created before v3.0.0 its access before it changes anything else (see [Managed Identity Access](#managed-identity-access)), so the application is unchanged and keeps using the Cosmos DB key. A role or secret added before the failure stays, which does no harm, and running the update again repeats the whole step.

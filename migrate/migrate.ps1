@@ -205,7 +205,7 @@ function Restart-IpamApp {
     }
     catch {
       if ($attempt -lt $restartAttempts) {
-        Write-Host " ⚠️  Restart failed, retrying..." -ForegroundColor Yellow
+        Write-Host " ⚠️ Restart failed, retrying..." -ForegroundColor Yellow
         Write-LogFile -Message "Restart attempt $attempt of $restartAttempts failed: $($_.Exception.Message)" -Level "WARNING" -ErrorRecord $_
 
         # An immediate retry meets the same conflict or throttling, so give it a moment to clear
@@ -789,7 +789,7 @@ function Get-WebAppDetail {
   # deployments. Explain calmly and point the user to update.ps1 instead of throwing.
   $linuxFxVersion = $webApp.SiteConfig.LinuxFxVersion
   if (-not (Test-IsComposeDeployment -LinuxFxVersion $linuxFxVersion)) {
-    Write-Host " ℹ️  Skipped" -ForegroundColor Cyan
+    Write-Host " ℹ️ Skipped" -ForegroundColor Cyan
     Write-MigrationNotRequired -AppName $AppName
     exit 1
   }
@@ -806,7 +806,7 @@ function Get-WebAppDetail {
     switch ($registryConfig.Mode) {
       'PublicManaged'  { Write-Host " ✅ Public registry ($registryHost)" -ForegroundColor Green; $discoveredCount++ }
       'PrivateManaged' { Write-Host " ✅ Private ACR ($registryHost)" -ForegroundColor Green; $discoveredCount++ }
-      'Divergent'      { Write-Host " ⚠️  Non-standard ($registryHost)" -ForegroundColor Yellow }
+      'Divergent'      { Write-Host " ⚠️ Non-standard ($registryHost)" -ForegroundColor Yellow }
     }
   }
   catch {
@@ -991,12 +991,12 @@ function Test-ResourceExistence {
       # Special handling for ContainerRegistryResourceId - it can be null (indicating public ACR)
       if ($property.Name -eq "ContainerRegistryResourceId") {
         Write-Host "🔍 Verifying Container Registry..." -ForegroundColor Cyan -NoNewline
-        Write-Host " ℹ️  Skipped (using public registry)" -ForegroundColor Cyan
+        Write-Host " ℹ️ Skipped (using public registry)" -ForegroundColor Cyan
         $verifiedCount++
         continue
       }
       else {
-        Write-Host "⚠️  Skipping empty resource ID for property: $($property.Name)" -ForegroundColor Yellow
+        Write-Host "⚠️ Skipping empty resource ID for property: $($property.Name)" -ForegroundColor Yellow
         continue
       }
     }
@@ -1348,7 +1348,7 @@ function Get-DiagnosticsToDeploy {
 
     if ($existing.Count -gt 0) {
       $resourceName = $resources[$key].Split('/')[-1]
-      Write-Host "ℹ️  '$resourceName' already sends its logs to the workspace through '$($existing[0].Name)', which is kept" -ForegroundColor Cyan
+      Write-Host "ℹ️ '$resourceName' already sends its logs to the workspace through '$($existing[0].Name)', which is kept" -ForegroundColor Cyan
       Write-LogFile -Message "Keeping diagnostic setting '$($existing[0].Name)' on '$($resources[$key])', which already sends to the workspace" -Level "INFO"
     }
   }
@@ -1580,7 +1580,7 @@ function Build-ContainerImage {
         }
         catch {
           Write-Host " ❌ Failed" -ForegroundColor Red
-          Write-Host "⚠️  Failed to retrieve build logs: $($_.Exception.Message)" -ForegroundColor Yellow
+          Write-Host "⚠️ Failed to retrieve build logs: $($_.Exception.Message)" -ForegroundColor Yellow
           Write-LogFile -Message "Failed to retrieve build logs: $($_.Exception.Message)" -Level "ERROR" -ErrorRecord $_
           $errorMessage = "Container build failed with exit code $LASTEXITCODE. Build ID: $buildId. Output: $($appBuildOutput -join ' '). Failed to retrieve detailed logs: $($_.Exception.Message)"
         }
@@ -1647,7 +1647,7 @@ try {
   # Determine resource discovery method based on whether JSON override file is provided
   if ([string]::IsNullorEmpty($JsonFile)) {
     # Auto-discovery mode: Extract configuration from existing WebApp
-    Write-Host "⚙️  Auto-Discovering Resource Details from WebApp Config..." -ForegroundColor Magenta
+    Write-Host "⚙️ Auto-Discovering Resource Details from WebApp Config..." -ForegroundColor Magenta
     Write-Host
     Write-LogFile -Message "Starting auto-discovery mode for ResourceGroup: $ResourceGroupName, AppName: $AppName" -Level "INFO"
 
@@ -1775,7 +1775,7 @@ try {
       exit 1
     }
 
-    Write-Host "ℹ️  Container distro: $effectiveContainerType" -ForegroundColor Cyan
+    Write-Host "ℹ️ Container distro: $effectiveContainerType" -ForegroundColor Cyan
     Write-Host
   }
 
