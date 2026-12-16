@@ -123,7 +123,7 @@ function SignInError({ error, signedOut = false }) {
 
   if (prompt) {
     return (
-      <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', px: 2, py: 4 }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', boxSizing: 'border-box', minHeight: '100vh', px: 2, py: 4 }}>
         <Box sx={{ maxWidth: 720, width: '100%', textAlign: 'center' }}>
           <Typography variant="h3" gutterBottom component="h1">
             {prompt.title}
@@ -140,7 +140,7 @@ function SignInError({ error, signedOut = false }) {
   }
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', px: 2, py: 4 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', boxSizing: 'border-box', minHeight: '100vh', px: 2, py: 4 }}>
       <Box sx={{ maxWidth: 720, width: '100%', textAlign: 'center' }}>
         <Typography variant="h3" gutterBottom component="h1">
           Unable to sign in
