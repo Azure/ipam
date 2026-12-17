@@ -584,6 +584,7 @@ const Associations = () => {
           <Tooltip title="Refresh" placement="top" >
             <span>
               <IconButton
+                aria-label="Refresh"
                 color="primary"
                 size="small"
                 onClick={() => refreshData()}

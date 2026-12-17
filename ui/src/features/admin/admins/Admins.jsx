@@ -151,10 +151,12 @@ function RenderType({ value }) {
   );
 }
 
-function TypeHeaderComponent() {
+// The header shows an icon in place of its name, so screen readers get the name as hidden text.
+function TypeHeaderComponent({ displayName }) {
   return (
     <span style={{ display: "flex", height: "100%", width: "100%", alignItems: "center", justifyContent: "center" }}>
       <PersonSearch />
+      <Box component="span" sx={visuallyHidden}>{displayName}</Box>
     </span>
   );
 }
@@ -181,7 +183,7 @@ export default function Admins() {
   const columns = useMemo(() => [
     {
       field: "type",
-      headerName: "",
+      headerName: "Type",
       headerComponent: TypeHeaderComponent,
       width: 50,
       minWidth: 50,
@@ -189,7 +191,8 @@ export default function Admins() {
       resizable: false,
       sortable: false,
       filter: false,
-      suppressMovable: true,
+      lockPosition: "left",
+      lockVisible: true,
       suppressSizeToFit: true,
       suppressAutoSize: true,
       cellRenderer: RenderType,

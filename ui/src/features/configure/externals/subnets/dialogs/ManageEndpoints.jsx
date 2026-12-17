@@ -993,6 +993,7 @@ export default function ManageEndpoints(props) {
               >
                 <span>
                   <IconButton
+                    aria-label={ selectedRow ? "Update Endpoint" : "Add Endpoint" }
                     disableRipple
                     disabled={(hasError || sending || refreshing)}
                     onClick={onAddExternal}

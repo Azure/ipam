@@ -4,6 +4,8 @@ import { useSnackbar } from "notistack";
 
 import { isEqual, pick } from "lodash-es";
 
+import { SELECTION_COLUMN_ID } from "ag-grid-community";
+
 import {
   selectViewSetting,
   updateMeAsync,
@@ -77,6 +79,28 @@ const fitLayout = (layout, columnDefs) => {
 };
 
 /**
+ * A saved layout with the columns the user can't hide shown: AG Grid's selection checkbox column,
+ * and any column whose definition sets lockVisible. A layout saved before a column was locked, or
+ * while the menu still listed the selection column, can hide one, and the user would have no way
+ * to show it again.
+ */
+const showLockedColumns = (layout, columnDefs) => {
+  const hidden = layout.columnVisibility?.hiddenColIds;
+
+  if (!hidden) return layout;
+
+  const locked = new Set([
+    SELECTION_COLUMN_ID,
+    ...columnDefs.filter((colDef) => colDef.lockVisible).map((colDef) => colDef.field),
+  ]);
+  const shown = hidden.filter((colId) => !locked.has(colId));
+
+  if (shown.length === hidden.length) return layout;
+
+  return { ...layout, columnVisibility: { hiddenColIds: shown } };
+};
+
+/**
  * Saves, loads and resets the layout of an AG Grid table, persisted in the user's view settings
  * under viewSettingKey as the layout sections of AG Grid's grid state.
  *
@@ -96,7 +120,7 @@ export function useSavedView({ gridRef, viewSettingKey, columnDefs }) {
   const viewSetting = useSelector((state) => selectViewSetting(state, viewSettingKey));
 
   const savedLayout = useMemo(
-    () => (isUsableView(viewSetting) ? fitLayout(toLayout(viewSetting), columnDefs) : undefined),
+    () => (isUsableView(viewSetting) ? showLockedColumns(fitLayout(toLayout(viewSetting), columnDefs), columnDefs) : undefined),
     [viewSetting, columnDefs]
   );
   const hasSavedView = savedLayout !== undefined;

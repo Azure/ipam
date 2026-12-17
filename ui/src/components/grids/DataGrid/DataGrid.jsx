@@ -1,5 +1,6 @@
 import { useState, useRef, useMemo, useCallback, useEffect, useId, createContext, memo, use } from "react";
 import { AgGridReact } from "ag-grid-react";
+import { SELECTION_COLUMN_ID } from "ag-grid-community";
 import { map, filter } from 'lodash-es';
 import {
   Box,
@@ -40,16 +41,23 @@ const MENU_CLOSE_DELAY = 0;
 // Column Visibility Menu Component
 // ============================================================================
 
-// The data columns in the order the grid presents them, named as their headers show them
+// The data columns the user can show or hide, in the order the grid presents them, named as their
+// headers show them. AG Grid's selection checkbox column, and any column whose definition sets
+// lockVisible, are always shown, so they aren't listed.
 const readMenuColumns = (gridApi, columnDefs) => {
   const columns = gridApi?.getAllGridColumns();
 
   if (!columns?.length) {
-    return map(columnDefs, col => ({ colId: col.field, name: col.headerName || col.field, visible: !col.hide }));
+    return map(
+      filter(columnDefs, col => !col.lockVisible),
+      col => ({ colId: col.field, name: col.headerName || col.field, visible: !col.hide })
+    );
   }
 
   return map(
-    filter(columns, column => column.getColId() !== ACTIONS_COLUMN_FIELD),
+    filter(columns, column => (
+      ![ACTIONS_COLUMN_FIELD, SELECTION_COLUMN_ID].includes(column.getColId()) && !column.getColDef().lockVisible
+    )),
     column => ({
       colId: column.getColId(),
       name: gridApi.getDisplayNameForColumn(column, 'header'),
@@ -541,9 +549,9 @@ const DataGrid = ({
     return [...columnDefs, actionsColumn];
   }, [columnDefs, actionsCellRenderer]);
 
-  // Helper function to get data column fields (excluding actions)
-  const getDataColumnFields = useCallback(() => {
-    return map(filter(colDefs, col => col.field !== ACTIONS_COLUMN_FIELD), 'field');
+  // The fields of the data columns the user can hide: every column except Actions and those locked visible
+  const getHideableColumnFields = useCallback(() => {
+    return map(filter(colDefs, col => col.field !== ACTIONS_COLUMN_FIELD && !col.lockVisible), 'field');
   }, [colDefs]);
 
   // Toggle column visibility
@@ -552,22 +560,21 @@ const DataGrid = ({
     if (!gridApi) return;
 
     const column = gridApi.getColumn(field);
-    if (!column) return;
+    if (!column || column.getColDef().lockVisible) return;
 
     const isVisible = column.isVisible();
-    const dataColumnFields = getDataColumnFields();
-    const visibleDataColumns = filter(dataColumnFields, colField => {
+    const visibleHideableColumns = filter(getHideableColumnFields(), colField => {
       const col = gridApi.getColumn(colField);
       return col?.isVisible();
     });
 
-    // Prevent hiding the last visible column
-    if (isVisible && visibleDataColumns.length === 1) {
+    // Prevent hiding the last visible column the user can hide, so a locked one isn't all that's left
+    if (isVisible && visibleHideableColumns.length === 1) {
       return;
     }
 
     gridApi.setColumnsVisible([field], !isVisible);
-  }, [getDataColumnFields]);
+  }, [getHideableColumnFields]);
 
   // ============================================================================
   // Config Management
