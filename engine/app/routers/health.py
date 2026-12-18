@@ -1,7 +1,7 @@
 import asyncio
 
 from azure.cosmos.exceptions import CosmosHttpResponseError
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.config_check import check_config
@@ -11,7 +11,13 @@ from app.globals import globals
 from app.logs.logs import ipam_logger as logger
 from app.routers.common.resource_graph import arg_query_client
 from app.schema import UpgradeState, upgrade_status
-from app.schema.control import read_schema_doc, read_schema_item
+from app.schema.control import SchemaDocumentError, read_schema_doc, read_schema_item
+from app.service_mode import (
+    COMPAT_MAX_AGE_SECONDS,
+    SERVICE_MODE_DATABASE_UNAVAILABLE,
+    SERVICE_MODE_PRODUCTION,
+    reported_mode,
+)
 
 router = APIRouter(
     prefix="/health",
@@ -49,6 +55,9 @@ async def _check_cosmos():
 
     try:
         await read_schema_doc()
+    except SchemaDocumentError:
+        # Read successfully, so Cosmos DB is reachable. The schema check reports the document itself.
+        pass
     except Exception as e:
         logger.error("Health check could not read from Cosmos DB: {}", e)
 
@@ -117,7 +126,7 @@ def _describe_upgrade(status, versions):
     return {"ok": False, "detail": f"{detail} ({versions})."}
 
 
-async def _evaluate_schema():
+async def _evaluate_schema(app):
     """
     Report code-vs-data schema compatibility as its own check (distinct from
     ``cosmos`` so a version mismatch isn't misread as a connectivity failure).
@@ -125,11 +134,19 @@ async def _evaluate_schema():
     Mode-aware: data behind this build is a real problem in production, where it
     says how preparing the database is going, but is EXPECTED on a staging slot,
     which never converges until after the swap. Always carries the version numbers
-    in ``detail``.
+    in ``detail``. Also reports a serving instance that can't confirm the schema,
+    as it refuses API requests until it can.
     """
 
     try:
         doc = await asyncio.wait_for(read_schema_item(), timeout=HEALTH_CHECK_TIMEOUT)
+    except SchemaDocumentError as e:
+        logger.error("Health check found the schema control document malformed: {}", e)
+
+        return {
+            "ok": False,
+            "detail": "The schema control document is malformed. The Application Log contains the details.",
+        }
     except Exception as e:
         logger.error("Health check could not read the schema version: {}", e)
 
@@ -147,6 +164,16 @@ async def _evaluate_schema():
     if current < code and not globals.IS_PRODUCTION_SLOT:
         return {"ok": True, "detail": f"Convergence pending, expected pre-swap in staging ({versions})."}
 
+    if reported_mode(app) == SERVICE_MODE_DATABASE_UNAVAILABLE and getattr(app.state, "service_mode", None) == SERVICE_MODE_PRODUCTION:
+        return {
+            "ok": False,
+            "detail": (
+                f"This instance hasn't been able to confirm the database schema for {COMPAT_MAX_AGE_SECONDS}"
+                " seconds, so it's refusing API requests until it can. The Application Log contains the reason"
+                f" each attempt failed ({versions})."
+            ),
+        }
+
     return _describe_upgrade(upgrade_status(doc), versions)
 
 
@@ -157,7 +184,7 @@ async def _evaluate_schema():
     responses=UNAUTHORIZED,
     status_code=200
 )
-async def get_health():
+async def get_health(request: Request):
     """
     Live checklist of the engine's dependencies and internal state (config,
     Cosmos, ARM, schema compatibility).
@@ -174,7 +201,7 @@ async def get_health():
     dep_results = await asyncio.gather(*(_run_check(check) for check in dep_checks))
 
     report = dict(zip(dep_names, dep_results))
-    report["schema"] = await _evaluate_schema()
+    report["schema"] = await _evaluate_schema(request.app)
 
     overall = all(result["ok"] for result in report.values())
 

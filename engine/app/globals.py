@@ -48,6 +48,7 @@ AZURE_ENV_MAP = {
 class Globals:
     def __init__(self):
         self._shared_transport = None
+        self._schema_version = None
 
     @property
     def IPAM_VERSION(self):
@@ -57,10 +58,15 @@ class Globals:
     @property
     def SCHEMA_VERSION(self):
         # Monotonic integer, decoupled from the app SemVer. Bumped only when the
-        # Cosmos document shapes change. Used for the startup compatibility gate
-        # and to decide whether a production-slot convergence pass is needed.
-        with open(os.path.join(ROOT_DIR, "version.json")) as version_file:
-            return json.load(version_file)['schema']
+        # Cosmos document shapes change. Used for the compatibility check and to
+        # decide whether a production-slot convergence pass is needed. Read once,
+        # so a process whose files are replaced while it runs keeps describing the
+        # code it loaded rather than the code that replaced it.
+        if self._schema_version is None:
+            with open(os.path.join(ROOT_DIR, "version.json")) as version_file:
+                self._schema_version = int(json.load(version_file)['schema'])
+
+        return self._schema_version
 
     @property
     def START_TIME(self):

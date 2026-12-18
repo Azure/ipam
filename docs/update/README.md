@@ -88,6 +88,9 @@ The update script handles version compatibility for you:
   - The change plan is shown before the update stops, so you can review it before running the update again with `-Force`.
   - Switching a container deployment to the standard image, such as from the legacy or development registry to `registry.azureipam.com`, counts as a downgrade if that image is older than the running version (see [Container Images](#container-images)). An image without a version label is from a release before v4.0.0. The image then stays unchanged, and the rest of the update is applied. Run it again with `-Force` to switch the image anyway.
 - **Health check configuration:** A missing health check is added during the update.
+- **Database changes:** A release that changes how data is stored prepares the database when it first starts (see [Version Verification](#version-verification)). When an earlier release can't read the result, an instance still running that release normally detects the change within a minute and stops serving. You can't roll back to that release afterwards, so update to the new release again instead.
+  - Releases before v4.0.0 can't detect the change. If you run several instances of Azure IPAM yourself, such as replicas in Kubernetes or Container Apps, replace them all at once when you update from one of those releases, rather than one at a time. An instance left running can store Reservations in the format those releases used. Azure IPAM converts them during its next successful Reservation check and logs a warning naming the Space.
+  - If a running instance can't confirm the database version for five minutes, it stops serving API requests until it can, and `/api/status` reports `databaseUnavailable`.
 - **Legacy detection:** The script detects Docker Compose deployments, which are deprecated, and points you to the migration guide.
 
 ### Stopped or Unreachable Applications
@@ -621,8 +624,8 @@ Example of the full response body:
 | `upgrading` | Preparing its database for the release you've deployed. This happens once after an update that changes how data is stored, and on a new deployment's first start. It usually completes within a few minutes, and Azure IPAM resumes serving as soon as it does |
 | `upgradeFailed` | Preparing the database stopped on an error. `/api/health` reports the cause and the Application Log contains the full error. See [Database Preparation Failed (Update)](/troubleshooting/README.md#database-preparation-failed-update) |
 | `staging` | Running on a deployment slot that hasn't been swapped into production yet |
-| `incompatible` | This release is too old for the data in the database |
-| `databaseUnavailable` | Azure IPAM can't access its Cosmos DB database, and checks again every minute. `/api/health` reports the cause and the Application Log contains the full error. See [Database Unavailable](/troubleshooting/README.md#database-unavailable) |
+| `incompatible` | This release is too old for the data in the database, which a later release has changed in a way this one can't read. An instance that's already running normally switches to this mode within a minute of the change. Update to the later release |
+| `databaseUnavailable` | Azure IPAM can't access its Cosmos DB database, or hasn't been able to confirm the version of its data for five minutes, and checks again every minute. `/api/health` reports the cause and the Application Log contains the full error. See [Database Unavailable](/troubleshooting/README.md#database-unavailable) |
 
 In every mode except `production`, every API route except `/api/status` and `/api/health` returns `503 Service Unavailable`, and the interface shows a notice explaining why it isn't available. It loads automatically once Azure IPAM is serving again. While `upgrading` or `databaseUnavailable`, the response includes a `Retry-After` header with the number of seconds to wait before trying again. New modes may be added.
 
@@ -796,6 +799,7 @@ If you encounter issues not covered in this guide:
 - Make sure recent backups are available before updating
 - Know how to back up and restore your App Service or Function App
 - Consider taking a manual backup before major version updates
+- After an update that changes how data is stored, an earlier release may no longer run against the database (see [Version Updates and Compatibility](#version-updates-and-compatibility))
 
 ---
 

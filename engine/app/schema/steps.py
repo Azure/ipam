@@ -10,15 +10,36 @@ Each step declares whether it is **breaking**:
 
 * ``breaking = False`` (additive) — only adds fields/documents. Older code (e.g.
   the previous release still in the other slot, or after a swap-back) keeps
-  working, so ``minReadable`` is NOT raised.
+  working, so ``minReadable`` is NOT raised. That holds both ways round: the
+  older release can keep running, and writing, after the step, so newer code
+  must accept a document without the new field (read it with ``.get(...)`` and
+  a default, as External Subnets' ``pool`` is), and older code must accept one
+  with it. A field newer code can't do without isn't additive.
 * ``breaking = True`` — removes/reshapes data such that older code can no longer
-  read it. Applying it raises ``minReadable`` to this step's version, which makes
-  the startup compatibility gate refuse to run any code older than this step.
+  read it. ``minReadable`` is raised to this step's version before it applies,
+  which makes the compatibility check refuse to run any code older than this
+  step: an instance that's already running stops serving at its next check, and
+  one that starts later doesn't serve at all. Rolling back to such a release
+  isn't possible afterwards, even if the step fails part way, as the data may
+  already be partly converted. Recover by deploying the newer release again.
+
+Raising ``minReadable`` first narrows, but can't close, the window in which an
+older instance writes the old shape after the step has converted a document: until
+its next compatibility check, it can still accept and complete requests. So remove
+or reshape data in two releases (expand-contract). The first reads both shapes,
+writes the new one or both, and can backfill additively. The second, once every
+instance runs a release that reads the new shape, removes the old one in a
+breaking step.
 
 Version 1 is the **baseline**: it brings an unversioned (pre-v4) database up to
 the v4 shape, folding in every fixup that historically lived in ``upgrade_db()``.
-Pre-v4 builds are not slot-aware, so this one is allowed to be destructive; it is
-marked breaking so genuinely ancient code can't run against a v4 database.
+Pre-v4 builds are not slot-aware, so this one is allowed to be destructive. It's
+marked breaking, as releases before v4 can't read the result, but they never read
+the schema control document, so ``minReadable`` doesn't stop them: they're
+retired during the upgrade to v4 instead. One that's still running can store a
+Reservation with the times it used afterwards, which reconciliation converts (see
+``app.routers.common.reservations``). A step that reshapes Reservation times again
+must update or remove that conversion with it.
 
 Every step's ``apply`` MUST be idempotent (guard with ``NOT IS_DEFINED(...)`` /
 read-before-write) so a re-run is a harmless no-op.
@@ -29,7 +50,6 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from azure.cosmos.exceptions import (
     CosmosResourceExistsError,
@@ -40,13 +60,14 @@ from netaddr import IPAddress, IPNetwork
 
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
-from app.models import ViewSettings, rfc3339
+from app.models import ViewSettings
 from app.routers.common.addresses import assignable_addresses
 from app.routers.common.cosmos import (
     cosmos_query,
     cosmos_replace,
     get_cosmos_container,
 )
+from app.routers.common.reservations import convert_legacy_times, stored_time
 
 
 @dataclass(frozen=True)
@@ -103,36 +124,6 @@ async def _finish_conversion(container, legacy_id, existing):
         await container.delete_item(legacy_id, partition_key=legacy_id)
     except CosmosResourceNotFoundError:
         pass
-
-
-def _stored_time(value, space, resv):
-    """A Reservation time as stored before v4, a Unix time, as an RFC 3339 timestamp, or ``None``."""
-
-    if value is None:
-        return None
-
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        return rfc3339(datetime.fromtimestamp(value, UTC))
-
-    raise ValueError(
-        f"Reservation {resv.get('id')} in Space {space.get('name')} has a time that isn't a Unix time: {value!r}"
-    )
-
-
-def _with_timestamps(resv, space):
-    """A Reservation with createdOn and settledOn replaced, in place, by createdAt and settledAt."""
-
-    converted = {}
-
-    for key, value in resv.items():
-        if key == 'createdOn':
-            converted['createdAt'] = resv.get('createdAt') or _stored_time(value, space, resv)
-        elif key == 'settledOn':
-            converted['settledAt'] = resv.get('settledAt') or _stored_time(value, space, resv)
-        elif key not in converted:
-            converted[key] = value
-
-    return converted
 
 
 async def _baseline_v4():
@@ -300,7 +291,7 @@ async def _baseline_v4():
                             "id": resv['id'],
                             "cidr": resv['cidr'],
                             "desc": resv['desc'] if 'desc' in resv else None,
-                            "createdAt": _stored_time(resv['createdOn'], space, resv),
+                            "createdAt": stored_time(resv['createdOn'], space, resv),
                             "createdBy": resv['userId'],
                             "settledAt": None,
                             "settledBy": None,
@@ -322,12 +313,7 @@ async def _baseline_v4():
     for space in resv_time_query:
         space_data = copy.deepcopy(space)
 
-        for block in space_data['blocks']:
-            for i, resv in enumerate(block['resv']):
-                if 'createdOn' in resv or 'settledOn' in resv:
-                    block['resv'][i] = _with_timestamps(resv, space)
-
-                    converted += 1
+        converted += convert_legacy_times(space_data)
 
         await cosmos_replace(space, space_data)
 

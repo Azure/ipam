@@ -8,13 +8,14 @@ complete before an invocation returns.
 """
 
 import asyncio
+from functools import partial
 
 from fastapi import FastAPI, HTTPException
 
 from app.logs.logs import ipam_logger as logger
 from app.routers import azure
 from app.schema import run_upgrade
-from app.service_mode import SERVICE_MODE_PRODUCTION, UPGRADE_MODES, refresh_mode
+from app.service_mode import UPGRADE_MODES, refresh_mode, schema_confirmed
 
 
 async def run_minute_job(app: FastAPI, run_limit=None):
@@ -33,10 +34,12 @@ async def run_minute_job(app: FastAPI, run_limit=None):
 
         await refresh_mode(app, force=True)
 
-    if app.state.service_mode != SERVICE_MODE_PRODUCTION:
+    # Also checks the compatibility floor again when it's due, here and between Spaces as reconciliation
+    # writes them, so a build a newer one has overtaken stops writing.
+    if not await schema_confirmed(app):
         return False
 
-    await azure.match_resv_to_vnets()
+    await azure.match_resv_to_vnets(proceed=partial(schema_confirmed, app))
 
     return True
 

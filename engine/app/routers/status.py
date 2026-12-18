@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.globals import globals
 from app.models import Status, rfc3339
+from app.service_mode import reported_mode
 
 router = APIRouter(
     prefix="/status",
@@ -25,7 +26,7 @@ async def get_status(request: Request):
         os.path.exists('/.dockerenv')
     )
 
-    mode = getattr(request.app.state, "service_mode", None)
+    mode = reported_mode(request.app)
 
     status_message = {
         "status": "OK",

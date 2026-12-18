@@ -182,7 +182,7 @@ async def start_engine(app: FastAPI):
         app.state.compat = compat
 
         if not compat.compatible:
-            app.state.service_mode = SERVICE_MODE_INCOMPATIBLE
+            set_mode(app, SERVICE_MODE_INCOMPATIBLE, compat=compat)
             logger.error("Engine starting in INCOMPATIBLE mode; API disabled. {}", compat.detail)
         elif not globals.IS_PRODUCTION_SLOT:
             app.state.service_mode = SERVICE_MODE_STAGING
@@ -193,7 +193,7 @@ async def start_engine(app: FastAPI):
         else:
             # Production slot only: the API serves once the data is converged to this build's
             # schema, which the once-a-minute job does. Staging never mutates the shared database.
-            set_mode(app, mode_for(status))
+            set_mode(app, mode_for(status), compat=compat, confirmed=True)
 
             if app.state.service_mode != SERVICE_MODE_PRODUCTION:
                 logger.warning(

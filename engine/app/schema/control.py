@@ -10,7 +10,8 @@ The schema document is a compatibility *floor*, not just a version stamp:
 * ``minReadable`` — the oldest code schema version that can still safely read the
                     data. Additive convergence leaves this untouched (so older
                     code, e.g. after a swap-back, keeps working); only a breaking
-                    convergence raises it.
+                    convergence raises it, before the step changes anything, and it's
+                    never lowered.
 
 The document lives in the same container as everything else, partitioned by
 ``tenant_id``, with a dedicated ``type`` ("schema") so type-filtered queries
@@ -34,8 +35,25 @@ from app.routers.common.cosmos import get_cosmos_container
 SCHEMA_DOC_ID = "schema"
 
 
+class SchemaDocumentError(Exception):
+    """The schema control document is malformed, so nothing it says can be relied on."""
+
+
 def now():
     return datetime.now(UTC)
+
+
+def check_schema_item(doc):
+    """
+    Raise ``SchemaDocumentError`` unless a stored schema control document gives both versions as
+    whole numbers of zero or more. ``minReadable`` may be above ``current`` while a breaking step runs.
+    """
+
+    for key in ("current", "minReadable"):
+        value = doc.get(key)
+
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise SchemaDocumentError(f"The schema control document has no valid {key}: {value!r}")
 
 
 async def read_schema_doc():
@@ -56,12 +74,19 @@ async def read_schema_doc():
 
 
 async def read_schema_item():
-    """Return the schema control document as stored, including its ETag, or ``None``."""
+    """
+    Return the schema control document as stored, including its ETag, or ``None`` for an unversioned
+    database. Raises ``SchemaDocumentError`` for a malformed one, rather than reading it as version 0.
+    """
 
     try:
-        return await get_cosmos_container().read_item(SCHEMA_DOC_ID, partition_key=globals.TENANT_ID)
+        doc = await get_cosmos_container().read_item(SCHEMA_DOC_ID, partition_key=globals.TENANT_ID)
     except CosmosResourceNotFoundError:
         return None
+
+    check_schema_item(doc)
+
+    return doc
 
 
 def schema_body(current, min_readable, claim=None, retry=None, failure=None):

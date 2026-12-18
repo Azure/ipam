@@ -14,12 +14,14 @@ from azure.identity.aio import ManagedIdentityCredential
 
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
-from app.schema import check_compatibility, read_upgrade_status
+from app.schema import compatibility, upgrade_status
+from app.schema.control import SchemaDocumentError, read_schema_item
 
 DATABASE_UNAVAILABLE_DOCS_URL = "https://azure.github.io/ipam/#/troubleshooting/README?id=database-unavailable"
 
-# Failures reaching or using Cosmos DB, including signing in with the managed identity.
-DATABASE_ERRORS = (AzureError, aiohttp.ClientError, OSError)
+# Failures reaching or using Cosmos DB, including signing in with the managed identity, and a schema
+# control document that can't be relied on.
+DATABASE_ERRORS = (AzureError, aiohttp.ClientError, OSError, SchemaDocumentError)
 
 
 async def verify_database():
@@ -63,12 +65,14 @@ async def check_database():
     # Also proves Azure IPAM can reach Cosmos DB and sign in to it.
     await verify_database()
 
-    compat = await check_compatibility()
+    # Both come from one read, so they can't disagree about a document that changed in between.
+    doc = await read_schema_item()
+    compat = compatibility(doc)
 
     if not compat.compatible or not globals.IS_PRODUCTION_SLOT:
         return compat, None
 
-    return compat, await read_upgrade_status()
+    return compat, upgrade_status(doc)
 
 
 def describe_database_error(e):

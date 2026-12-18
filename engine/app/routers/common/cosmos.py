@@ -18,6 +18,27 @@ from fastapi import HTTPException
 
 from app.globals import globals
 
+# Set once this process finds it's older than the data (see ``app.service_mode``), and never cleared.
+_writes_blocked = False
+
+
+def block_writes() -> None:
+    """Refuse every later write through these helpers, including from requests already in progress."""
+
+    global _writes_blocked
+
+    _writes_blocked = True
+
+
+def _check_writes() -> None:
+    # A request admitted before this process found it's older than the data, or a retry of one, must
+    # not store data in a shape the newer build can no longer read.
+    if _writes_blocked:
+        raise HTTPException(
+            status_code=503,
+            detail="Azure IPAM is running code incompatible with the current database schema.",
+        )
+
 
 @cache
 def get_cosmos_client() -> CosmosClient:
@@ -69,11 +90,15 @@ async def cosmos_query(
 async def cosmos_upsert(data: dict[str, Any]) -> dict[str, Any]:
     """Insert or replace a document in the Azure IPAM container."""
 
+    _check_writes()
+
     return await get_cosmos_container().upsert_item(data)
 
 
 async def cosmos_replace(old: dict[str, Any], new: dict[str, Any]) -> None:
     """Replace an existing document using optimistic concurrency (ETag match)."""
+
+    _check_writes()
 
     await get_cosmos_container().replace_item(
         item=old,
@@ -85,6 +110,8 @@ async def cosmos_replace(old: dict[str, Any], new: dict[str, Any]) -> None:
 
 async def cosmos_delete(item: dict[str, Any] | str, tenant_id: str) -> None:
     """Delete a document, given as the document or its ID, from the tenant's partition."""
+
+    _check_writes()
 
     await get_cosmos_container().delete_item(item=item, partition_key=tenant_id)
 

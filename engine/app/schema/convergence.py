@@ -4,16 +4,20 @@ Schema compatibility gate and production-slot convergence.
 Three entry points, used by the engine's startup (``app.main``), its service mode
 (``app.service_mode``) and its once-a-minute job (``app.jobs``):
 
-* ``check_compatibility()`` runs on EVERY boot, in any slot. It compares this
-  build's schema version (``globals.SCHEMA_VERSION``) against the database's
-  compatibility floor and decides whether this code may serve at all. This is
-  what makes an accidentally-old build fail gracefully instead of misreading a
-  newer database.
+* ``compatibility()`` compares this build's schema version (``globals.SCHEMA_VERSION``)
+  against the database's compatibility floor and decides whether this code may serve
+  at all. The engine checks it as it starts, in any slot, and again while serving on
+  the production slot, at most every ``COMPAT_CHECK_SECONDS`` (``app.service_mode``),
+  when a request or the once-a-minute job finds the check due. So a build a newer one
+  has overtaken normally stops serving within about a minute, without waiting for a
+  restart. This is what makes an accidentally-old build fail gracefully instead of
+  misreading a newer database.
 
-* ``read_upgrade_status()`` reports where the data stands against this build,
-  read from the schema control document alone, so every instance gives the same
-  answer whatever it's doing. The engine serves its API only once the data is
-  current, so a partly converged database is never read.
+* ``upgrade_status()`` reports where the data stands against this build, read from
+  the schema control document alone, so every instance gives the same answer whatever
+  it's doing. It's derived from the same read as ``compatibility()``, and an
+  incompatible build is never reported as current. The engine serves its API only
+  once the data is current, so a partly converged database is never read.
 
 * ``run_upgrade()`` runs ONLY on the production slot, from the once-a-minute job:
   APScheduler on App Service and in containers, the timer function on Function
@@ -57,7 +61,14 @@ This relies on:
 
 The claim coordinates instances of builds that use it. An older build that's
 still serving can change documents while a step runs; its changes are never
-overwritten, and the work resumes after a back-off.
+overwritten, and the work resumes after a back-off. A breaking step raises
+``minReadable`` before it changes anything, so an older build that can't read its
+result stops serving at its next compatibility check. That narrows the window in
+which an older build can write the old shape, but can't close it: until that
+check, it can still accept and complete requests. So a step that removes or
+reshapes data follows expand-contract (see ``app.schema.steps``), and releases
+before v4, which never read the schema control document, are retired during the
+upgrade to v4.
 """
 
 import asyncio
@@ -82,12 +93,18 @@ from app.models import rfc3339
 from app.schema.control import (
     create_schema_item,
     now,
-    read_schema_doc,
     read_schema_item,
     replace_schema_item,
     schema_body,
 )
 from app.schema.steps import STEPS
+
+# Read now, which also pins this process's schema version to the code it loaded. Convergence could
+# never reach a version without a step, so a build whose version.json and steps disagree doesn't start.
+if STEPS[-1].version != globals.SCHEMA_VERSION:
+    raise RuntimeError(
+        f"version.json gives schema v{globals.SCHEMA_VERSION}, but the last convergence step is v{STEPS[-1].version}."
+    )
 
 # A claim lasts this long unless its owner renews it.
 CLAIM_SECONDS = 60
@@ -132,6 +149,8 @@ class UpgradeState(StrEnum):
     IN_PROGRESS = "inProgress"
     RETRYING = "retrying"
     FAILED = "failed"
+    # This build is older than the data: a newer build has raised the compatibility floor past it.
+    INCOMPATIBLE = "incompatible"
 
 
 @dataclass(frozen=True)
@@ -173,9 +192,10 @@ class CompatibilityResult:
     detail: str
 
 
-async def check_compatibility():
+def compatibility(doc):
     """
-    Compare this build's schema version to the database's compatibility floor.
+    Compare this build's schema version to the database's compatibility floor, given the schema
+    control document as stored, or ``None`` for an unversioned database.
 
     * code_schema >= db_current            -> up to date (or DB behind; will converge)
     * db_min_readable <= code < db_current -> DB is newer but only ADDITIVELY; safe
@@ -184,9 +204,8 @@ async def check_compatibility():
                                               build cannot read -> NOT compatible
     """
 
-    doc = await read_schema_doc()
-    current = doc["current"] if doc else 0
-    min_readable = doc["minReadable"] if doc else 0
+    current = int(doc.get("current", 0)) if doc else 0
+    min_readable = int(doc.get("minReadable", 0)) if doc else 0
     code = globals.SCHEMA_VERSION
 
     compatible = code >= min_readable
@@ -198,7 +217,6 @@ async def check_compatibility():
             f"Code schema v{code} is older than the database's minimum readable schema v{min_readable}. "
             "This build cannot safely read the current data. Deploy a newer build."
         )
-        logger.error(detail)
 
     return CompatibilityResult(
         compatible=compatible,
@@ -246,6 +264,11 @@ def upgrade_status(doc):
     target = globals.SCHEMA_VERSION
     current = int(doc.get("current", 0)) if doc else 0
 
+    # Checked first: a newer build can raise the floor past this one while the data is at or past this
+    # build's version, and this build mustn't take that for current data it can serve.
+    if not compatibility(doc).compatible:
+        return UpgradeStatus(UpgradeState.INCOMPATIBLE, current, target)
+
     if current >= target:
         return UpgradeStatus(UpgradeState.CURRENT, current, target)
 
@@ -287,7 +310,8 @@ async def run_upgrade(run_limit=None):
     doc = await read_schema_item()
     current = int(doc.get("current", 0)) if doc else 0
 
-    if current >= target:
+    # A build older than the data never converges it.
+    if current >= target or not compatibility(doc).compatible:
         return
 
     owner = _owner_id()
@@ -483,12 +507,19 @@ async def _apply_steps(lease, progress, target):
 
         progress["step"] = step.name
 
+        # Raise the floor before a breaking step changes anything, so builds that can't read its result
+        # stop serving as soon as they next check it (see ``app.service_mode``), rather than only once
+        # the step has finished. Every later write carries the raised floor, which is never lowered.
+        if step.breaking and progress["minReadable"] < step.version:
+            progress["minReadable"] = step.version
+
+            await lease.write(progress["current"], progress["minReadable"])
+
+            logger.warning("Raised the minimum readable schema to v{} before step {}.", step.version, step.name)
+
         await step.apply()
 
         progress["current"] = step.version
-
-        if step.breaking:
-            progress["minReadable"] = step.version
 
         await lease.write(progress["current"], progress["minReadable"])
 

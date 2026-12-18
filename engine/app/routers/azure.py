@@ -23,6 +23,7 @@ from app.permissions import get_azure_scope
 from app.routers.common.cosmos import cosmos_query, cosmos_replace, cosmos_retry
 from app.routers.common.credentials import AzureScope, get_scope_credentials
 from app.routers.common.networks import subnet_fixup, vnet_fixup
+from app.routers.common.reservations import normalize_times
 from app.routers.common.resource_graph import arg_query
 
 from . import argquery
@@ -827,7 +828,13 @@ async def multi(
     max_retry = 5,
     error_msg = "Error updating reservation status!"
 )
-async def match_resv_to_vnets():
+async def match_resv_to_vnets(proceed=None):
+    """
+    Reconcile Reservations with the networks in Azure. ``proceed``, if given, is awaited before each
+    Space, and reconciliation stops when it returns false, such as when this build is no longer
+    compatible with the database.
+    """
+
     # Reservation/vNet reconciliation writes to Cosmos, so it must only run on the
     # production slot. This single guard covers both entry points that call it:
     # the App Service scheduler and the Functions timer trigger ('sentinel').
@@ -847,7 +854,20 @@ async def match_resv_to_vnets():
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space'", globals.TENANT_ID)
 
     for space in space_query:
+        if proceed and not await proceed():
+            logger.warning("Stopped reconciling Reservations, as this instance can no longer confirm the database schema.")
+            return
+
         original_space = copy.deepcopy(space)
+
+        # An instance of a release before v4 that's still running during the upgrade can store a Reservation's
+        # times as it did, after the v4 baseline has converted the rest. Every Reservation in the Space is
+        # converted before any is matched, as matching reads the times of every Reservation in a Block.
+        try:
+            converted = normalize_times(space)
+        except ValueError as e:
+            logger.error("Skipped reconciling the Reservations in Space {}: {}", space.get('name'), e)
+            continue
 
         for block in space['blocks']:
             for net in block['vnets']:
@@ -936,3 +956,11 @@ async def match_resv_to_vnets():
                         resv['status'] = "wait"
 
         await cosmos_replace(original_space, space)
+
+        if converted:
+            logger.warning(
+                "Converted the times of {} Reservation(s) in Space {} stored as releases before v4 store them."
+                " An instance running a release before v4 may still be writing to the database.",
+                converted,
+                space['name'],
+            )
