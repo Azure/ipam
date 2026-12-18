@@ -2,7 +2,15 @@ import { BrowserAuthError, BrowserAuthErrorCodes, CacheLookupPolicy, Interaction
 
 import { msalInstance } from "./msalInstance";
 import { apiRequest } from "./authConfig";
-import { setTabAccountId, setTabSignedOut, tabAccountId, tabSignedOut } from "./signInRedirect";
+import {
+  setTabAccountId,
+  setTabSignedOut,
+  tabAccountId,
+  tabAccountSignOut,
+  tabRedirect,
+  tabSignedOut,
+} from "./signInRedirect";
+import { readSignOut, recordChosen } from "./signOutRecord";
 
 const GRAPH_SCOPES = ["User.Read", "Directory.Read.All"];
 
@@ -16,30 +24,74 @@ let handlers = {};
 /**
  * Choose the account this page uses once MSAL has processed any response that loaded it, and return
  * "account" once it has one, "removed" if the tab was signed out, such as by signing out in another tab,
- * "choose" if several accounts are cached and none has been chosen, or "none" if none is cached.
+ * "mismatch" if signing in again for the tab's account returned a different one, "choose" if the user
+ * needs to pick the account, or "none" if none is cached.
  *
- * The page keeps that account even if another tab makes a different account active in the storage tabs
- * share, and the tab keeps it across reloads, so each tab stays signed in as the account it signed in
- * with and a page never requests tokens as an account the user didn't choose. A tab that was signed out
- * stays signed out until the user signs in from it, even if another tab signs in. A tab that hasn't
- * signed in continues with the only account signed in, and with several, the user picks: Microsoft
- * documents that MSAL's list of accounts has no order, and the active account is only the one another
- * tab chose last.
+ * Deciding which account to use is the application's responsibility, as MSAL's documentation describes. The
+ * page keeps its account even if another tab makes a different account active in the storage tabs share,
+ * and the tab keeps it across reloads, so a page never requests tokens as an account the user didn't choose.
+ * A tab that was signed out stays signed out until the user signs in from it, even if another tab signs in.
+ *
+ * Signing out ends only that account's Microsoft Entra ID session, so after a sign-out from Azure IPAM (see
+ * signOutRecord.js), only accounts the user has picked since then are used without asking:
+ *
+ * - A sign-in that started before the latest sign-out, or that didn't ask the user to pick while a sign-out
+ *   was waiting for that, signs the tab out instead. Signing in again for the tab's own account must return
+ *   that account.
+ * - A tab that hasn't signed in continues with the only account cached, if the user picked it since the
+ *   latest sign-out or there hasn't been one. With several, the user picks: MSAL documents that its list of
+ *   accounts has no order, and the active account is only the one another tab chose last.
  */
 export function resolvePageAccount(result) {
+  const signOut = readSignOut();
+
+  // Whether the sign-out the tab's account was chosen after is still the latest. Never true when either was
+  // unreadable, as there's then nothing to compare.
+  const current = (latest) => signOut.known && latest !== undefined && latest === signOut.latest;
+
   const pin = (account) => {
     pageAccountId = account.homeAccountId;
-    setTabAccountId(pageAccountId);
+    setTabAccountId(pageAccountId, signOut.known ? signOut.latest : undefined);
     return "account";
   };
 
-  // A sign-in in this tab chooses its account.
+  const signedOut = (reason = true) => {
+    setTabSignedOut(reason);
+    return reason === "mismatch" ? "mismatch" : "removed";
+  };
+
+  // A sign-in in this tab.
   if (result?.account) {
+    const redirect = tabRedirect();
+
+    if (!acceptSignIn(redirect, result.account, signOut, current)) {
+      // Signing in again for the tab's own account, after no newer sign-out, returned a different account.
+      const mismatch =
+        redirect?.known && signOut.known && redirect.signOut === signOut.latest && redirect.account &&
+        redirect.account !== result.account.homeAccountId;
+
+      return signedOut(mismatch ? "mismatch" : true);
+    }
+
+    // Without a readable record when it started and when it returned, it can't be tied to the latest
+    // sign-out, so the account is used only by this page and isn't trusted after a reload or by other tabs.
+    if (!redirect?.known || !signOut.known) {
+      pageAccountId = result.account.homeAccountId;
+      setTabAccountId(pageAccountId, undefined);
+      return "account";
+    }
+
+    if (redirect.picker && signOut.latest !== null) {
+      recordChosen(result.account.homeAccountId, signOut.latest);
+    }
+
     return pin(result.account);
   }
 
-  if (tabSignedOut()) {
-    return "removed";
+  const reason = tabSignedOut();
+
+  if (reason) {
+    return reason === "mismatch" ? "mismatch" : "removed";
   }
 
   const previous = tabAccountId();
@@ -47,24 +99,48 @@ export function resolvePageAccount(result) {
   if (previous) {
     const account = msalInstance.getAccount({ homeAccountId: previous });
 
-    if (account) {
-      return pin(account);
-    }
-
-    setTabSignedOut();
-    return "removed";
+    return account && current(tabAccountSignOut()) ? pin(account) : signedOut();
   }
 
-  // A tab that hasn't signed in continues the browser's session, as a new tab does, but only when one
-  // account is signed in. With several, MSAL's active account is just the one another tab signed in with
-  // last, such as an elevated account, so the user picks.
   const accounts = msalInstance.getAllAccounts();
 
-  if (accounts.length === 1) {
-    return pin(accounts[0]);
+  if (accounts.length > 1) {
+    return "choose";
   }
 
-  return accounts.length > 0 ? "choose" : "none";
+  if (accounts.length === 1) {
+    const [account] = accounts;
+    const picked = signOut.known && (signOut.latest === null || signOut.chosen.includes(account.homeAccountId));
+
+    return picked ? pin(account) : "choose";
+  }
+
+  return "none";
+}
+
+// Whether to accept the account a redirect from this tab signed in, from how it started (see signInStarted).
+function acceptSignIn(redirect, account, signOut, current) {
+  // Without a record of how it started, accept it only if there's never been a sign-out to protect.
+  if (!redirect) {
+    return signOut.known && signOut.latest === null;
+  }
+
+  // Without a readable sign-out record, then or now, only an account the user picked.
+  if (!redirect.known || !signOut.known) {
+    return redirect.picker;
+  }
+
+  // Started before the latest sign-out.
+  if (redirect.signOut !== signOut.latest) {
+    return false;
+  }
+
+  // Signing in again for the tab's own account.
+  if (redirect.account) {
+    return redirect.account === account.homeAccountId && current(tabAccountSignOut());
+  }
+
+  return redirect.picker || redirect.settled;
 }
 
 export function getPageAccountId() {

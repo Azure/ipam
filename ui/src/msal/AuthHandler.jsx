@@ -10,6 +10,7 @@ import {
 
 import { loginRequest } from "./authConfig";
 import { setTabAccountId, signedInFor, signInFailed, signInStarted } from "./signInRedirect";
+import { recordSignOut } from "./signOutRecord";
 import { getAccount, getPageAccountId, registerAuthHandlers } from "./tokenService";
 
 const isInteractive = (event) =>
@@ -70,9 +71,10 @@ function AuthHandler({ onError, onSignedOut }) {
           }
           break;
 
+        // MSAL reports the request a redirect starts with, which tells the page it returns to how it started.
         case EventType.ACQUIRE_TOKEN_START:
           if (event.interactionType === InteractionType.Redirect) {
-            signInStarted(event.payload?.scopes);
+            signInStarted(event.payload);
           }
           break;
 
@@ -100,9 +102,10 @@ function AuthHandler({ onError, onSignedOut }) {
 
         // Once this tab starts signing out, its account is gone whether or not MSAL reaches Microsoft
         // Entra ID, so there's no session left for another tab's sign-out to end. The other tabs are told,
-        // and this tab no longer has an account to come back to.
+        // this tab no longer has an account to come back to, and the next sign-in asks which account to use.
         case EventType.LOGOUT_START:
           signingOutRef.current = true;
+          recordSignOut();
           setTabAccountId(null);
           signOutChannel.postMessage("signedOut");
           break;

@@ -44,9 +44,10 @@ export const loginRequest = {
   extraScopesToConsent: ["openid", "profile", "offline_access", "User.Read", "Directory.Read.All"]
 };
 
-// Signing in without an account to continue with, which asks the user to pick one with Microsoft Entra
-// ID's account picker, so single sign-on can't continue with another account they're signed in with,
-// such as an elevated one, without them choosing it.
+// Asks the user to pick the account on Microsoft Entra ID's account picker, where single sign-on could
+// otherwise continue with an account they didn't choose, such as an elevated one still signed in after they
+// signed out of another. Without a prompt, Microsoft Entra ID signs in the only account signed in, and shows
+// the picker itself when there are several.
 export const selectAccountRequest = {
   ...loginRequest,
   prompt: "select_account",

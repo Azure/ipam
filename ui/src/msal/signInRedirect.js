@@ -1,3 +1,5 @@
+import { readSignOut } from "./signOutRecord";
+
 // The sign-ins this tab has started with a redirect to Microsoft Entra ID, kept in sessionStorage so the
 // pages that come back can tell:
 //
@@ -10,8 +12,13 @@
 //   without end.
 // - account: the home account ID this tab signed in with, so the tab keeps it when Azure IPAM reloads the
 //   page, such as after a restart, even if another tab has since signed in with a different account.
-// - signedOut: the tab's account was signed out elsewhere. It stays signed out, even across reloads and if
-//   another tab signs in, until the user signs in from this tab and picks the account.
+// - accountSignOut: the latest sign-out from Azure IPAM (see signOutRecord.js) when the tab chose its account.
+//   A later sign-out ends the account, even if MSAL has cached it again since.
+// - signedOut: the tab's account was signed out elsewhere, or "mismatch" when signing in again for it returned
+//   a different account. It stays signed out, even across reloads and if another tab signs in, until the
+//   user signs in from this tab and picks the account.
+// - redirect: how the latest redirect from this tab started, so the page it returns to can tell whether to
+//   accept the account it signed in (see resolvePageAccount in tokenService.js).
 const KEY = "ipam.signIn";
 const OIDC_SCOPES = new Set(["openid", "profile", "offline_access"]);
 
@@ -80,11 +87,29 @@ export function abandonedSignIn() {
   return returned && !response;
 }
 
-export function signInStarted(scopes) {
+// A redirect is leaving this tab with request, the request MSAL reports when it starts. Records how it started:
+// the latest sign-out it followed, whether no sign-out was waiting for an account to be picked, whether it asks
+// the user to pick, and for signing in again, the account it's for.
+export function signInStarted(request) {
   const state = read();
-  const key = resourceKey(scopes);
+  const key = resourceKey(request?.scopes);
+  const signOut = readSignOut();
 
-  write({ ...state, awaitingReturn: true, current: key, resources: { ...state.resources, [key]: Date.now() } });
+  const redirect = {
+    known: signOut.known,
+    signOut: signOut.latest,
+    settled: signOut.settled,
+    picker: request?.prompt === "select_account",
+    account: request?.account?.homeAccountId ?? null,
+  };
+
+  write({
+    ...state,
+    awaitingReturn: true,
+    current: key,
+    resources: { ...state.resources, [key]: Date.now() },
+    redirect,
+  });
 }
 
 // The redirect failed to start, the user came back with Back, or Microsoft Entra ID returned an error.
@@ -119,32 +144,43 @@ export function signedInFor(scopes) {
 
 // The user chose to sign in again. The tab keeps its account, and stays signed out if it was.
 export function clearSignIns() {
-  const { account, signedOut } = read();
+  const { account, accountSignOut, signedOut } = read();
 
-  write({ ...EMPTY, account, signedOut });
+  write({ ...EMPTY, account, accountSignOut, signedOut });
 }
 
 export function tabAccountId() {
   return read().account;
 }
 
+// The latest sign-out when the tab chose its account. Missing when it was chosen without a readable record.
+export function tabAccountSignOut() {
+  return read().accountSignOut;
+}
+
 export function tabSignedOut() {
   return read().signedOut;
 }
 
-// The account the tab signed in with, which also ends it being signed out, or null once it signs out itself.
-export function setTabAccountId(homeAccountId) {
-  const state = read();
-
-  if (state.account !== homeAccountId || state.signedOut) {
-    write({ ...state, account: homeAccountId, signedOut: false });
-  }
+export function tabRedirect() {
+  return read().redirect ?? null;
 }
 
-export function setTabSignedOut() {
+// The account the tab signed in with, and the latest sign-out at the time, which also ends it being signed out.
+// Null once it signs out itself.
+export function setTabAccountId(homeAccountId, accountSignOut) {
   const state = read();
 
-  if (!state.signedOut) {
-    write({ ...state, signedOut: true });
+  write({ ...state, account: homeAccountId, accountSignOut, signedOut: false });
+}
+
+// The tab's account was signed out elsewhere (true), or signing in again for it returned a different
+// account ("mismatch"). It stays that way, across reloads and if another tab signs in, until the user
+// signs in from this tab and picks the account.
+export function setTabSignedOut(reason = true) {
+  const state = read();
+
+  if (state.signedOut !== reason) {
+    write({ ...state, signedOut: reason });
   }
 }

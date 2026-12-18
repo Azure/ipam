@@ -61,7 +61,7 @@ function App() {
   // The tab stays signed out across reloads, until the user signs in from it.
   useEffect(() => {
     if (signedOut) {
-      setTabSignedOut();
+      setTabSignedOut(signedOut);
     }
   }, [signedOut]);
 
@@ -92,6 +92,9 @@ function App() {
         switch (resolvePageAccount(result)) {
           case "removed":
             setSignedOut(true);
+            break;
+          case "mismatch":
+            setSignedOut("mismatch");
             break;
           case "choose":
             instance.loginRedirect(selectAccountRequest).catch(setSignInError);

@@ -54,14 +54,20 @@ const PROMPTS = {
     message: "You signed out of Azure IPAM in another window or tab. Please sign in again to continue.",
     action: "Sign in",
   },
+  mismatch: {
+    title: "Account mismatch",
+    message: "Microsoft Entra ID authenticated a different account than the one in use in this window. Please select an account to continue using Azure IPAM.",
+    action: "Select account",
+  },
 };
 
 /**
  * Shown in place of the app when signing in fails, either when Microsoft Entra ID returns an error
  * from sign-in or when signing in again during a session can't start, instead of a redirect that
  * would repeat it. Microsoft's error text is meant for administrators, so it's kept in a separate
- * box below a message for the user. A user who leaves Microsoft Entra ID without signing in, or who
- * signed out in another tab, sees only a prompt to sign in again.
+ * box below a message for the user. A user who leaves Microsoft Entra ID without signing in, who
+ * signed out in another tab, or who signed in again for this window as a different account (signedOut
+ * is "mismatch"), sees only a prompt to sign in again.
  */
 function SignInError({ error, signedOut = false }) {
   const { instance } = useMsal();
@@ -71,11 +77,13 @@ function SignInError({ error, signedOut = false }) {
   const errorMessage = error?.errorMessage || error?.message || "";
   const details = errorMessage ? `${errorCode}\n${errorMessage}` : errorCode;
   const transient = TRANSIENT_ERRORS.has(errorCode);
-  const prompt = signedOut
-    ? PROMPTS.signedOut
-    : errorCode === BrowserAuthErrorCodes.userCancelled
-      ? PROMPTS.canceled
-      : null;
+  const prompt = signedOut === "mismatch"
+    ? PROMPTS.mismatch
+    : signedOut
+      ? PROMPTS.signedOut
+      : errorCode === BrowserAuthErrorCodes.userCancelled
+        ? PROMPTS.canceled
+        : null;
 
   useEffect(() => {
     if (!copyState) {
@@ -110,7 +118,7 @@ function SignInError({ error, signedOut = false }) {
     clearSignIns();
 
     if (signedOut) {
-      signInStarted(selectAccountRequest.scopes);
+      signInStarted(selectAccountRequest);
       instance.loginRedirect(selectAccountRequest).catch((e) => {
         console.error(e);
         signInFailed();
