@@ -21,8 +21,10 @@ let handlers = {};
  * The page keeps that account even if another tab makes a different account active in the storage tabs
  * share, and the tab keeps it across reloads, so each tab stays signed in as the account it signed in
  * with and a page never requests tokens as an account the user didn't choose. A tab that was signed out
- * stays signed out until the user signs in from it, even if another tab signs in. Microsoft documents
- * that MSAL's list of accounts has no order, so with several accounts and no choice made, the user picks.
+ * stays signed out until the user signs in from it, even if another tab signs in. A tab that hasn't
+ * signed in continues with the only account signed in, and with several, the user picks: Microsoft
+ * documents that MSAL's list of accounts has no order, and the active account is only the one another
+ * tab chose last.
  */
 export function resolvePageAccount(result) {
   const pin = (account) => {
@@ -53,12 +55,13 @@ export function resolvePageAccount(result) {
     return "removed";
   }
 
-  // A tab that hasn't signed in continues the browser's session, as a new tab does.
+  // A tab that hasn't signed in continues the browser's session, as a new tab does, but only when one
+  // account is signed in. With several, MSAL's active account is just the one another tab signed in with
+  // last, such as an elevated account, so the user picks.
   const accounts = msalInstance.getAllAccounts();
-  const account = msalInstance.getActiveAccount() ?? (accounts.length === 1 ? accounts[0] : null);
 
-  if (account) {
-    return pin(account);
+  if (accounts.length === 1) {
+    return pin(accounts[0]);
   }
 
   return accounts.length > 0 ? "choose" : "none";
