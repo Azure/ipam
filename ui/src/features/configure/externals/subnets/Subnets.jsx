@@ -49,27 +49,26 @@ const Subnets = (props) => {
 
   // Column definitions for AG Grid
   const columns = useMemo(() => [
-    { field: "name", headerName: "Name", flex: 0.5 },
-    { field: "desc", headerName: "Description", flex: 1 },
+    { field: "name", headerName: "Name", flex: 10 },
+    { field: "desc", headerName: "Description", flex: 20 },
     {
       field: "pool",
       headerName: "Pool",
       minWidth: 90,
       maxWidth: 90,
+      resizable: false,
       cellDataType: 'boolean'
     },
     {
       field: "endpoints",
       headerName: "Endpoints",
-      // Flex respects min and max widths, so this holds at 120 however the grid's widths are reset or restored.
-      minWidth: 120,
-      maxWidth: 120,
+      flex: 4,
       cellDataType: 'number',
       valueGetter: (params) => params.data?.endpoints?.length ?? 0,
       filter: 'agNumberColumnFilter',
       filterParams: countFilterParams
     },
-    { field: "cidr", headerName: "Address Range", flex: 0.30 },
+    { field: "cidr", headerName: "Address Range", flex: 6 },
   ], []);
 
   // Extra menu items for Add/Edit/Delete/Manage actions

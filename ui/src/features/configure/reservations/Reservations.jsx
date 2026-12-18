@@ -238,13 +238,13 @@ const Reservations = () => {
   const dispatch = useDispatch();
 
   const columns = useMemo(() => [
-    { field: "cidr", headerName: "CIDR", flex: 0.5 },
-    { field: "createdBy", headerName: "Created By", flex: 1 },
-    { field: "desc", headerName: "Description", flex: 1.5 },
+    { field: "cidr", headerName: "CIDR", flex: 10 },
+    { field: "createdBy", headerName: "Created By", flex: 20 },
+    { field: "desc", headerName: "Description", flex: 30 },
     {
       field: "createdAt",
       headerName: "Creation Date",
-      flex: 0.75,
+      flex: 15,
       valueFormatter: (params) => params.value ? dayjs(params.value).format('lll') : null,
       filter: 'agDateColumnFilter',
       filterParams: {
@@ -261,7 +261,7 @@ const Reservations = () => {
     {
       field: "settledAt",
       headerName: "Settled Date",
-      flex: 0.75,
+      flex: 15,
       hide: true,
       valueFormatter: (params) => params.value ? dayjs(params.value).format('lll') : null,
       filter: 'agDateColumnFilter',
@@ -276,7 +276,7 @@ const Reservations = () => {
         }
       }
     },
-    { field: "settledBy", headerName: "Settled By", flex: 1, hide: true },
+    { field: "settledBy", headerName: "Settled By", flex: 20, hide: true },
     {
       field: "status",
       headerName: "Status",

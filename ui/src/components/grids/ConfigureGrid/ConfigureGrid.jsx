@@ -6,6 +6,7 @@ import { SpinnerDotted } from 'spinners-react';
 
 import '../agGridSetup';
 import { gridThemeNoBorder } from '../gridTheme';
+import { DEFAULT_FLEX, keepGridFilled } from '../gridColumns';
 
 // ============================================================================
 // Combined Overlay Component (AG Grid v35+)
@@ -132,7 +133,7 @@ const ConfigureGrid = ({
     return columnDefs.map(col => ({
       field: col.name || col.field,
       headerName: col.header || col.headerName,
-      flex: col.defaultFlex || col.flex || 1,
+      flex: col.defaultFlex || col.flex || DEFAULT_FLEX,
       minWidth: col.minWidth,
       maxWidth: col.maxWidth,
       sortable: col.sortable !== false,
@@ -223,6 +224,9 @@ const ConfigureGrid = ({
         // Simplified grid - no advanced features
         suppressMovableColumns={true}
         suppressColumnVirtualisation={true}
+        onColumnResized={keepGridFilled}
+        onDisplayedColumnsChanged={keepGridFilled}
+        onDragStarted={keepGridFilled}
         {...gridOptions}
       />
     </div>

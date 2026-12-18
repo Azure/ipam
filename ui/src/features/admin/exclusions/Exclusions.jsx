@@ -110,11 +110,11 @@ export default function Exclusions() {
   const unchanged = isEqual(selected, loadedExclusions);
 
   const columns = useMemo(() => [
-    { field: "name", headerName: "Subscription Name", flex: 1 },
-    { field: "subscriptionId", headerName: "Subscription ID", flex: 1 },
-    { field: "type", headerName: "Subscription Type", flex: 0.75 },
-    { field: "managementGroupName", headerName: "Management Group Name", flex: 0.75 },
-    { field: "managementGroupId", headerName: "Management Group ID", flex: 0.75, hide: true }
+    { field: "name", headerName: "Subscription Name", flex: 20 },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 20 },
+    { field: "type", headerName: "Subscription Type", flex: 15 },
+    { field: "managementGroupName", headerName: "Management Group Name", flex: 15 },
+    { field: "managementGroupId", headerName: "Management Group ID", flex: 15, hide: true }
   ], []);
 
   const gridData = useMemo(() => {

@@ -57,9 +57,9 @@ const GridBody = styled("div")({
 });
 
 const columns = [
-  { name: "name", header: "Name", defaultFlex: 1 },
-  { name: "parentSpace", header: "Parent Space", defaultFlex: 1 },
-  { name: "cidr", header: "CIDR", defaultFlex: 0.75 },
+  { name: "name", header: "Name", defaultFlex: 20 },
+  { name: "parentSpace", header: "Parent Space", defaultFlex: 20 },
+  { name: "cidr", header: "CIDR", defaultFlex: 15 },
 ];
 
 export default function Blocks(props) {

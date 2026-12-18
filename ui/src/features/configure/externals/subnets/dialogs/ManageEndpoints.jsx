@@ -57,7 +57,7 @@ import {
   getAdminStatus
 } from "@/app/slices/ipamSlice";
 
-import { gridTheme, useSavedView } from "@/components/grids";
+import { ACTIONS_COLUMN_FIELD, gridTheme, keepGridFilled, useSavedView } from "@/components/grids";
 
 import {
   findFreeAddresses
@@ -376,11 +376,11 @@ export default function ManageEndpoints(props) {
 
   // AG Grid column definitions
   const columns = useMemo(() => [
-    { field: "name", headerName: "Name", flex: 0.5 },
-    { field: "desc", headerName: "Description", flex: 1 },
-    { field: "ip", headerName: "IP Address", flex: 0.30 },
+    { field: "name", headerName: "Name", flex: 10 },
+    { field: "desc", headerName: "Description", flex: 20 },
+    { field: "ip", headerName: "IP Address", flex: 6 },
     {
-      field: "actions",
+      field: ACTIONS_COLUMN_FIELD,
       headerName: "",
       headerComponent: () => <HeaderMenu />,
       width: 50,
@@ -1080,6 +1080,9 @@ export default function ManageEndpoints(props) {
                 initialState={initialState}
                 onGridReady={onGridReady}
                 onGridPreDestroyed={onGridPreDestroyed}
+                onColumnResized={keepGridFilled}
+                onDisplayedColumnsChanged={keepGridFilled}
+                onDragStarted={keepGridFilled}
                 loading={sending || !endpoints || refreshing}
                 overlayComponent={CombinedOverlay}
               />

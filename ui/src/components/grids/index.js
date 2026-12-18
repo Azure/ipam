@@ -22,6 +22,9 @@ export { ConfigureGrid } from './ConfigureGrid';
 // Saved views
 export { useSavedView, isUsableView } from './useSavedView';
 
+// Column rules
+export { ACTIONS_COLUMN_FIELD, DEFAULT_FLEX, canGrow, isAlwaysShown, keepGridFilled } from './gridColumns';
+
 // Theme
 export { gridTheme, gridThemeNoBorder, GRID_BORDER_COLORS } from './gridTheme';
 

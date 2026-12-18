@@ -124,15 +124,15 @@ const Associations = () => {
 
   // Column definitions for AG Grid
   const columns = useMemo(() => [
-    { field: "name", headerName: "Name", flex: 1, tooltip: refusalTooltip },
-    { field: "type", headerName: "Type", flex: 0.45, tooltip: refusalTooltip },
-    { field: "resourceGroup", headerName: "Resource Group", flex: 1, tooltip: refusalTooltip },
-    { field: "subscriptionName", headerName: "Subscription Name", flex: 1, tooltip: refusalTooltip },
-    { field: "subscriptionId", headerName: "Subscription ID", flex: 1, hide: true, tooltip: refusalTooltip },
+    { field: "name", headerName: "Name", flex: 20, tooltip: refusalTooltip },
+    { field: "type", headerName: "Type", flex: 9, tooltip: refusalTooltip },
+    { field: "resourceGroup", headerName: "Resource Group", flex: 20, tooltip: refusalTooltip },
+    { field: "subscriptionName", headerName: "Subscription Name", flex: 20, tooltip: refusalTooltip },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 20, hide: true, tooltip: refusalTooltip },
     {
       field: "prefixes",
       headerName: "Prefixes",
-      flex: 0.75,
+      flex: 15,
       tooltip: refusalTooltip,
       valueGetter: (params) => {
         const value = params.data?.prefixes;

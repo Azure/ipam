@@ -198,9 +198,9 @@ export default function Admins() {
       cellRenderer: RenderType,
       cellStyle: { display: "flex", alignItems: "center", justifyContent: "center" }
     },
-    { field: "name", headerName: "Name", flex: 0.5, filter: true },
-    { field: "email", headerName: "Email", flex: 1, filter: true, valueFormatter: (params) => params.value || "N/A" },
-    { field: "id", headerName: "Object ID", flex: 0.75, filter: true }
+    { field: "name", headerName: "Name", flex: 10, filter: true },
+    { field: "email", headerName: "Email", flex: 20, filter: true, valueFormatter: (params) => params.value || "N/A" },
+    { field: "id", headerName: "Object ID", flex: 15, filter: true }
   ], []);
 
   const actionsCellRenderer = useCallback((params) => {

@@ -16,7 +16,6 @@ export const DataGridContext = createContext({
   resetConfig: () => {},
 
   // Column management
-  columnDefs: [],
   toggleColumnVisibility: () => {},
 
   // Grid reference

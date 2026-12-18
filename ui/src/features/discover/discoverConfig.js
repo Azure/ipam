@@ -91,7 +91,7 @@ export const spaces = {
     {
       field: "name",
       headerName: "Space Name",
-      flex: 0.85,
+      flex: 17,
       cellRenderer: DrillDownCellRenderer,
       cellRendererParams: {
         targets: [
@@ -109,23 +109,23 @@ export const spaces = {
     {
       field: "utilization",
       headerName: "Utilization",
-      flex: 0.5,
+      flex: 10,
       filter: 'agNumberColumnFilter',
       filterParams: utilizationFilterParams,
       cellRenderer: ProgressCellRenderer
     },
-    { field: "desc", headerName: "Description", flex: 1.00 },
+    { field: "desc", headerName: "Description", flex: 20 },
     {
       field: "size",
       headerName: "Total IP's",
-      flex: 0.45,
+      flex: 9,
       filter: 'agNumberColumnFilter',
       filterParams: countFilterParams
     },
     {
       field: "used",
       headerName: "Allocated IP's",
-      flex: 0.45,
+      flex: 9,
       filter: 'agNumberColumnFilter',
       filterParams: countFilterParams
     },
@@ -157,7 +157,7 @@ export const blocks = {
     {
       field: "name",
       headerName: "Block Name",
-      flex: 0.85,
+      flex: 17,
       cellRenderer: DrillDownCellRenderer,
       cellRendererParams: {
         targets: [
@@ -169,27 +169,27 @@ export const blocks = {
     {
       field: "utilization",
       headerName: "Utilization",
-      flex: 0.5,
+      flex: 10,
       filter: 'agNumberColumnFilter',
       filterParams: utilizationFilterParams,
       cellRenderer: ProgressCellRenderer
     },
-    { field: "parentSpace", headerName: "Space", flex: 0.85 },
+    { field: "parentSpace", headerName: "Space", flex: 17 },
     {
       field: "size",
       headerName: "Total IP's",
-      flex: 0.4,
+      flex: 8,
       filter: 'agNumberColumnFilter',
       filterParams: countFilterParams
     },
     {
       field: "used",
       headerName: "Allocated IP's",
-      flex: 0.45,
+      flex: 9,
       filter: 'agNumberColumnFilter',
       filterParams: countFilterParams
     },
-    { field: "cidr", headerName: "CIDR Block", flex: 0.50 },
+    { field: "cidr", headerName: "CIDR Block", flex: 10 },
   ],
   detailsMap: {
     showProgress: true,
@@ -219,7 +219,7 @@ export const vnets = {
     {
       field: "name",
       headerName: "vNet Name",
-      flex: 0.85,
+      flex: 17,
       cellRenderer: DrillDownCellRenderer,
       cellRendererParams: {
         targets: [
@@ -230,7 +230,7 @@ export const vnets = {
     {
       field: "utilization",
       headerName: "Utilization",
-      flex: 0.5,
+      flex: 10,
       filter: 'agNumberColumnFilter',
       filterParams: utilizationFilterParams,
       cellRenderer: ProgressCellRenderer
@@ -238,7 +238,7 @@ export const vnets = {
     {
       field: "parentSpaces",
       headerName: "Space",
-      flex: 0.75,
+      flex: 15,
       valueGetter: containerValueGetter,
       filterValueGetter: containerFilterValueGetter,
       filterParams: containerFilterParams
@@ -246,32 +246,32 @@ export const vnets = {
     {
       field: "parentBlocks",
       headerName: "Block",
-      flex: 0.75,
+      flex: 15,
       valueGetter: containerValueGetter,
       filterValueGetter: containerFilterValueGetter,
       filterParams: containerFilterParams
     },
-    { field: "resourceGroup", headerName: "Resource Group", flex: 0.75, hide: true },
-    { field: "subscriptionName", headerName: "Subscription Name", flex: 0.85, hide: true },
-    { field: "subscriptionId", headerName: "Subscription ID", flex: 0.85, hide: true },
+    { field: "resourceGroup", headerName: "Resource Group", flex: 15, hide: true },
+    { field: "subscriptionName", headerName: "Subscription Name", flex: 17, hide: true },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 17, hide: true },
     {
       field: "size",
       headerName: "Total IP's",
-      flex: 0.45,
+      flex: 9,
       filter: 'agNumberColumnFilter',
       filterParams: countFilterParams
     },
     {
       field: "used",
       headerName: "Allocated IP's",
-      flex: 0.45,
+      flex: 9,
       filter: 'agNumberColumnFilter',
       filterParams: countFilterParams
     },
     {
       field: "prefixes",
       headerName: "Address Space",
-      flex: 0.75,
+      flex: 15,
       valueGetter: (params) => {
         const value = params.data?.prefixes;
         return Array.isArray(value) ? value.join(", ") : "";
@@ -313,7 +313,7 @@ export const subnets = {
     {
       field: "name",
       headerName: "Subnet Name",
-      flex: 0.85,
+      flex: 17,
       cellRenderer: DrillDownCellRenderer,
       cellRendererParams: {
         targets: [
@@ -335,30 +335,30 @@ export const subnets = {
     {
       field: "utilization",
       headerName: "Utilization",
-      flex: 0.5,
+      flex: 10,
       filter: 'agNumberColumnFilter',
       filterParams: utilizationFilterParams,
       cellRenderer: ProgressCellRenderer
     },
-    { field: "vnetName", headerName: "Parent vNet", flex: 0.85 },
-    { field: "resourceGroup", headerName: "Resource Group", flex: 0.75, hide: true },
-    { field: "subscriptionName", headerName: "Subscription Name", flex: 0.75, hide: true },
-    { field: "subscriptionId", headerName: "Subscription ID", flex: 0.75, hide: true },
+    { field: "vnetName", headerName: "Parent vNet", flex: 17 },
+    { field: "resourceGroup", headerName: "Resource Group", flex: 15, hide: true },
+    { field: "subscriptionName", headerName: "Subscription Name", flex: 15, hide: true },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 15, hide: true },
     {
       field: "size",
       headerName: "Total IP's",
-      flex: 0.45,
+      flex: 9,
       filter: 'agNumberColumnFilter',
       filterParams: countFilterParams
     },
     {
       field: "used",
       headerName: "Assigned IP's",
-      flex: 0.45,
+      flex: 9,
       filter: 'agNumberColumnFilter',
       filterParams: countFilterParams
     },
-    { field: "prefix", headerName: "Address Space", flex: 0.50 },
+    { field: "prefix", headerName: "Address Space", flex: 10 },
   ],
   detailsMap: {
     showProgress: true,
@@ -394,7 +394,7 @@ export const vhubs = {
     {
       field: "name",
       headerName: "vHub Name",
-      flex: 0.6,
+      flex: 12,
       cellRenderer: DrillDownCellRenderer,
       cellRendererParams: {
         targets: [
@@ -410,11 +410,11 @@ export const vhubs = {
         ]
       }
     },
-    { field: "vwanName", headerName: "Parent vWAN", flex: 0.6 },
+    { field: "vwanName", headerName: "Parent vWAN", flex: 12 },
     {
       field: "parentSpaces",
       headerName: "Space",
-      flex: 0.6,
+      flex: 12,
       valueGetter: containerValueGetter,
       filterValueGetter: containerFilterValueGetter,
       filterParams: containerFilterParams
@@ -422,18 +422,18 @@ export const vhubs = {
     {
       field: "parentBlocks",
       headerName: "Block",
-      flex: 0.6,
+      flex: 12,
       valueGetter: containerValueGetter,
       filterValueGetter: containerFilterValueGetter,
       filterParams: containerFilterParams
     },
-    { field: "subscriptionName", headerName: "Subscription Name", flex: 0.75, hide: true },
-    { field: "subscriptionId", headerName: "Subscription ID", flex: 0.75, hide: true },
-    { field: "resourceGroup", headerName: "Resource Group", flex: 0.75 },
+    { field: "subscriptionName", headerName: "Subscription Name", flex: 15, hide: true },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 15, hide: true },
+    { field: "resourceGroup", headerName: "Resource Group", flex: 15 },
     {
       field: "prefixes",
       headerName: "Address Space",
-      flex: 0.35,
+      flex: 7,
       valueGetter: (params) => {
         const value = params.data?.prefixes;
         return Array.isArray(value) ? value.toString() : "";
@@ -474,7 +474,7 @@ export const endpoints = {
     {
       field: "name",
       headerName: "Endpoint Name",
-      flex: 0.75,
+      flex: 15,
       cellRenderer: InfoCellRenderer,
       cellRendererParams: {
         condition: (data) => data?.metadata?.orphaned,
@@ -485,22 +485,22 @@ export const endpoints = {
     {
       field: "vnetName",
       headerName: "Parent Network",
-      flex: 0.75,
+      flex: 15,
       valueFormatter: naValueFormatter
     },
     {
       field: "subnetName",
       headerName: "Parent Subnet",
-      flex: 0.75,
+      flex: 15,
       valueFormatter: naValueFormatter
     },
-    { field: "resourceGroup", headerName: "Resource Group", flex: 0.75 },
-    { field: "subscriptionName", headerName: "Subscription Name", flex: 0.75, hide: true },
-    { field: "subscriptionId", headerName: "Subscription ID", flex: 0.75, hide: true },
+    { field: "resourceGroup", headerName: "Resource Group", flex: 15 },
+    { field: "subscriptionName", headerName: "Subscription Name", flex: 15, hide: true },
+    { field: "subscriptionId", headerName: "Subscription ID", flex: 15, hide: true },
     {
       field: "privateIp",
       headerName: "Private IP",
-      flex: 0.35,
+      flex: 7,
       valueFormatter: naValueFormatter
     },
   ],

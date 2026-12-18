@@ -4,7 +4,7 @@ import { useSnackbar } from "notistack";
 
 import { isEqual, pick } from "lodash-es";
 
-import { SELECTION_COLUMN_ID } from "ag-grid-community";
+import { canGrow, DEFAULT_FLEX, isAlwaysShown } from "./gridColumns";
 
 import {
   selectViewSetting,
@@ -79,26 +79,61 @@ const fitLayout = (layout, columnDefs) => {
 };
 
 /**
- * A saved layout with the columns the user can't hide shown: AG Grid's selection checkbox column,
- * and any column whose definition sets lockVisible. A layout saved before a column was locked, or
- * while the menu still listed the selection column, can hide one, and the user would have no way
- * to show it again.
+ * A saved layout's column sizes, with each column it doesn't size given the size its definition
+ * gives it, such as a column added since. A grid opened on a layout gives such a column AG Grid's
+ * default width, while one the layout is loaded into leaves it as it is, so a layout that sizes only
+ * some columns would otherwise look different each way, and could overflow the grid.
  */
-const showLockedColumns = (layout, columnDefs) => {
+const fitSizing = (layout, columnDefs) => {
+  const sized = layout.columnSizing?.columnSizingModel;
+
+  if (!sized) return layout;
+
+  const unsized = columnDefs.filter((colDef) => colDef.field && !sized.some((entry) => entry.colId === colDef.field));
+
+  if (unsized.length === 0) return layout;
+
+  const sizeOf = (colDef) => (colDef.flex == null && colDef.width != null
+    ? { width: colDef.width }
+    : { flex: colDef.flex ?? colDef.initialFlex ?? DEFAULT_FLEX });
+
+  return {
+    ...layout,
+    columnSizing: { columnSizingModel: [...sized, ...unsized.map((colDef) => ({ colId: colDef.field, ...sizeOf(colDef) }))] },
+  };
+};
+
+/**
+ * A saved layout's hidden columns, fitted to what the grid allows. A column that's always shown,
+ * such as the selection checkbox column, is shown even when the layout hides it. A layout that hides
+ * every column that can grow gets the grid's default hidden columns instead, as its columns couldn't
+ * fill the grid. A layout breaks these rules when it was saved before a rule applied, or through the
+ * API, which doesn't know any grid's columns.
+ */
+const fitVisibility = (layout, columnDefs) => {
   const hidden = layout.columnVisibility?.hiddenColIds;
 
   if (!hidden) return layout;
 
-  const locked = new Set([
-    SELECTION_COLUMN_ID,
-    ...columnDefs.filter((colDef) => colDef.lockVisible).map((colDef) => colDef.field),
-  ]);
-  const shown = hidden.filter((colId) => !locked.has(colId));
+  // The selection checkbox column isn't among the definitions, so an unknown column is looked up by its ID.
+  const colDefFor = (colId) => columnDefs.find((colDef) => colDef.field === colId) ?? { colId };
+  const shown = hidden.filter((colId) => !isAlwaysShown(colDefFor(colId)));
+  const thatCanGrow = columnDefs.filter(canGrow).map((colDef) => colDef.field);
+
+  if (thatCanGrow.length > 0 && thatCanGrow.every((field) => shown.includes(field))) {
+    // Listed rather than left out, as a grid that's already open would otherwise show every column.
+    const hiddenByDefault = columnDefs.filter((colDef) => colDef.hide).map((colDef) => colDef.field);
+
+    return { ...layout, columnVisibility: { hiddenColIds: hiddenByDefault } };
+  }
 
   if (shown.length === hidden.length) return layout;
 
   return { ...layout, columnVisibility: { hiddenColIds: shown } };
 };
+
+// A saved layout fitted to the current column definitions and to what the grid allows.
+const fitToColumns = (layout, columnDefs) => [fitLayout, fitSizing, fitVisibility].reduce((fitted, fit) => fit(fitted, columnDefs), layout);
 
 /**
  * Saves, loads and resets the layout of an AG Grid table, persisted in the user's view settings
@@ -120,7 +155,7 @@ export function useSavedView({ gridRef, viewSettingKey, columnDefs }) {
   const viewSetting = useSelector((state) => selectViewSetting(state, viewSettingKey));
 
   const savedLayout = useMemo(
-    () => (isUsableView(viewSetting) ? showLockedColumns(fitLayout(toLayout(viewSetting), columnDefs), columnDefs) : undefined),
+    () => (isUsableView(viewSetting) ? fitToColumns(toLayout(viewSetting), columnDefs) : undefined),
     [viewSetting, columnDefs]
   );
   const hasSavedView = savedLayout !== undefined;
@@ -156,6 +191,9 @@ export function useSavedView({ gridRef, viewSettingKey, columnDefs }) {
       // setState resets every section it isn't given, so the rest of the grid's state is left as it is.
       const unrelated = Object.keys(api.getState()).filter((key) => key !== "version" && !LAYOUT_SECTIONS.includes(key));
 
+      // setState leaves a column a layout doesn't mention as it is, such as at a width the user
+      // dragged it to, so columns go back to their definitions first, as when the grid opens.
+      api.resetColumnState();
       api.setState(savedLayout, unrelated);
       appliedRef.current = true;
 

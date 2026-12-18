@@ -52,8 +52,8 @@ const GridBody = styled("div")({
 });
 
 const columns = [
-  { name: "name", header: "Name", defaultFlex: 0.5 },
-  { name: "desc", header: "Description", defaultFlex: 1 },
+  { name: "name", header: "Name", defaultFlex: 10 },
+  { name: "desc", header: "Description", defaultFlex: 20 },
 ];
 
 export default function Spaces(props) {

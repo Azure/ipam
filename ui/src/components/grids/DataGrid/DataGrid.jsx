@@ -1,7 +1,5 @@
 import { useState, useRef, useMemo, useCallback, useEffect, useId, createContext, memo, use } from "react";
 import { AgGridReact } from "ag-grid-react";
-import { SELECTION_COLUMN_ID } from "ag-grid-community";
-import { map, filter } from 'lodash-es';
 import {
   Box,
   Menu,
@@ -31,39 +29,30 @@ import { DataGridContext } from './dataGridContext';
 import { gridTheme as borderedGridTheme, gridThemeNoBorder } from '../gridTheme';
 import '../agGridSetup';
 import { useSavedView } from '../useSavedView';
+import { ACTIONS_COLUMN_FIELD, DEFAULT_FLEX, canGrow, isAlwaysShown, keepGridFilled } from '../gridColumns';
 
 // Constants
-const ACTIONS_COLUMN_FIELD = 'actions';
 const DEFAULT_VIEW_SETTING_KEY = 'defaultGrid';
-const MENU_CLOSE_DELAY = 0;
 
 // ============================================================================
 // Column Visibility Menu Component
 // ============================================================================
 
-// The data columns the user can show or hide, in the order the grid presents them, named as their
-// headers show them. AG Grid's selection checkbox column, and any column whose definition sets
-// lockVisible, are always shown, so they aren't listed.
-const readMenuColumns = (gridApi, columnDefs) => {
-  const columns = gridApi?.getAllGridColumns();
+// The columns the user can show or hide, in the order the grid presents them, named as their headers
+// show them. An entry is disabled while its column is the only shown one that can grow, as hiding it
+// would leave the grid's columns unable to fill its width.
+const readMenuColumns = (gridApi) => {
+  const columns = gridApi?.getAllGridColumns() ?? [];
+  const shownThatCanGrow = columns.filter((column) => column.isVisible() && canGrow(column.getColDef())).length;
 
-  if (!columns?.length) {
-    return map(
-      filter(columnDefs, col => !col.lockVisible),
-      col => ({ colId: col.field, name: col.headerName || col.field, visible: !col.hide })
-    );
-  }
-
-  return map(
-    filter(columns, column => (
-      ![ACTIONS_COLUMN_FIELD, SELECTION_COLUMN_ID].includes(column.getColId()) && !column.getColDef().lockVisible
-    )),
-    column => ({
+  return columns
+    .filter((column) => !isAlwaysShown(column.getColDef()))
+    .map((column) => ({
       colId: column.getColId(),
       name: gridApi.getDisplayNameForColumn(column, 'header'),
       visible: column.isVisible(),
-    })
-  );
+      disabled: column.isVisible() && canGrow(column.getColDef()) && shownThatCanGrow === 1,
+    }));
 };
 
 const ColumnVisibilityMenu = memo(({ anchorEl, open, onClose, columns, onToggle }) => {
@@ -92,6 +81,7 @@ const ColumnVisibilityMenu = memo(({ anchorEl, open, onClose, columns, onToggle 
         <MenuItem
           key={col.colId}
           onClick={() => onToggle(col.colId)}
+          disabled={col.disabled}
           sx={{
             padding: '8px 16px',
             display: 'flex',
@@ -185,7 +175,6 @@ const StandaloneHeaderMenu = memo(({ viewSettingKey = DEFAULT_VIEW_SETTING_KEY, 
     saveConfig,
     loadConfig,
     resetConfig,
-    columnDefs,
     toggleColumnVisibility,
     gridRef,
     menuOpen,
@@ -227,15 +216,15 @@ const StandaloneHeaderMenu = memo(({ viewSettingKey = DEFAULT_VIEW_SETTING_KEY, 
   // Columns are read when the menu opens and after each change, as the grid can reorder them at any time
   const handleColumnMenuOpen = useCallback((event) => {
     event.stopPropagation();
-    setMenuColumns(readMenuColumns(gridRef.current?.api, columnDefs));
+    setMenuColumns(readMenuColumns(gridRef.current?.api));
     setColumnMenuAnchor(event.currentTarget);
     setColumnMenuOpen(true);
-  }, [gridRef, columnDefs]);
+  }, [gridRef]);
 
   const handleColumnToggle = useCallback((colId) => {
     toggleColumnVisibility(colId);
-    setMenuColumns(readMenuColumns(gridRef.current?.api, columnDefs));
-  }, [toggleColumnVisibility, gridRef, columnDefs]);
+    setMenuColumns(readMenuColumns(gridRef.current?.api));
+  }, [toggleColumnVisibility, gridRef]);
 
   const handleColumnMenuClose = useCallback(() => {
     setColumnMenuOpen(false);
@@ -549,32 +538,16 @@ const DataGrid = ({
     return [...columnDefs, actionsColumn];
   }, [columnDefs, actionsCellRenderer]);
 
-  // The fields of the data columns the user can hide: every column except Actions and those locked visible
-  const getHideableColumnFields = useCallback(() => {
-    return map(filter(colDefs, col => col.field !== ACTIONS_COLUMN_FIELD && !col.lockVisible), 'field');
-  }, [colDefs]);
-
-  // Toggle column visibility
-  const toggleColumnVisibility = useCallback((field) => {
+  // Shows or hides a column from the Manage Columns menu, which only lists, and only enables, the
+  // columns the user may hide.
+  const toggleColumnVisibility = useCallback((colId) => {
     const gridApi = gridRef.current?.api;
-    if (!gridApi) return;
+    const column = gridApi?.getColumn(colId);
 
-    const column = gridApi.getColumn(field);
-    if (!column || column.getColDef().lockVisible) return;
-
-    const isVisible = column.isVisible();
-    const visibleHideableColumns = filter(getHideableColumnFields(), colField => {
-      const col = gridApi.getColumn(colField);
-      return col?.isVisible();
-    });
-
-    // Prevent hiding the last visible column the user can hide, so a locked one isn't all that's left
-    if (isVisible && visibleHideableColumns.length === 1) {
-      return;
+    if (column) {
+      gridApi.setColumnsVisible([colId], !column.isVisible());
     }
-
-    gridApi.setColumnsVisible([field], !isVisible);
-  }, [getHideableColumnFields]);
+  }, []);
 
   // ============================================================================
   // Config Management
@@ -599,7 +572,6 @@ const DataGrid = ({
   const gridContextValue = useMemo(() => ({
     saving,
     sendResults,
-    columnDefs: filter(colDefs, col => col.field !== ACTIONS_COLUMN_FIELD),
     toggleColumnVisibility,
     saveConfig,
     loadConfig,
@@ -614,7 +586,6 @@ const DataGrid = ({
   }), [
     saving,
     sendResults,
-    colDefs,
     toggleColumnVisibility,
     saveConfig,
     loadConfig,
@@ -630,7 +601,7 @@ const DataGrid = ({
   // ============================================================================
 
   const defaultColDef = useMemo(() => ({
-    initialFlex: 1,
+    initialFlex: DEFAULT_FLEX,
     resizable: true,
     filter: true,
     floatingFilter: true,
@@ -656,41 +627,6 @@ const DataGrid = ({
 
   const onColumnMoved = useCallback(() => {
     // Column move logic can be added here if needed
-  }, []);
-
-  const onColumnResized = useCallback((params) => {
-    if (!params.finished) return;
-
-    setTimeout(() => {
-      const gridApi = gridRef.current?.api;
-      if (!gridApi) return;
-
-      const currentState = gridApi.getColumnState();
-      const hasFlexColumns = currentState.some(col =>
-        col.colId !== ACTIONS_COLUMN_FIELD && !col.hide && col.flex > 0
-      );
-
-      // Ensure at least one column has flex to fill remaining space
-      if (!hasFlexColumns) {
-        const visibleDataColumns = filter(currentState, col =>
-          col.colId !== ACTIONS_COLUMN_FIELD && !col.hide
-        );
-
-        if (visibleDataColumns.length > 0) {
-          const lastDataColumn = visibleDataColumns[visibleDataColumns.length - 1];
-          const updatedState = map(currentState, col => ({
-            ...col,
-            flex: col.colId === lastDataColumn.colId ? 1 : null,
-            width: null
-          }));
-
-          gridApi.applyColumnState({
-            state: updatedState,
-            applyOrder: false
-          });
-        }
-      }
-    }, MENU_CLOSE_DELAY);
   }, []);
 
   // Initial row selection handling
@@ -846,9 +782,10 @@ const DataGrid = ({
           suppressColumnVirtualisation={true}
           // AG Grid waits two seconds by default, which reads as no tooltip at all.
           tooltipShowDelay={500}
-          colResizeDefault="shift"
           onColumnMoved={onColumnMoved}
-          onColumnResized={onColumnResized}
+          onColumnResized={keepGridFilled}
+          onDisplayedColumnsChanged={keepGridFilled}
+          onDragStarted={keepGridFilled}
           initialState={initialState}
           onGridReady={onGridReady}
           onGridPreDestroyed={onGridPreDestroyed}
