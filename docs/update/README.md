@@ -606,11 +606,7 @@ Example of the full response body:
     "imageId": "debian",
     "imageVersion": "13",
     "imageCodename": "trixie",
-    "imagePrettyName": "Debian GNU/Linux 13 (trixie)",
-    "image_id": "debian",
-    "image_version": "13",
-    "image_codename": "trixie",
-    "image_pretty_name": "Debian GNU/Linux 13 (trixie)"
+    "imagePrettyName": "Debian GNU/Linux 13 (trixie)"
   }
 }
 ```
@@ -630,7 +626,7 @@ Example of the full response body:
 
 In every mode except `production`, every API route except `/api/status` and `/api/health` returns `503 Service Unavailable`, and the interface shows a notice explaining why it isn't available. It loads automatically once Azure IPAM is serving again. While `upgrading` or `databaseUnavailable`, the response includes a `Retry-After` header with the number of seconds to wait before trying again. New modes may be added.
 
-The `image_id`, `image_version`, `image_codename` and `image_pretty_name` fields repeat the `container` details under the names earlier versions used. They're deprecated and will be removed in v5.0.0, as described in [Deprecated Names](/api/README.md#deprecated-names).
+> **NOTE:** Until v5.0.0, `container` also repeats these details under the names earlier releases used. Those names are deprecated, so read the names shown here. See [Deprecated Names](/api/README.md#deprecated-names).
 
 Check that the version matches the latest release on the [Azure IPAM releases page](https://github.com/Azure/ipam/releases).
 

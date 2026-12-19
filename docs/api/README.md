@@ -91,7 +91,7 @@ All Space management endpoints (create, update, delete) are restricted to Azure 
 | `PATCH` | `/spaces/{space}` | Update a Space (JSON Patch) |
 | `DELETE` | `/spaces/{space}` | Delete a Space |
 
-> **NOTE:** The `GET` endpoints accept optional `expand` (admin-only) and `utilization` query parameters. Setting `utilization=true` includes size and used address counts. Setting `expand=true` expands all nested network references.
+> **NOTE:** The `GET` endpoints accept optional `expand` (admin-only) and `utilization` query parameters. Setting `utilization=true` includes size and used address counts. Setting `expand=true` expands all nested network references. Until v5.0.0, expanded networks and Reservations also repeat some fields under deprecated names (see [Deprecated Names](#deprecated-names)).
 
 ### Example API Calls
 
@@ -224,7 +224,7 @@ All Block management endpoints (create, update, delete) are restricted to Azure 
 | `DELETE` | `/spaces/{space}/blocks/{block}` | Delete a Block |
 | `GET` | `/spaces/{space}/blocks/{block}/available` | List virtual networks eligible for association |
 
-> **NOTE:** The `GET` endpoints accept optional `expand` (admin-only) and `utilization` query parameters. Setting `utilization=true` includes size and used address counts. Setting `expand=true` expands virtual network references to full network objects. Non-admin users see every pending reservation, but those created by other users have their `id` and `desc` set to `null`, and settled reservations are only included if the caller created them.
+> **NOTE:** The `GET` endpoints accept optional `expand` (admin-only) and `utilization` query parameters. Setting `utilization=true` includes size and used address counts. Setting `expand=true` expands virtual network references to full network objects. Non-admin users see every pending reservation, but those created by other users have their `id` and `desc` set to `null`, and settled reservations are only included if the caller created them. Until v5.0.0, expanded networks and Reservations also repeat some fields under deprecated names (see [Deprecated Names](#deprecated-names)).
 
 ### Example API Calls
 
@@ -385,7 +385,7 @@ The API base path for Virtual Network Association operations is:
 
 ### Query Parameters
 
-The `GET /available` and `GET /networks` endpoints accept an optional `expand` query parameter (default: `false`). When set to `true`, the response includes full network details (name, resource group, subscription, prefixes) rather than just resource IDs.
+The `GET /available` and `GET /networks` endpoints accept an optional `expand` query parameter (default: `false`). When set to `true`, the response includes full network details (name, resource group, subscription, prefixes) rather than just resource IDs. Until v5.0.0, these details also repeat some fields under deprecated names (see [Deprecated Names](#deprecated-names)).
 
 `GET /available` accepts an additional optional `includeBlocked` query parameter (default: `false`). When set to `true`, the response also contains the networks that *can't* be associated with the Block, each with a `blockedBy` array naming the External Network or unsettled Reservation that overlaps each of its prefixes:
 
@@ -558,7 +558,7 @@ You can create a Reservation in a specific Block, or from a list of Blocks, in w
 | `DELETE` | `/spaces/{space}/blocks/{block}/reservations` | Delete (cancel) multiple reservations |
 | `DELETE` | `/spaces/{space}/blocks/{block}/reservations/{reservation}` | Delete (cancel) a single reservation |
 
-> **NOTE:** The `GET` endpoints accept a `settled` query parameter (default: `false`). Set it to `true` to include fulfilled and canceled Reservations in the results. Non-admin users see every pending reservation, but those created by other users have their `id`, `desc` and `tag` set to `null`, and settled reservations are only included if the caller created them. Getting another user's reservation by ID returns `403 Forbidden`.
+> **NOTE:** The `GET` endpoints accept a `settled` query parameter (default: `false`). Set it to `true` to include fulfilled and canceled Reservations in the results. Non-admin users see every pending reservation, but those created by other users have their `id`, `desc` and `tag` set to `null`, and settled reservations are only included if the caller created them. Getting another user's reservation by ID returns `403 Forbidden`. Until v5.0.0, these endpoints also accept and return some fields under deprecated names (see [Deprecated Names](#deprecated-names)).
 
 ### Example API Calls
 
@@ -1062,6 +1062,8 @@ The API base path for the Tools endpoints is:
 | `POST` | `/tools/cidrCheck` | List the Azure virtual networks and virtual hubs that overlap a CIDR range |
 
 > **NOTE:** `nextAvailableVnet` finds address space but doesn't hold it, so the same CIDR can be returned to more than one caller until something occupies it. To hold address space within a Block, create a [Reservation](#reservations) instead, which accepts the same search options.
+>
+> Until v5.0.0, these endpoints also accept and return some fields under deprecated names, and `nextAvailableVnet` is also served at the path earlier releases used (see [Deprecated Names](#deprecated-names)).
 
 ### What Each Caller Receives
 
@@ -1471,13 +1473,6 @@ Invoke-RestMethod `
 
 The API names every field, parameter and path in camelCase, and returns every time as an RFC 3339 timestamp. A few names that shipped before v4.0.0, in snake_case or holding a Unix time, still work alongside their replacements, so automation written for earlier versions keeps running. They'll be removed in v5.0.0, so update your automation to the current names before you upgrade to it.
 
-Until then:
-
-- Responses include both names. They have the same value, apart from `createdOn` and `settledOn`, which hold the same time as `createdAt` and `settledAt` as a Unix time. The examples in this guide show only the current names.
-- Requests accept either name. If you send both, they must have the same value, or the request returns `422 Unprocessable Entity`, since Azure IPAM can't tell which one you meant.
-- `POST /api/tools/nextAvailableVNet` works the same as `POST /api/tools/nextAvailableVnet`.
-- A request body sent without a `Content-Type` header is read as JSON. From v5.0.0, send `Content-Type: application/json` with every request that has a body, or it returns `422 Unprocessable Entity`. Some HTTP clients, such as Go's `net/http`, don't add it for you.
-
 The API documentation at `/api/docs` marks each deprecated field. It doesn't list the old path, as some tools, such as PowerShell's `ConvertFrom-Json`, can't read a document with two paths that differ only in case.
 
 | Deprecated | Current | Where |
@@ -1495,3 +1490,35 @@ The API documentation at `/api/docs` marks each deprecated field. It doesn't lis
 | `/tools/nextAvailableVNet` | `/tools/nextAvailableVnet` | Path |
 
 > **NOTE:** Names added in v4.0.0 are camelCase only, with no deprecated form. These include the `includeBlocked` parameter and the `blockedBy` field of `/available`, whose responses use only the current names, and the `startTime` and `serverTime` fields of `/api/status`.
+
+### Until v5.0.0
+
+- Responses include both names. They have the same value, apart from `createdOn` and `settledOn`, which hold the same time as `createdAt` and `settledAt` as a Unix time. The examples in this guide show only the current names.
+- Requests accept either name. If you send both, they must have the same value, or the request returns `422 Unprocessable Entity`, since Azure IPAM can't tell which one you meant.
+- `POST /api/tools/nextAvailableVNet` works the same as `POST /api/tools/nextAvailableVnet`.
+- A request body sent without a `Content-Type` header is read as JSON.
+
+### From v5.0.0
+
+v5.0.0 removes the deprecated names and the old path. Requests that use a deprecated name fail, while responses stop including the deprecated fields without any error. Check your automation before you upgrade:
+
+- **Responses:** The deprecated fields are no longer returned. Reading one gives an empty value, such as `$null` in PowerShell, rather than an error.
+- **Requests:** A request that uses a deprecated name is rejected, and the error names the field. Azure IPAM rejects any field it doesn't recognize, rather than ignoring it and returning a result you didn't ask for.
+- **Path:** `nextAvailableVnet` is no longer served at its old path.
+- **Content type:** A request with a body must send `Content-Type: application/json`, or it returns `422 Unprocessable Entity`. Some HTTP clients, such as Go's `net/http`, don't add it for you.
+
+### Updating Your Automation
+
+Move your automation to the current names after you update Azure IPAM to v4.0.0 or later, and before you update to v5.0.0. Releases before v4.0.0 don't recognize the current names, so they ignore them in requests.
+
+If the same automation calls some deployments on v4.0.0 or later and others on an earlier release, send both names with the same value in requests. In responses, read the current name, and fall back to the deprecated name only when the current one is missing.
+
+`createdAt` and `settledAt` change type as well as name. `createdOn` and `settledOn` are Unix times in seconds, while the current names are RFC 3339 timestamps, which PowerShell converts to `DateTime` values. Remove any conversion from a Unix time when you switch:
+
+```powershell
+# Deprecated Unix Time
+$created = [DateTimeOffset]::FromUnixTimeSeconds($response.createdOn).UtcDateTime
+
+# Current Timestamp
+$created = $response.createdAt
+```
