@@ -772,7 +772,7 @@ process {
     $appDetails = @{
       EngineAppId        = $engineApp.AppId
       EngineSecret       = $engineSecret.SecretText
-      EngineSecretExpiry = $engineSecret.EndDateTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+      EngineSecretExpiry = $engineSecret.EndDateTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
     }
 
     # Add UI AppID to AppDetails (If DisableUI not specified)
@@ -986,7 +986,7 @@ process {
       }
 
       $expiryUtc = $EngineSecretExpiry.ToUniversalTime()
-      $EngineSecretExpiry = $expiryUtc.ToString('yyyy-MM-ddTHH:mm:ssZ')
+      $EngineSecretExpiry = $expiryUtc.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
 
       if ($expiryUtc -lt [datetime]::UtcNow) {
         Write-Host "WARNING: The engine app registration secret in the Bicep parameter file expired on $EngineSecretExpiry" -ForegroundColor Yellow
