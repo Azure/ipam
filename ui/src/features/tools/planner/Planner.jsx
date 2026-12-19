@@ -294,7 +294,7 @@ const Planner = () => {
             )}
             renderGroup={(params) => (
               <li key={params.group}>
-                <Box sx={{ top: '-8px', padding: '4px 10px', whiteSpace: 'nowrap' }}>{params.group}</Box>
+                <Box sx={{ top: '-8px', padding: '4px 10px' }}>{params.group}</Box>
                 <ul style={{ padding: 0 }}>{params.children}</ul>
               </li>
             )}
