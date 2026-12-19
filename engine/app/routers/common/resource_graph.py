@@ -129,6 +129,9 @@ class ArgRetryPolicy(AsyncRetryPolicy):
         return super().is_retry(settings, response)
 
 
+# Tries at a consistent result: one, then once more if Azure's inventory changed while the pages were read.
+ARG_QUERY_ATTEMPTS = 2
+
 async def _excluded_subscriptions(tenant_id: str) -> str:
     """Return the tenant's excluded subscription IDs as a KQL list, for a query's ``{}`` placeholder."""
 
@@ -179,8 +182,6 @@ async def arg_query_helper(
     so an authentication failure is reported as a server fault instead of blaming the caller's token.
     """
 
-    results = []
-
     azure_arm_url = f'https://{globals.AZURE_ARM_URL}'
     azure_arm_scope = f'{azure_arm_url}/.default'
 
@@ -192,46 +193,67 @@ async def arg_query_helper(
             transport=globals.SHARED_TRANSPORT,
             retry_policy=ArgRetryPolicy()
         ) as resource_graph_client:
-            skip_token = None
+            complete = False
 
-            while True:
-                query_request = QueryRequest(
-                    query=query,
-                    # management_groups=[globals.TENANT_ID],
-                    options=QueryRequestOptions(
-                        result_format=ResultFormat.object_array,
-                        skip_token=skip_token
+            for attempt in range(1, ARG_QUERY_ATTEMPTS + 1):
+                results = []
+                totals = set()
+                skip_token = None
+
+                while True:
+                    query_request = QueryRequest(
+                        query=query,
+                        # management_groups=[globals.TENANT_ID],
+                        options=QueryRequestOptions(
+                            result_format=ResultFormat.object_array,
+                            skip_token=skip_token
+                        )
                     )
-                )
 
-                page, response_headers = await resource_graph_client.resources(query_request, cls=arg_capture_headers)
-                results.extend(page.data)
+                    page, response_headers = await resource_graph_client.resources(query_request, cls=arg_capture_headers)
+                    results.extend(page.data)
+                    totals.add(page.total_records)
 
-                if not page.skip_token:
+                    if not page.skip_token:
+                        break
+
+                    # Only worth reporting when another page is due, since that is the request that throttles.
+                    if arg_quota_remaining(response_headers) == 0:
+                        logger.warning(
+                            "Azure Resource Graph quota exhausted with more pages to fetch, resets in {}s ({} of {} records collected)",
+                            arg_retry_after(response_headers), len(results), page.total_records
+                        )
+
+                    skip_token = page.skip_token
+
+                # ARG withholds the continuation token when it truncates, so the missing rows are unreachable.
+                if page.result_truncated == ResultTruncated.TRUE:
+                    logger.error(
+                        "Azure Resource Graph truncated the result set: {} of {} records returned with no continuation token",
+                        len(results), page.total_records
+                    )
+
+                    raise HTTPException(status_code=500, detail="Azure Resource Graph returned an incomplete result set.")
+
+                # Resources added or removed while the pages were read shift the pages after them, so a row can be
+                # skipped or repeated, and a skipped network would look like free address space. That shows as a
+                # total that changed between pages, or that doesn't match the rows returned.
+                complete = len(totals) == 1 and len(results) == page.total_records
+
+                if complete:
                     break
 
-                # Only worth reporting when another page is due, since that is the request that throttles.
-                if arg_quota_remaining(response_headers) == 0:
-                    logger.warning(
-                        "Azure Resource Graph quota exhausted with more pages to fetch, resets in {}s ({} of {} records collected)",
-                        arg_retry_after(response_headers), len(results), page.total_records
-                    )
+                logger.warning(
+                    "Azure Resource Graph returned {} records but reported {} total, resources likely changed while paging (attempt {} of {})",
+                    len(results), sorted(totals), attempt, ARG_QUERY_ATTEMPTS
+                )
 
-                skip_token = page.skip_token
+        if not complete:
+            logger.error("Azure Resource Graph results stayed inconsistent after {} attempts", ARG_QUERY_ATTEMPTS)
 
-        # ARG withholds the continuation token when it truncates, so the missing rows are unreachable.
-        if page.result_truncated == ResultTruncated.TRUE:
-            logger.error(
-                "Azure Resource Graph truncated the result set: {} of {} records returned with no continuation token",
-                len(results), page.total_records
-            )
-
-            raise HTTPException(status_code=500, detail="Azure Resource Graph returned an incomplete result set.")
-
-        if len(results) != page.total_records:
-            logger.warning(
-                "Azure Resource Graph returned {} records but reported {} total, resources likely changed while paging",
-                len(results), page.total_records
+            raise HTTPException(
+                status_code=500,
+                detail="Azure Resource Graph returned an inconsistent result set, please retry.",
             )
     except (ServiceRequestError, ServiceResponseError) as e:
         logger.error("Error communicating with Azure: {}", e)
