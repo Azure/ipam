@@ -29,8 +29,8 @@ async def run_minute_job(app: FastAPI, run_limit=None):
         try:
             await run_upgrade(run_limit)
         except Exception as e:
-            # Only reading the schema document raises. The next run, or a request, reads it again.
-            logger.warning("Couldn't read the database schema version: {!r}", e)
+            # Only reading the schema document or claiming the upgrade raises. The next run tries both again.
+            logger.warning("Couldn't read the schema control document or claim the upgrade: {!r}", e)
 
         await refresh_mode(app, force=True)
 

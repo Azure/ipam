@@ -134,8 +134,9 @@ TRANSIENT_STATUS_CODES = {408, 410, 412, 429, 449, 500, 502, 503, 504}
 
 _OWNER_ID = None
 
-# Whether this process has run the upgrade yet. A recorded failure is tried again once by
-# each process, so restarting the engine retries it.
+# Whether this process has yet to claim the upgrade or find another instance's claim. Until then, a
+# recorded failure is tried again, so restarting the engine retries it, even if the first read or
+# claim after the restart fails.
 _FIRST_RUN = True
 
 
@@ -299,12 +300,11 @@ async def run_upgrade(run_limit=None):
     Bring the data up to this build's schema version, if no other instance is. MUST only be
     called on the production slot. Returns once the data is current, another instance holds
     the claim, the work is waiting to resume after a fault or this run has used ``run_limit``
-    seconds, if given. Only a failure to read the schema control document is raised.
+    seconds, if given. Only a failure to read the schema control document or claim the upgrade
+    is raised.
     """
 
     global _FIRST_RUN
-
-    first_run, _FIRST_RUN = _FIRST_RUN, False
 
     target = globals.SCHEMA_VERSION
     doc = await read_schema_item()
@@ -323,13 +323,15 @@ async def run_upgrade(run_limit=None):
         claim = None
 
     if claim and claim.get("owner") != owner and not _claim_expired(claim):
+        # A claim drops any recorded failure, so the other instance is already trying again.
+        _FIRST_RUN = False
         return
 
     # A restart, which starts a new process, is how a failure is tried again.
-    if failure and not first_run:
+    if failure and not _FIRST_RUN:
         return
 
-    if retry and not first_run and not _retry_due(retry):
+    if retry and not _FIRST_RUN and not _retry_due(retry):
         return
 
     if failure:
@@ -348,6 +350,9 @@ async def run_upgrade(run_limit=None):
         )
 
     claimed = await _claim(doc, owner, target, retry)
+
+    # Won or lost, the claim is decided, so a later failure waits for a restart.
+    _FIRST_RUN = False
 
     if claimed is not None:
         await _converge(claimed, owner, target, retry, run_limit)
