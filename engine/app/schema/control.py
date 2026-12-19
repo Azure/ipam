@@ -77,11 +77,18 @@ async def read_schema_item():
     """
     Return the schema control document as stored, including its ETag, or ``None`` for an unversioned
     database. Raises ``SchemaDocumentError`` for a malformed one, rather than reading it as version 0.
+
+    A missing container or database also makes the read return Not Found, so the container is read
+    to confirm it exists before the database is treated as unversioned. Otherwise that error is raised.
     """
 
+    container = get_cosmos_container()
+
     try:
-        doc = await get_cosmos_container().read_item(SCHEMA_DOC_ID, partition_key=globals.TENANT_ID)
+        doc = await container.read_item(SCHEMA_DOC_ID, partition_key=globals.TENANT_ID)
     except CosmosResourceNotFoundError:
+        await container.read()
+
         return None
 
     check_schema_item(doc)
