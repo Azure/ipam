@@ -1524,16 +1524,49 @@ function New-IpamStagingSlot {
   }
 }
 
+function Get-IpamReferenceIdentityProblem {
+  <#
+    Checks that a site uses Azure IPAM's managed identity for Key Vault references. Switching the Key Vault
+    to Azure RBAC gives only that identity access, so a site using another identity, such as its
+    system-assigned one, would stop resolving its secrets. Returns the reason it can't be switched, or $null.
+    Makes no Azure calls.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$Site,
+    [Parameter(Mandatory = $false)]
+    [string]$ReferenceIdentity,
+    [Parameter(Mandatory = $true)]
+    [string]$IdentityId
+  )
+
+  if ([string]::IsNullOrWhiteSpace($ReferenceIdentity)) {
+    return "the identity $Site uses for Key Vault references couldn't be read"
+  }
+
+  # ARM capitalizes resource IDs differently between properties (resourceGroups and resourcegroups)
+  if ($ReferenceIdentity -ieq $IdentityId) {
+    return $null
+  }
+
+  $used = $ReferenceIdentity -ieq 'SystemAssigned' ? 'its system-assigned identity' : "the identity '$($ReferenceIdentity.Split('/')[-1])'"
+
+  return "$Site uses $used for Key Vault references rather than Azure IPAM's managed identity"
+}
+
 function Get-IpamIdentityContext {
   <#
     Preflight for giving Azure IPAM's managed identity the Key Vault and Cosmos DB access a current
     deployment has. Returns what update/main.bicep needs, read from the app's settings, the managed
-    identity, the Key Vault and the Cosmos DB account. Never throws - when any of them can't be found,
-    it reports Supported = $false with the reason.
+    identity, the Key Vault and the Cosmos DB account. The app, and its staging slot if it has one, must
+    use that identity for Key Vault references. Never throws - when any of this can't be found or
+    confirmed, it reports Supported = $false with the reason.
   #>
   param(
     [Parameter(Mandatory = $true)]
-    $ExistingApp
+    $ExistingApp,
+    [Parameter(Mandatory = $false)]
+    $Slot
   )
 
   $unsupported = {
@@ -1557,12 +1590,34 @@ function Get-IpamIdentityContext {
     # Get-AzWebApp leaves KeyVaultReferenceIdentity empty, so it's read from ARM
     $siteResource = Get-AzResource -ResourceId $ExistingApp.Id -ExpandProperties -ErrorAction SilentlyContinue
 
+    if (-not $siteResource) {
+      return & $unsupported "the app's configuration couldn't be read"
+    }
+
     $identity = Resolve-IpamManagedIdentityId `
       -AssignedIdentityIds @($ExistingApp.Identity.UserAssignedIdentities.Keys) `
       -KeyVaultReferenceIdentity $siteResource.Properties.keyVaultReferenceIdentity
 
     if (-not $identity.Id) {
       return & $unsupported $identity.Reason
+    }
+
+    $problem = Get-IpamReferenceIdentityProblem `
+      -Site 'the app' `
+      -ReferenceIdentity $siteResource.Properties.keyVaultReferenceIdentity `
+      -IdentityId $identity.Id
+
+    if (-not $problem -and $Slot) {
+      $slotResource = Get-AzResource -ResourceId $Slot.Id -ExpandProperties -ErrorAction SilentlyContinue
+
+      $problem = Get-IpamReferenceIdentityProblem `
+        -Site 'the staging slot' `
+        -ReferenceIdentity $slotResource.Properties.keyVaultReferenceIdentity `
+        -IdentityId $identity.Id
+    }
+
+    if ($problem) {
+      return & $unsupported $problem
     }
 
     $identityResource = Get-AzResource -ResourceId $identity.Id -ExpandProperties -ErrorAction SilentlyContinue
@@ -1783,12 +1838,23 @@ function Get-IpamDriftPlan {
     -RunFromPackage $runFromPackage `
     -AzureCloud $azureCloud
 
-  # Staging slot: mirror production so a future swap cannot regress the live site
-  $slot = Get-AzWebAppSlot `
-    -ResourceGroupName $ResourceGroupName `
-    -Name $AppName `
-    -Slot $IPAM_SLOT_NAME `
-    -ErrorAction SilentlyContinue
+  # Staging slot: mirror production so a future swap cannot regress the live site. Listing the app's slots
+  # tells a missing slot apart from one that couldn't be read, which mustn't be treated as missing.
+  $slot = $null
+  $slotUnreadable = $false
+
+  try {
+    $slotNames = @(Get-AzResource -ResourceGroupName $ResourceGroupName -ResourceType 'Microsoft.Web/sites/slots' -ErrorAction Stop |
+      ForEach-Object { $_.Name })
+
+    if ("$AppName/$IPAM_SLOT_NAME" -in $slotNames) {
+      $slot = Get-AzWebAppSlot -ResourceGroupName $ResourceGroupName -Name $AppName -Slot $IPAM_SLOT_NAME -ErrorAction Stop
+    }
+  }
+  catch {
+    Write-LogFile -Message "Unable to read the staging slot." -Level "WARNING" -ErrorRecord $_
+    $slotUnreadable = $true
+  }
 
   # A deployment from before v3.0.0 reaches Cosmos DB with a key, and its managed identity lacks the
   # access a current deployment gives it. Only such a deployment has its identity's access checked.
@@ -1802,13 +1868,21 @@ function Get-IpamDriftPlan {
     )
   }
 
-  # -SkipInfraUpdate leaves out infrastructure changes, which giving the managed identity its access is
+  # -SkipInfraUpdate leaves out infrastructure changes, which giving the managed identity its access is.
+  # The slot, which shares the Key Vault, has to be checked too, so its access can't be confirmed while
+  # it can't be read.
   $identityContext = $null
 
   if ($legacyAccess) {
-    $identityContext = $SkipInfra ?
-      [PSCustomObject]@{ Supported = $false; Reason = '-SkipInfraUpdate was given' } :
-      (Get-IpamIdentityContext -ExistingApp $ExistingApp)
+    if ($SkipInfra) {
+      $identityContext = [PSCustomObject]@{ Supported = $false; Reason = '-SkipInfraUpdate was given' }
+    }
+    elseif ($slotUnreadable) {
+      $identityContext = [PSCustomObject]@{ Supported = $false; Reason = "the app's slots couldn't be read" }
+    }
+    else {
+      $identityContext = Get-IpamIdentityContext -ExistingApp $ExistingApp -Slot $slot
+    }
   }
 
   # MANAGED_IDENTITY_ID refers to the IDENTITY-ID secret, and an unresolved reference reaches the
@@ -1836,6 +1910,16 @@ function Get-IpamDriftPlan {
       -TargetSiteConfig $targetSiteConfig `
       -TargetAppSettings $targetAppSettings `
       -RetiredSettings (Get-IpamRetiredSettingMap -AppSettings $slot.SiteConfig.AppSettings -TargetAppSettings $targetAppSettings -CosmosKeyReference $retiredCosmosKey)
+  }
+  elseif ($slotUnreadable) {
+    $slotContext = [PSCustomObject]@{ Supported = $false; Reason = "the app's slots couldn't be read" }
+  }
+  # A new slot gets Azure IPAM's managed identity settings, which only work once the identity has its access
+  elseif ($identityContext -and -not $identityContext.Supported -and -not $SkipInfra) {
+    $slotContext = [PSCustomObject]@{
+      Supported = $false
+      Reason    = "Azure IPAM's managed identity doesn't have its Key Vault and Cosmos DB access yet"
+    }
   }
   elseif (-not $SkipInfra) {
     $slotContext = Get-IpamSlotContext `
