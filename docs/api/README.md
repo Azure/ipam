@@ -1511,7 +1511,7 @@ v5.0.0 removes the deprecated names and the old path. Requests that use a deprec
 
 Move your automation to the current names after you update Azure IPAM to v4.0.0 or later, and before you update to v5.0.0. Releases before v4.0.0 don't recognize the current names, so they ignore them in requests.
 
-If the same automation calls some deployments on v4.0.0 or later and others on an earlier release, send both names with the same value in requests. In responses, read the current name, and fall back to the deprecated name only when the current one is missing.
+If the same automation calls some deployments on a v4 release and others on an earlier release, send both names with the same value in requests, and stop sending the deprecated names before any of those deployments update to v5.0.0. In responses, read the current name, and fall back to the deprecated name only when the current one is missing.
 
 `createdAt` and `settledAt` change type as well as name. `createdOn` and `settledOn` are Unix times in seconds, while the current names are RFC 3339 timestamps, which PowerShell converts to `DateTime` values. Remove any conversion from a Unix time when you switch:
 
