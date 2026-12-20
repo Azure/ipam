@@ -2,7 +2,7 @@
 
 ## Overview
 
-This guide covers migrating an Azure IPAM deployment that runs on App Service with Docker Compose to the current single-container deployment. The migration keeps your data and configuration.
+This guide covers migrating an Azure IPAM deployment that runs on App Service with Docker Compose to the current single-container deployment. The migration changes how Azure IPAM is deployed in Azure and keeps your data and configuration.
 
 **Migrate now.** Microsoft has deprecated Docker Compose support in App Service and retires it on **March 31, 2027**, so Azure IPAM deployments that use it will stop working and can't receive updates. For details, see the [Docker Compose migration announcement](https://azure.github.io/AppService/2025/04/01/Docker-compose-migration.html).
 
@@ -37,7 +37,7 @@ You need the following to migrate Azure IPAM:
 - The Azure subscription containing your Azure IPAM deployment
 - The following Azure roles:
   - [Contributor](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#contributor) or [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner) on the subscription, to discover your Azure IPAM resources and run the subscription-level deployment
-  - One of the following roles on the Azure IPAM Key Vault, or a scope above it, to reapply the managed identity's access to the Key Vault:
+  - One of the following roles on the Azure IPAM Key Vault, or a scope above it, to give Azure IPAM's managed identity access to the Key Vault (see [What Changes in My Key Vault?](#what-changes-in-my-key-vault)):
     - [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner)
     - [User Access Administrator](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#user-access-administrator)
     - [Role Based Access Control Administrator](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#role-based-access-control-administrator)
@@ -47,7 +47,7 @@ You need the following to migrate Azure IPAM:
 - [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell) 11.4.0 or later
 - [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.40.2 or later
   - Azure PowerShell runs the Bicep CLI on your `PATH`, but Azure CLI keeps its own copy. If you deploy the templates with Azure CLI, check its version with `az bicep version` and update it with `az bicep upgrade`.
-- [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later (optional)
+- [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later
   - Needed only if your deployment uses a private Azure Container Registry
 
 > **NOTE:** [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner) on the subscription covers both of the roles above.
@@ -55,6 +55,8 @@ You need the following to migrate Azure IPAM:
 ## Pre-Migration Backup
 
 **Back up your Azure IPAM App Service before you migrate.** The migration is designed to keep your data and configuration, but a backup means you can restore the App Service if something goes wrong.
+
+> **NOTE:** App Service backups include the app's files and configuration, but not Azure IPAM's data, which is in Cosmos DB. Cosmos DB backs up its data separately, as described in [Online backup and on-demand data restore in Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/online-backup-and-restore).
 
 > **IMPORTANT:** App Service backups are only available in the **Basic, Standard, Premium and Isolated** pricing tiers. If your App Service is on the Free or Shared tier, you can't create backups, so consider moving to a higher tier before you migrate.
 
@@ -215,16 +217,16 @@ The migration script can find your Azure IPAM resources in two ways. Choose the 
 | `-AppName`           | String | Yes **<sup>4</sup>** | Name of your existing Azure IPAM App Service                                                                                    |
 | `-ResourceGroupName` | String | Yes **<sup>4</sup>** | Resource group containing your App Service                                                                                      |
 | `-JsonFile`          | String | No                   | Path to your JSON resource file, for [manual resource specification](#migration-process-method-2-manual-resource-specification) |
-| `-ContainerType`     | String | No                   | Container distro (`Debian` or `RHEL`) to build for private ACR deployments **<sup>3</sup>**                                     |
+| `-ContainerType`     | String | No                   | Container distro (`Debian` or `RHEL`) to build. Overrides auto-detection **<sup>3</sup>**                                       |
 | `-NoVerify`          | Switch | No                   | Skips checking that the resources exist **<sup>1</sup>**                                                                        |
 | `-Force`             | Switch | No                   | Skips confirmation prompts **<sup>2</sup>**                                                                                     |
 | `-Debug`             | Switch | No                   | Writes verbose Azure deployment logs to `logs/debug_[timestamp].log`                                                            |
 
 > **NOTE 1:** Use with caution, since this skips safety checks.
 
-> **NOTE 2:** Recommended for automated deployments only.
+> **NOTE 2:** Recommended for automated deployments only. If you run the script unattended, for example from a pipeline, start it from a PowerShell step or with `pwsh -Command '$ErrorActionPreference = "Stop"; & ./migrate.ps1 -AppName "<your-ipam-app>" -ResourceGroupName "<your-ipam-rg>" -Force; exit $LASTEXITCODE'` rather than `pwsh -File`, so the job receives the script's exit code (see [PowerShell issue #23887](https://github.com/PowerShell/PowerShell/issues/23887)). Setting `$ErrorActionPreference` first also returns a non-zero exit code when PowerShell rejects the parameters, such as a misspelled name or a combination the script doesn't accept, before the script runs.
 
-> **NOTE 3:** Only applies to private ACR deployments, which rebuild the container image. When omitted, the distro is detected by probing the source application's status API (`/api/status`). Specify it to skip that probe, for example when the application is stopped or unreachable, or when detection returns the wrong distro.
+> **NOTE 3:** Only applies to private ACR deployments, which rebuild the container image. When omitted, the distro is taken from the application's status API (`/api/status`). Specify it when the application is stopped or not responding, or when the status API reports the wrong distro.
 
 > **NOTE 4:** Not needed with `-JsonFile`, which names the App Service in its Web App entry. If you give them anyway, they must match that entry.
 
@@ -251,7 +253,7 @@ The migration script:
 5. **Builds the container** (private ACR only): builds and pushes a new container image
 6. **Restarts the App Service:** applies the new configuration
 
-> **NOTE:** Azure IPAM can take up to 5 minutes to become available, while App Service downloads and starts the new container.
+> **NOTE:** Azure IPAM can take up to 5 minutes to become available, while App Service downloads and starts the new container. If the migration also moves Azure IPAM to a later release that changes how data is stored, allow a few more minutes while it prepares its database (see [What Happens to My Existing Data?](#what-happens-to-my-existing-data)).
 
 ## Migration Process (Method 2: Manual Resource Specification)
 
@@ -341,7 +343,15 @@ The migration script:
 5. **Builds the container** (private ACR only): builds and pushes a new container image
 6. **Restarts the App Service:** applies the new configuration
 
-> **NOTE:** Azure IPAM can take up to 5 minutes to become available, while App Service downloads and starts the new container.
+> **NOTE:** Azure IPAM can take up to 5 minutes to become available, while App Service downloads and starts the new container. If the migration also moves Azure IPAM to a later release that changes how data is stored, allow a few more minutes while it prepares its database (see [What Happens to My Existing Data?](#what-happens-to-my-existing-data)).
+
+## Migration Logs
+
+The migration script writes detailed logs to the `logs` folder:
+
+- **Migration log:** `logs/migrate_[timestamp].log`, a full transcript of the console output
+- **Detail log:** `logs/detail_[timestamp].log`, a structured log with error details if something goes wrong
+- **Debug log:** `logs/debug_[timestamp].log`, verbose Azure deployment logs, written only with `-Debug`
 
 ## Migration Validation
 
@@ -357,9 +367,11 @@ After the migration, check your Azure IPAM deployment:
 
    ![App Service Container Model](./images/app_service_container_model.png)
 
-3. **Check that Azure IPAM works:** Open Azure IPAM, check that it loads, and try some basic tasks, such as viewing Spaces and Blocks.
+3. **Check the version:** Call the status API, as described in [Version Verification](/update/README.md#version-verification). `mode` shows `upgrading` while Azure IPAM prepares its database, and `production` once it's serving.
 
-4. **Add the staging slot:** Run the update script, as described in the [Azure IPAM Update Guide](/update/README.md), to add the `staging` deployment slot current deployments have. Use the same script for future updates.
+4. **Check that Azure IPAM works:** Sign in to Azure IPAM, check that your existing Spaces and Blocks are there, and try some basic tasks, such as viewing networks and Reservations.
+
+5. **Add the staging slot:** Run the update script, as described in the [Azure IPAM Update Guide](/update/README.md), to add the `staging` deployment slot current deployments have. Use the same script for future updates.
 
 ## Troubleshooting
 
@@ -367,7 +379,7 @@ After the migration, check your Azure IPAM deployment:
 
 #### Azure PowerShell and Azure CLI Use Different Subscriptions
 
-The script switches Azure CLI to the subscription Azure PowerShell uses. If that fails, check both and set them to the same subscription, as described in [Authenticate to Azure CLI](#authenticate-to-azure-cli):
+For a private ACR deployment, the script switches Azure CLI to the subscription Azure PowerShell uses. If that fails, the migration stops before changing anything. Check both, and set Azure CLI to the subscription Azure PowerShell uses, as described in [Authenticate to Azure CLI](#authenticate-to-azure-cli):
 
 ```powershell
 # Check the Azure PowerShell Context
@@ -379,12 +391,17 @@ Get-AzContext
 az account show
 ```
 
-#### Container Build Fails (Private ACR)
+#### Container Build Failures
 
-1. Check that the account you signed in to Azure CLI with can push to the registry.
-2. Check that the registry is available.
-3. Review the build logs in the script's output.
-4. Build and push the image yourself, as described in [Building and Updating Production Container Images Using a Private ACR](/development/README.md#building-and-updating-production-container-images-using-a-private-acr).
+The private ACR container build fails, or the script can't find the registry.
+
+1. Review the build error in the script's output and in `logs/detail_[timestamp].log`.
+2. Check that the account you signed in to Azure CLI with can push to the registry, and that the registry has enough storage.
+3. Review the registry's task runs in the Azure portal.
+4. Check that the application's `/api/status` endpoint responds, since the script uses it to detect the container distro. If it can't respond, specify `-ContainerType`.
+5. Build and push the image yourself, as described in [Building and Updating Production Container Images Using a Private ACR](/development/README.md#building-and-updating-production-container-images-using-a-private-acr).
+
+> **NOTE:** With auto-discovery, the migration script only finds a private ACR in the **same resource group** as the App Service. If it's in a different resource group, the script stops with *Container Registry Not Detected*. Add the registry to a resource file, as described in [Migration Process (Method 2: Manual Resource Specification)](#migration-process-method-2-manual-resource-specification), and run the migration again.
 
 #### App Service Fails to Start After Migration
 
@@ -394,16 +411,17 @@ az account show
 
 ### Getting Help
 
-If you encounter issues during migration:
+If you run into a problem this guide doesn't cover:
 
-1. **Review the migration logs:** Check the script's output and the `logs` folder for error details.
-2. **Check the prerequisites:** Make sure you have all of the [required permissions](#prerequisites).
-3. **Check Azure status:** Check that Azure services are working on the [Azure status](https://azure.status.microsoft/status) page.
-4. **Report an issue:** [Report an issue](https://github.com/Azure/ipam/issues/new?template=bug_report.yml) on GitHub.
+1. **Review the logs:** Check the script's output and the log files described in [Migration Logs](#migration-logs).
+2. **Check the prerequisites:** Make sure you have the [required roles](#prerequisites).
+3. **Check the Troubleshooting guide:** See [Troubleshooting](/troubleshooting/README.md) for problems with Azure IPAM itself.
+4. **Check Azure status:** Check that Azure services are working on the [Azure status](https://azure.status.microsoft/status) page.
+5. **Report an issue:** [Report an issue](https://github.com/Azure/ipam/issues/new?template=bug_report.yml) on GitHub, and please include the relevant log files and error messages.
 
 ## Rollback Procedures
 
-If something goes wrong with the migration, you can roll back to your previous configuration:
+If something goes wrong with the migration, you can restore the App Service from a backup taken before you ran the migration script. This puts back its Docker Compose configuration:
 
 1. In the Azure portal, open your App Service.
 2. Select **Settings** → **Backups**.
@@ -413,6 +431,13 @@ If something goes wrong with the migration, you can roll back to your previous c
 6. The restore can take *up to 30 minutes*, and stops and starts the App Service while it runs.
 
 ![Restore From Backup](./images/restore_from_backup.png)
+
+A restore puts back the App Service only. The changes the migration made to other resources, such as the Key Vault (see [What Changes in My Key Vault?](#what-changes-in-my-key-vault)), stay in place.
+
+> **IMPORTANT:** A restore doesn't roll back Azure IPAM's data. If the release you migrated to prepared its database when it started (see [What Happens to My Existing Data?](#what-happens-to-my-existing-data)), an earlier release may not run against it, as described in [Version Updates and Compatibility](/update/README.md#version-updates-and-compatibility). Before you restore, make sure the Docker Compose deployment will run the same release:
+>
+> - **Public registry:** We publish the Docker Compose images with each release, so a configuration that uses their `latest` tags runs the latest release when it starts.
+> - **Private ACR:** Build the Docker Compose images from the same release first, as described in [Building and Updating Production Container Images Using a Private ACR](/development/README.md#building-and-updating-production-container-images-using-a-private-acr).
 
 ## FAQ
 
@@ -431,24 +456,29 @@ Yes. Azure IPAM is unavailable while:
 - The App Service configuration is updated
 - The container image is replaced
 - The App Service restarts
+- Azure IPAM prepares its database, if the migration moves it to a later release that changes how data is stored (see [What Happens to My Existing Data?](#what-happens-to-my-existing-data))
 
 Expect 10 to 15 minutes of downtime.
 
 ### What Happens to My Existing Data?
 
-All of your existing data is kept:
+The migration changes how Azure IPAM is deployed in Azure, not the data it stores:
 
-- Cosmos DB data remains unchanged
-- Key Vault secrets are maintained
-- App settings are kept, apart from those only Docker Compose used (see [What Changes in My App Service?](#what-changes-in-my-app-service))
+- The migration doesn't change your Cosmos DB data
+- Key Vault secrets are kept, and the migration adds `IDENTITY-ID` (see [What Changes in My Key Vault?](#what-changes-in-my-key-vault))
+- App settings are kept, apart from the three described in [What Changes in My App Service?](#what-changes-in-my-app-service)
 - User configurations are preserved
+
+The release Azure IPAM runs can change, though. The migration switches the App Service to the current Azure IPAM image: the latest release from the public registry, or for a private ACR, an image built from your copy of the repository. We also publish the images Docker Compose deployments use with each release, so your deployment may already run the same release. To check, call its status API, as described in [Version Verification](/update/README.md#version-verification).
+
+If your deployment runs an earlier release, the migration also updates it. A release that changes how data is stored prepares the database the first time it starts, however Azure IPAM is deployed, as described in [Version Updates and Compatibility](/update/README.md#version-updates-and-compatibility).
 
 ### What Changes in My App Service?
 
 The migration changes only what the single-container deployment needs:
 
 - Replaces the Docker Compose configuration with the Azure IPAM container image, and sets the health check path to `/api/status`
-- Adds the app settings current deployments use, such as `MANAGED_IDENTITY_ID`, and removes the three only Docker Compose used: `COSMOS_KEY`, `DOCKER_ENABLE_CI` and `DOCKER_REGISTRY_SERVER_URL`
+- Adds the app settings current deployments use, such as `MANAGED_IDENTITY_ID`, and removes three they don't: `DOCKER_ENABLE_CI` and `DOCKER_REGISTRY_SERVER_URL`, which only Docker Compose used, and `COSMOS_KEY`, as Azure IPAM now connects to Cosmos DB with its managed identity
 - Adds Azure IPAM's managed identity, if it's missing, and gives it the **Cosmos DB Built-in Data Contributor** role on the Cosmos DB account
 
 Everything else stays as it is, including:
@@ -457,6 +487,8 @@ Everything else stays as it is, including:
 - The App Service Plan's pricing tier and instance count
 - Tags and any other managed identities
 - Networking, access restrictions and TLS settings
+
+If your App Service has the `CLIENT_ID` and `CLIENT_SECRET` app settings, which current releases replace with `ENGINE_APP_ID` and `ENGINE_APP_SECRET`, the migration keeps them alongside the new settings. Azure IPAM keeps using them, since they take precedence. The update script, which you run afterwards to add the staging slot, removes them when they hold the same values as their replacements.
 
 The migration sends the App Service's, App Service Plan's, Cosmos DB account's and Key Vault's logs and metrics to the Log Analytics workspace. If a resource already sends them there through a diagnostic setting of your own, the migration keeps yours and says so in its output, as Azure Monitor doesn't allow two settings to send the same logs to the same workspace. On an App Service Plan below the Premium tier, the App Service's file change audit and antivirus scan logs are left out, as only Premium plans and above provide them.
 
@@ -471,6 +503,8 @@ The migration gives Azure IPAM's managed identity access to the Key Vault as cur
 - Switches the Key Vault from access policies to Azure RBAC, if it still uses them
 
 The managed identity gets its role before the Key Vault switches, and the Key Vault's other settings, including its network rules and tags, don't change. Access policies stop applying once the Key Vault uses Azure RBAC, so if you or your automation manage its secrets, give each a Key Vault role, such as [Key Vault Secrets Officer](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/security#key-vault-secrets-officer). For more about the switch, see [Migrate to Azure role-based access control](https://learn.microsoft.com/azure/key-vault/general/rbac-migration).
+
+> **NOTE:** The migration leaves Cosmos DB key-based authentication enabled, along with the `COSMOS-KEY` secret (see [The Legacy `COSMOS-KEY` Secret](/update/README.md#the-legacy-cosmos-key-secret)). Once Azure IPAM uses its managed identity, you can [disable key-based authentication](https://learn.microsoft.com/azure/cosmos-db/how-to-connect-role-based-access-control) if nothing else uses the keys.
 
 ### What If My Deployment Uses a Custom Configuration?
 

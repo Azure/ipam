@@ -15,14 +15,21 @@ You need the following to update Azure IPAM:
 - The Azure subscription containing your Azure IPAM deployment
 - The following Azure roles:
   - [Contributor](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#contributor) or [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner) on the resource group containing your Azure IPAM resources
-  - [Contributor](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#contributor) or [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner) on the **subscription**, needed only to create the [staging slot](#staging-slots), because that deployment is evaluated at subscription scope. If you can't get access at subscription scope, run the update with `-SkipInfraUpdate` to skip this step.
-  - For deployments created before v3.0.0, [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner) on the resource group containing your Azure IPAM resources, and [Contributor](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#contributor) on the **subscription**, so the update can give Azure IPAM's managed identity the access it needs (see [Managed Identity Access](#managed-identity-access)). `-SkipInfraUpdate` skips this step too.
+  - [Contributor](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#contributor) or [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner) on the **subscription**, needed only to create the [staging slot](#staging-slots), or to give the managed identity of a deployment created before v3.0.0 its access, because both are deployed at subscription scope
+  - For deployments created before v3.0.0, one of the following roles on the Azure IPAM Key Vault, or a scope above it, to give Azure IPAM's managed identity access to the Key Vault (see [Managed Identity Access](#managed-identity-access)):
+    - [Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#owner)
+    - [User Access Administrator](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#user-access-administrator)
+    - [Role Based Access Control Administrator](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#role-based-access-control-administrator)
+    - A [custom role](https://learn.microsoft.com/azure/role-based-access-control/custom-roles) that allows `Microsoft.Authorization/roleAssignments/write`
 - [Git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git), to clone the Azure IPAM repository
 - [PowerShell](https://learn.microsoft.com/powershell/scripting/install/install-powershell) 7.2.0 or later
 - [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell) 11.4.0 or later
 - [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.40.2 or later
   - Needed only when the update creates the [staging slot](#staging-slots) or gives the managed identity its access, both of which `-SkipInfraUpdate` skips
-- [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later (only for private Azure Container Registry deployments)
+- [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later
+  - Needed only if your deployment uses a private Azure Container Registry
+
+If you can't get the subscription or Key Vault roles, run the update with `-SkipInfraUpdate`, which skips the steps that need them.
 
 > **NOTE:** The update script reads your current configuration, and restarts or redeploys the App Service or Function App, so you need permission to do both.
 
@@ -60,7 +67,7 @@ For native deployments, which use ZIP Deploy to deploy the Python code to an App
 
 ### Backup Recommendation
 
-Before any update, check that your App Service or Function App has recent backups. The update is designed to keep your data and configuration, but a backup means you can restore Azure IPAM if something goes wrong.
+Before any update, check that your App Service or Function App has recent backups. The update is designed to keep your data and configuration, but a backup means you can restore the App Service or Function App if something goes wrong.
 
 To check your backups:
 
@@ -71,6 +78,8 @@ To check your backups:
 > **NOTE:** Function Apps on the Consumption or Elastic Premium plans don't support automatic backups. See [Does Azure Functions support automatic backups?](https://learn.microsoft.com/azure/app-service/manage-backup?tabs=portal#does-azure-functions-support-automatic-backups) for the supported plans.
 
 For detailed backup steps, see [Pre-Migration Backup](/migration/README.md#pre-migration-backup) in the migration guide.
+
+> **NOTE:** App Service backups include the app's files and configuration, but not Azure IPAM's data, which is in Cosmos DB. Cosmos DB backs up its data separately, as described in [Online backup and on-demand data restore in Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/online-backup-and-restore).
 
 ### Version Updates and Compatibility
 
@@ -151,7 +160,7 @@ Deployments created before v3.0.0 connect to Cosmos DB with the account key, whi
 
 The managed identity gets its roles and secret before the Key Vault switches, and the app settings change only once all of it succeeds. If any step fails, the application keeps using the key, and running the update again completes it (see [Managed Identity Access Failed](#managed-identity-access-failed)).
 
-- **Permissions:** Assigning roles takes more than Contributor. You need Owner on the resource group containing the Key Vault and Cosmos DB account, and Contributor on the subscription, as the change is deployed at subscription scope.
+- **Permissions:** Assigning a role on the Key Vault takes more than Contributor. You need one of the Key Vault roles listed in [Prerequisites](#prerequisites), and Contributor on the subscription, as the change is deployed at subscription scope.
 - **Key Vault access:** Access policies stop applying once the Key Vault uses Azure RBAC. If you or your automation manage its secrets, give each a Key Vault role, such as [Key Vault Secrets Officer](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/security#key-vault-secrets-officer). The Key Vault's other settings, including its network rules and tags, don't change. For more about the switch, see [Migrate to Azure role-based access control](https://learn.microsoft.com/azure/key-vault/general/rbac-migration).
 - **Customized settings:** `COSMOS_KEY` is removed only while it holds the Key Vault reference the original templates created. If you changed it, it's kept, and Azure IPAM keeps using the key it points to.
 - **When the access isn't given:** With `-SkipInfraUpdate`, the change plan leaves this access out and says why. It does the same if the script can't find the managed identity, the Key Vault or the Cosmos DB account, for example because they're in another subscription. The application keeps using the key, and a later update can complete the move.
@@ -324,7 +333,7 @@ By default, the script keeps the ZIP file in a temporary folder, where a later r
 
 > **NOTE 2:** If you don't specify a folder, the script uses `azure-ipam-update` in your temporary folder, and removes the copies it kept there for earlier releases. A folder you specify is never cleaned up.
 
-> **NOTE 3:** Only applies to App Service containers on a private ACR, which rebuild the container image. Other deployments ignore it and say so. When omitted, the distro is taken from the application's status API (`/api/status`), which the update reads for the running version. Specify it when the application is stopped or not responding, or when the status API reports the wrong distro.
+> **NOTE 3:** Only applies to App Service containers on a private ACR, which rebuild the container image. Other deployments ignore it and say so. When omitted, the distro is taken from the application's status API (`/api/status`), which the update also reads for the running version. Specify it when the application is stopped or not responding, or when the status API reports the wrong distro.
 
 > **NOTE 4:** `-Force` applies **every** detected configuration change without prompting, including changes to your production site that recycle the application. It also bypasses the version comparison entirely, so it deploys a version older than the one running, or one that can't be compared with it. A normal (non-forced) run shows the change plan even when the versions stop it, so review one first if you want to see the plan before committing to it. If you run the script unattended, for example from a scheduled job, start it from a PowerShell step or with `pwsh -Command '$ErrorActionPreference = "Stop"; & ./update.ps1 -AppName "<your-ipam-app>" -ResourceGroupName "<your-ipam-rg>" -Force; exit $LASTEXITCODE'` rather than `pwsh -File`, so the job receives the script's exit code (see [PowerShell issue #23887](https://github.com/PowerShell/PowerShell/issues/23887)). Setting `$ErrorActionPreference` first also returns a non-zero exit code when PowerShell rejects the parameters, such as a misspelled name or a combination the script doesn't accept, before the script runs.
 
@@ -643,60 +652,56 @@ Run some basic checks:
 
 ### Common Issues and Solutions
 
-#### Authentication Errors
+#### Application Not Found
 
-**Issue:** Azure PowerShell isn't signed in
-
-```text
-ERROR: Azure PowerShell not logged in or no subscription has been selected!
-```
-
-**Solution:**
-
-```powershell
-Connect-AzAccount
-Set-AzContext -Subscription "<subscription-id>"
-```
-
-#### Private ACR Context Mismatch
-
-**Issue:** Azure CLI and Azure PowerShell are set to different subscriptions
+The update stops before changing anything, with this message:
 
 ```text
-ERROR: Azure PowerShell and Azure CLI must be set to the same context!
+❌ Application not found in current subscription!
 ```
 
-**Solution:**
+The script can't find the App Service or Function App named by `-AppName` and `-ResourceGroupName` in the subscription Azure PowerShell uses. This also happens when Azure PowerShell isn't signed in.
+
+1. Check that `-AppName` and `-ResourceGroupName` are correct.
+2. Sign in to Azure PowerShell, and set it to the subscription containing your Azure IPAM deployment, as described in [Authenticate to Azure PowerShell](#authenticate-to-azure-powershell).
+
+#### Azure PowerShell and Azure CLI Use Different Subscriptions
+
+For a private ACR deployment, the update stops before changing anything, with this message:
+
+```text
+❌ Azure PowerShell and Azure CLI must be set to the same context! Nothing was changed.
+```
+
+Check both, and set Azure CLI to the subscription Azure PowerShell uses, as described in [Authenticate to Azure CLI](#authenticate-to-azure-cli):
 
 ```powershell
-# Azure PowerShell
-Set-AzContext -Subscription "<subscription-id>"
+# Check the Azure PowerShell Context
+Get-AzContext
+```
 
-# Azure CLI
-az account set --subscription "<subscription-id>"
+```bash
+# Check the Azure CLI Context
+az account show
 ```
 
 #### Container Build Failures
 
-**Issue:** The private ACR container build fails, or the registry is outside the App Service's resource group
+The private ACR container build fails, or the script can't build the image because the registry is outside the App Service's resource group.
 
-**Solution:**
-
-1. Check the build logs in `logs/detail_[timestamp].log`, which the script captures for you.
-2. Check your permissions on the registry, and its storage capacity.
-3. Review the registry's task logs in the Azure portal.
-4. Make sure the application's `/api/status` endpoint responds, since the script uses it to detect the container type.
-5. To build the image yourself, see the [Development Guide](/development/README.md#building-and-updating-production-container-images-using-a-private-acr)
+1. Review the build error in the script's output and in `logs/detail_[timestamp].log`.
+2. Check that the account you signed in to Azure CLI with can push to the registry, and that the registry has enough storage.
+3. Review the registry's task runs in the Azure portal.
+4. Check that the application's `/api/status` endpoint responds, since the script uses it to detect the container distro. If it can't respond, specify `-ContainerType`.
+5. Build and push the image yourself, as described in [Building and Updating Production Container Images Using a Private ACR](/development/README.md#building-and-updating-production-container-images-using-a-private-acr).
 
 > **NOTE:** The update script only builds the image automatically when the private ACR is in the **same resource group** as the App Service. If it's in a different resource group, the script skips the build and points you here. Build and push a new image yourself, as described in the Development Guide, then restart the App Service or Function App so it pulls the new image.
 
 #### ZIP Deploy Failures
 
-**Issue:** ZIP Deploy uploads fail for a native deployment
+ZIP Deploy fails for a native deployment.
 
-**Solution:**
-
-1. The script retries with the Kudu API if `Publish-AzWebApp` fails.
+1. Check the script's output. It retries with the Kudu API if `Publish-AzWebApp` fails.
 2. Check the App Service deployment logs in the Azure portal.
 3. Check that the App Service plan has enough storage space.
 4. Make sure the GitHub release contains the ZIP file name you specified (`ipam.zip` by default).
@@ -704,7 +709,7 @@ az account set --subscription "<subscription-id>"
 
 #### Legacy Docker Compose Detection
 
-**Issue:** The script detects a Docker Compose deployment
+The update stops before changing anything, with this message:
 
 ```text
 Manual Migration Required
@@ -715,11 +720,11 @@ To migrate to the current single-container deployment, follow the migration guid
   https://azure.github.io/ipam/#/migration/README
 ```
 
-**Solution:** Follow the [Azure IPAM Legacy Migration Guide](/migration/README.md) instead of using the update script.
+Follow the [Azure IPAM Legacy Migration Guide](/migration/README.md) instead of using the update script.
 
 #### Managed Identity Access Failed
 
-**Issue:** The update stops after *Granting the managed identity access to Key Vault and Cosmos DB* fails
+The update stops after *Granting the managed identity access to Key Vault and Cosmos DB* fails:
 
 ```text
 🔧 Granting the managed identity access to Key Vault and Cosmos DB... ❌ Failed
@@ -729,9 +734,9 @@ To migrate to the current single-container deployment, follow the migration guid
 
 The update gives the managed identity of a deployment created before v3.0.0 its access before it changes anything else (see [Managed Identity Access](#managed-identity-access)), so the application is unchanged and keeps using the Cosmos DB key. A role or secret added before the failure stays, which does no harm, and running the update again repeats the whole step.
 
-**Solution:** Find the cause in the error the script shows, which is also in `logs/detail_[timestamp].log`, then run the update again.
+Find the cause in the error the script shows, which is also in `logs/detail_[timestamp].log`, then run the update again.
 
-- **`AuthorizationFailed`:** The signed-in account is missing a role from the [Prerequisites](#prerequisites). Assigning roles needs Owner on the resource group containing the Key Vault and Cosmos DB account, and the deployment needs Contributor on the subscription. Ask for them, or have someone who has them run the update. To update without moving to the managed identity for now, run the update with `-SkipInfraUpdate`.
+- **`AuthorizationFailed`:** The signed-in account is missing a role from the [Prerequisites](#prerequisites). Assigning the role on the Key Vault needs one of the Key Vault roles listed there, and the deployment needs Contributor on the subscription. Ask for them, or have someone who has them run the update. To update without moving to the managed identity for now, run the update with `-SkipInfraUpdate`.
 - **`RoleAssignmentExists`:** The managed identity already has the **Key Vault Secrets User** role on the Key Vault, through an assignment added outside the update, and Azure doesn't allow a second assignment of the same role. The error gives the existing assignment's ID, without hyphens. Remove that assignment as shown below, then run the update again, which adds its own.
 
 ##### Azure PowerShell
@@ -763,11 +768,13 @@ If configuring the health check fails:
 
 ### Getting Help
 
-If you encounter issues not covered in this guide:
+If you run into a problem this guide doesn't cover:
 
-1. Review the update logs for error details.
-2. Check the [Troubleshooting](/troubleshooting/README.md) guide.
-3. [Report an issue](https://github.com/Azure/ipam/issues/new?template=bug_report.yml) on GitHub, and please include the relevant log files and error messages.
+1. **Review the logs:** Check the script's output and the log files described in [Update Logs](#update-logs).
+2. **Check the prerequisites:** Make sure you have the [required roles](#prerequisites).
+3. **Check the Troubleshooting guide:** See [Troubleshooting](/troubleshooting/README.md) for problems with Azure IPAM itself.
+4. **Check Azure status:** Check that Azure services are working on the [Azure status](https://azure.status.microsoft/status) page.
+5. **Report an issue:** [Report an issue](https://github.com/Azure/ipam/issues/new?template=bug_report.yml) on GitHub, and please include the relevant log files and error messages.
 
 ## Update Best Practices
 
