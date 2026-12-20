@@ -1,4 +1,4 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.dependencies import (
     UNAUTHORIZED,
@@ -69,7 +69,6 @@ async def list_notifications(
 )
 async def resolve_notification(
     notificationId: str,
-    background_tasks: BackgroundTasks,
     token: str = Depends(get_token_auth_header)
 ):
     """
@@ -97,4 +96,4 @@ async def resolve_notification(
             detail="This notification is not currently active; it may already have been resolved."
         )
 
-    return await resolver(background_tasks)
+    return await resolver()

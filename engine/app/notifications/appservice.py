@@ -233,12 +233,14 @@ async def get_image_version(registry, repository, tag):
 
 
 async def apply_linux_fx_version(subscription_id, resource_group, site_name, linux_fx_version):
-    """Background task: set the container image reference, which triggers a restart to pull from the new registry."""
+    """
+    Set the container image reference, which restarts the app to pull the image. Returns the
+    reference Azure stored, and raises when the configuration can't be updated.
+    """
 
-    try:
-        async with web_client(subscription_id) as client:
-            config = await client.web_apps.get_configuration(resource_group, site_name)
-            config.linux_fx_version = linux_fx_version
-            await client.web_apps.update_configuration(resource_group, site_name, config)
-    except Exception as e:
-        logger.error(f"Failed to update container image reference: {e}")
+    async with web_client(subscription_id) as client:
+        config = await client.web_apps.get_configuration(resource_group, site_name)
+        config.linux_fx_version = linux_fx_version
+        updated = await client.web_apps.update_configuration(resource_group, site_name, config)
+
+    return updated.linux_fx_version

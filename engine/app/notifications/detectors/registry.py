@@ -161,7 +161,7 @@ async def detect():
     ]
 
 
-async def resolve(background_tasks):
+async def resolve():
     """
     Repoint the deployment at the official registry and restart to pull the image.
 
@@ -169,6 +169,7 @@ async def resolve(background_tasks):
     deployment is on a remediable registry). Pre-validates the target image is
     pullable before applying, so a bad target can't leave the app unable to start,
     and refuses an image older than the release running, so it can't downgrade it.
+    Returns once Azure has stored the new image reference; the restart follows.
     """
 
     subscription_id, resource_group, site_name = get_site_context()
@@ -222,13 +223,18 @@ async def resolve(background_tasks):
             )
         )
 
-    background_tasks.add_task(
-        apply_linux_fx_version,
-        subscription_id,
-        resource_group,
-        site_name,
-        new_linux_fx_version
-    )
+    # Made before responding, so a change that fails is reported, and acceptedAt follows the stored change.
+    unconfirmed = "The registry switch couldn't be confirmed. Check the Azure IPAM logs for details."
+
+    try:
+        applied = await apply_linux_fx_version(subscription_id, resource_group, site_name, new_linux_fx_version)
+    except Exception as e:
+        logger.error(f"Failed to update the container image reference: {e}")
+        raise HTTPException(status_code=500, detail=unconfirmed) from e
+
+    if applied != new_linux_fx_version:
+        logger.error(f"Azure stored the container image reference '{applied}' rather than '{new_linux_fx_version}'.")
+        raise HTTPException(status_code=500, detail=unconfirmed)
 
     return NotificationActionResult(
         status="accepted",

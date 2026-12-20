@@ -1262,12 +1262,13 @@ Notifications that Azure IPAM can fix itself offer a `resolve` action. Make the 
 
 | Response | Meaning |
 |----------|---------|
-| `202 Accepted` | The fix has started. The response includes a `status`, a `detail` describing what happens next and `acceptedAt`, the time in UTC when Azure IPAM accepted the request. |
+| `202 Accepted` | Azure IPAM has made the change the fix needs. The response includes a `status`, a `detail` describing what happens next and `acceptedAt`, the time in UTC when Azure IPAM accepted the request, once the change was made. |
 | `403 Forbidden` | Only administrators can resolve notifications |
 | `404 Not Found` | The notification doesn't offer a fix that Azure IPAM can apply |
 | `409 Conflict` | The notification no longer applies, for example because it has already been resolved |
+| `500 Internal Server Error` | Azure IPAM couldn't make or confirm the change |
 
-When `causesRestart` is `true`, Azure IPAM restarts shortly after accepting the request, and requests fail for a short time while it does. It has restarted once `/api/status` reports a `startTime` later than `acceptedAt`.
+When `causesRestart` is `true`, Azure IPAM restarts shortly after responding, and requests may fail for a short time while it does. It has restarted once `/api/status` reports a `startTime` later than `acceptedAt`.
 
 ### Using Notifications in Automation
 

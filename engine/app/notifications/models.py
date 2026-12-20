@@ -102,12 +102,12 @@ class NotificationActionResult(BaseModel):
 
     status: str
     detail: str
-    # Stamped as the resolver accepts the request, before any restart it schedules runs. Whole seconds,
+    # Stamped once the resolver has made the change the fix needs, before any restart it causes. Whole seconds,
     # matching the startTime in /api/status it's compared with.
     acceptedAt: Timestamp = Field(
         default_factory=lambda: datetime.now(UTC),
         description=(
-            "When Azure IPAM accepted the request, in UTC. A remediation that restarts the service has done so "
-            "once `/api/status` reports a later `startTime`."
+            "When Azure IPAM accepted the request, in UTC, once it had made the change the fix needs. A remediation "
+            "that restarts the service has done so once `/api/status` reports a later `startTime`."
         )
     )
