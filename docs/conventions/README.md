@@ -235,6 +235,8 @@ Open every credential and client a detector creates with `async with`, as `secre
 
 When a change made through Azure IPAM itself alters what a detector reports, call `recheck` from `engine/app/notifications` with the detector's name once the change is saved, as the admin endpoints do for the `setup` detector. The notification then reflects the change on the next request rather than after the detector's maximum age, which only has to bound how long another engine instance can lag behind.
 
+Set `confirm` on a `resolve` action whose fix can't be undone, such as one that deletes data, to the text that tells the user what it does. Set `confirmLabel` to the label of the button that confirms it, such as `Delete permanently`. The interface asks the user to confirm with that text and label before making the request, as the `address_space` detector's cleanup shows.
+
 Write every notification `message` as a triple-quoted string, however short, wrapped wherever reads best (an f-string if it includes values). Write every `title` as an ordinary single-line string, and keep shared sentences that are inserted into messages, such as `REASON`, as ordinary strings too. Don't split text into adjacent string literals. That style makes every author decide where to break the text, and a missing space at the end of one piece silently runs two words together. The `Notification` model normalizes the text for you: the title is collapsed onto one line, and each paragraph of the message is joined into one, so line breaks and indentation in the source never reach the reader. Separate paragraphs with a blank line. The interface displays them as separate paragraphs.
 
 ## Engine Credentials

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from app import engine_access
 from app.notifications.detectors import (
+    address_space,
     credentials,
     platform,
     registry,
@@ -56,6 +57,9 @@ DETECTORS = [
     # Reads the admin record from Cosmos DB. Re-run whenever the list of administrators changes, so the
     # minute only bounds how long another engine instance can lag behind.
     Detector("setup", setup.detect, max_age=60, min_interval=5),
+    # Reads every Space from Cosmos DB. Its cleanup re-runs it, so the minute only bounds how long another
+    # engine instance can lag behind.
+    Detector("address_space", address_space.detect, max_age=60, min_interval=5, resolvers=address_space.RESOLVERS),
     # Calls GitHub anonymously, whose limit may be shared with other apps on the same outbound IP address.
     Detector("update", update.detect, max_age=60 * 60, min_interval=5 * 60),
 ]

@@ -35,6 +35,8 @@ from app.models import (
     ExtSubnetExpand,
     ExtSubnetReq,
     ExtSubnetUpdate,
+    IPv4Address,
+    IPv4Network,
     Network,
     NetworkExpand,
     NetworkExpandBlocked,
@@ -267,7 +269,7 @@ BLOCK_PATCH_RULES = (
     PatchRule(
         ops=("replace",),
         path="/cidr",
-        type=str,
+        type=IPv4Network,
         check=valid_block_cidr_update,
         error="Block CIDR must be in valid CIDR notation (x.x.x.x/x), cannot overlap existing Blocks within the Space and must contain all existing Virtual Networks, External Networks and unfulfilled Reservations within the Block."
     ),
@@ -355,7 +357,7 @@ EXT_NETWORK_PATCH_RULES = (
     PatchRule(
         ops=("replace",),
         path="/cidr",
-        type=str,
+        type=IPv4Network,
         check=valid_ext_network_cidr_update,
         error="External Network CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing External Subnets and cannot overlap existing External Networks, Virtual Networks or unfulfilled Reservations within the Block."
     ),
@@ -431,7 +433,7 @@ EXT_SUBNET_PATCH_RULES = (
     PatchRule(
         ops=("replace",),
         path="/cidr",
-        type=str,
+        type=IPv4Network,
         check=valid_ext_subnet_cidr_update,
         error="External Subnet CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing Endpoints and cannot overlap existing External Subnets within the External Network."
     ),
@@ -505,7 +507,7 @@ EXT_ENDPOINT_PATCH_RULES = (
     PatchRule(
         ops=("replace",),
         path="/ip",
-        type=str,
+        type=IPv4Address,
         check=valid_ext_endpoint_ip_update,
         error="External Endpoint IP must be in valid IPv4 notation (x.x.x.x) and cannot overlap existing External Endpoints within the External Subnet."
     ),

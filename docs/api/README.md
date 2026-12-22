@@ -1237,6 +1237,7 @@ Each notification has the following fields:
 | `title` | A one-line summary |
 | `message` | A full description of what is happening, and what to do about it |
 | `dismissible` | Whether the UI lets people hide the notification. It's `false` for problems that stop Azure IPAM from working properly, and has no effect on the API. |
+| `affectedItems` | The items in the address plan the notification concerns, described below, or `null` when it doesn't concern particular items |
 | `data` | Additional values specific to the notification, such as version numbers. Its contents vary from one notification to another, and it's `null` when there are none. |
 | `actions` | The actions the notification offers, which may be none |
 
@@ -1245,8 +1246,17 @@ Each action has an `id`, a `label` describing it, and a `kind` that says what it
 | Kind | What It Does | Fields |
 |------|--------------|--------|
 | `link` | Points to documentation about the notification | `href` is the URL of the documentation |
-| `resolve` | Fixes the problem through the Azure IPAM API | `method` and `href` are the request to make. `requiresAdmin` is `true` when only administrators can make it, and `causesRestart` is `true` when Azure IPAM restarts to apply the fix. |
+| `resolve` | Fixes the problem through the Azure IPAM API | `method` and `href` are the request to make. `requiresAdmin` is `true` when only administrators can make it, and `causesRestart` is `true` when Azure IPAM restarts to apply the fix. `confirm` is set when the fix can't be undone, and describes what it does. `confirmLabel` names the button that confirms it, when that differs from `label`. |
 | `navigate` | Opens a page in the Azure IPAM UI | `to` is the path of the page. It's only meaningful in the UI. |
+
+Each affected item has the following fields. Fields that don't apply to an item's `type` are `null`.
+
+| Field | Description |
+|-------|-------------|
+| `description` | A line describing the item, such as *Block 'Lab' (2001:db8::/32) in Space 'Contoso'* |
+| `type` | `block`, `externalNetwork`, `externalSubnet`, `endpoint` or `reservations`. A `reservations` item stands for all the affected Reservations in a Block. They aren't listed one by one, as a Reservation's ID is only shown to its creator and to administrators. |
+| `space`, `block`, `externalNetwork`, `externalSubnet`, `endpoint` | Where the item is in the address plan. Each field names the Space, Block, External Network, External Subnet or endpoint that contains the item, or the item itself. Fields below the item's own level are `null`. |
+| `address` | The item's CIDR, or its IP address for an endpoint |
 
 ### How Current Notifications Are
 
@@ -1260,13 +1270,18 @@ To check everything again right away, add `refresh=true`. A check that has only 
 
 Notifications that Azure IPAM can fix itself offer a `resolve` action. Make the request it describes, using its `method` and `href`, with no request body. Before making any change, Azure IPAM checks again whether the notification still applies.
 
+When the action has `confirm`, the fix can't be undone. Show its text to whoever is making the change, and make the request only once they've agreed.
+
+Each successful response includes a `status`, a `detail` describing the outcome and `acceptedAt`. `acceptedAt` is the time in UTC when Azure IPAM accepted the request, after the remediation was applied.
+
 | Response | Meaning |
 |----------|---------|
-| `202 Accepted` | Azure IPAM has made the change the fix needs. The response includes a `status`, a `detail` describing what happens next and `acceptedAt`, the time in UTC when Azure IPAM accepted the request, once the change was made. |
+| `200 OK` | The remediation is complete, and `status` is `completed` |
+| `202 Accepted` | The remediation was applied and completes after Azure IPAM restarts. `status` is `accepted`. |
 | `403 Forbidden` | Only administrators can resolve notifications |
 | `404 Not Found` | The notification doesn't offer a fix that Azure IPAM can apply |
-| `409 Conflict` | The notification no longer applies, for example because it has already been resolved |
-| `500 Internal Server Error` | Azure IPAM couldn't make or confirm the change |
+| `409 Conflict` | The notification no longer applies, for example because it's already been resolved, or Azure IPAM couldn't check whether it still does |
+| `500 Internal Server Error` | Azure IPAM couldn't make the change or verify it |
 
 When `causesRestart` is `true`, Azure IPAM restarts shortly after responding, and requests may fail for a short time while it does. It has restarted once `/api/status` reports a `startTime` later than `acceptedAt`.
 
@@ -1331,6 +1346,10 @@ $critical = $response.notifications | Where-Object severity -eq 'critical'
 foreach ($notification in $critical) {
     Write-Host "$($notification.title): $($notification.message)"
 
+    foreach ($item in $notification.affectedItems) {
+        Write-Host "  $($item.description)"
+    }
+
     foreach ($link in ($notification.actions | Where-Object kind -eq 'link')) {
         Write-Host "  $($link.label): $($link.href)"
     }
@@ -1343,11 +1362,20 @@ if ($critical) {
 
 #### Resolve a Notification
 
-Find the notification's `resolve` action, then make the request it describes.
+Find the notification's `resolve` action, then make the request it describes. When the action has `confirm`, the example shows what the fix does and asks before making the request.
 
 ```powershell
 $notification = $response.notifications | Where-Object id -eq '<notification id>'
 $action = $notification.actions | Where-Object kind -eq 'resolve'
+
+# A fix that can't be undone describes itself in confirm
+if ($action.confirm) {
+    Write-Host $action.confirm
+
+    if ((Read-Host "Type 'yes' to continue") -ne 'yes') {
+        return
+    }
+}
 
 $result = Invoke-RestMethod `
     -Method $action.method `

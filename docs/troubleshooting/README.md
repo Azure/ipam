@@ -354,6 +354,57 @@ A temporary error, such as Cosmos DB throttling requests or a brief network inte
 
 While the update runs, `/api/health` reports when it started and when it last reported progress. A large database or a Cosmos DB account with low throughput takes longer, but the update isn't limited to a fixed time.
 
+## Unsupported IPv6 Address Space (Update)
+
+### Symptoms
+
+- A notification titled *Unsupported IPv6 address space detected* appears in the notification center, listing the IPv6 address space
+- When Azure IPAM is opened, Spaces and Blocks may appear empty for every user, with an error stating *Internal Server Error*
+- API calls whose response includes an External Network with an IPv6 CIDR, such as `GET /api/spaces`, fail with `500` and *Internal Server Error*
+- Errors in the Application Log stating *Exception in ASGI application*, followed by `ResponseValidationError` and *Value error, invalid IPv4 network format*
+
+### Verify
+
+Azure IPAM supports IPv4 address space only, and rejects IPv6 when it's entered. Address space stored by an earlier release can still be IPv6, such as a Block with the CIDR `2001:db8::/32`. A request whose response would include an External Network with an IPv6 CIDR fails.
+
+Select the notification in the notification center to see the IPv6 address space. Blocks, External Networks, External Subnets and endpoints are listed by name, with their CIDR or IP address. Reservations are listed only by the Block they're in, since a Reservation's ID is only shown to its creator and to administrators. `GET /api/notifications` returns the same list in the notification's `affectedItems`, with the Space, Block, External Network, External Subnet, endpoint and address of each item (see [Notifications](/api/README.md#notifications)). **Download as CSV** saves it with a column for each.
+
+### Resolve
+
+> **WARNING:** Deleting IPv6 address space permanently deletes all of it present when the deletion runs, including any added since the notification appeared. Everything recorded within each item is deleted with it, including historical Reservations, and Azure IPAM can't undo it. Cosmos DB backs up its data automatically, so data deleted by mistake can be restored into a new Cosmos DB account, as far back as the account's backups go. By default, that's a backup every 4 hours, keeping the latest two. See [Periodic backup and restore](https://learn.microsoft.com/azure/cosmos-db/periodic-backup-restore-introduction) and [Continuous backup with point-in-time restore](https://learn.microsoft.com/azure/cosmos-db/continuous-backup-restore-introduction).
+
+An Azure IPAM administrator can delete it from the notification:
+
+1. In the notification center, select the notification titled *Unsupported IPv6 address space detected*, and read the warning.
+2. To keep a copy of the list, select **Download as CSV**.
+3. Select **Delete**, then **Delete permanently**.
+
+To delete it through the API instead, make the notification's `resolve` request. The Azure PowerShell example needs PowerShell 7 or later, for `Invoke-RestMethod -Authentication Bearer`, and Azure PowerShell 11.5 or later, for the `-AsSecureString` parameter of `Get-AzAccessToken`.
+
+```powershell
+$ipamHost = "<your-ipam-host>"
+
+$accessToken = (Get-AzAccessToken -ResourceUrl "api://<engine-app-id>" -AsSecureString).Token
+
+Invoke-RestMethod `
+  -Method Post `
+  -Uri "https://$ipamHost/api/notifications/unsupported-address-space/resolve" `
+  -Authentication Bearer `
+  -Token $accessToken
+```
+
+You can also call `POST /api/notifications/{notificationId}/resolve` from the interactive API documentation at `https://<your-ipam-host>/api/docs`, as described in [Using the Swagger UI](/api/README.md#using-the-swagger-ui).
+
+The deletion covers all IPv6 address space present when it runs, one Space at a time. If it stops partway, for example because a Space was modified during it, the Spaces already processed stay that way, and running the deletion again completes it. Once no IPv6 address space remains, the notification clears and Spaces load again. The Application Log records each item deleted as a warning. The CSV lists what the notification showed when you downloaded it. Recreate any address space you still need using IPv4.
+
+### Notes
+
+Deleting a Block, External Network or External Subnet deletes everything recorded within it. A Block with an IPv6 CIDR can still hold settled IPv4 Reservations, as a Block keeps them when its CIDR changes, and they're deleted with it.
+
+Only items whose CIDR or IP address is valid IPv6 are listed, and they're deleted with everything recorded within them. A value that's neither IPv4 nor IPv6, such as one edited directly in Cosmos DB, is left as it is.
+
+Deleting IPv6 address space doesn't change anything in Azure. A virtual network tagged with the ID of a deleted Reservation keeps its tag, and Azure IPAM ignores it.
+
 ## SSH Connection Fails (Container Deployments)
 
 ### Symptoms

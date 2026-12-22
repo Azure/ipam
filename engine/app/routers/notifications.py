@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.dependencies import (
     UNAUTHORIZED,
@@ -65,10 +65,13 @@ async def list_notifications(
     summary="Resolve a Notification",
     response_model=NotificationActionResult,
     status_code=202,
+    response_description="The remediation was applied and completes after Azure IPAM restarts.",
+    responses={200: {"model": NotificationActionResult, "description": "The remediation is complete."}},
     dependencies = [Depends(requires(Permission.NOTIFICATIONS_UPDATE))]
 )
 async def resolve_notification(
     notificationId: str,
+    response: Response,
     token: str = Depends(get_token_auth_header)
 ):
     """
@@ -77,10 +80,11 @@ async def resolve_notification(
     The backend holds all remediation logic; the caller only asks for the fix to
     be applied (the notification's ``resolve`` action). Requires an admin.
 
-    Returns 404 when the notification has no remediation defined, and 409 when the
-    notification is not currently active (e.g. it has already been resolved) — so
-    a stale or duplicate request never triggers work. Whether it is active is
-    checked again now, rather than taken from the results ``GET`` reuses.
+    Returns 200 when the remediation is complete, and 202 when it was applied and
+    completes after Azure IPAM restarts. Returns 404 when the notification has no remediation defined, and
+    409 when the notification is not currently active (e.g. it has already been
+    resolved) — so a stale or duplicate request never triggers work. Whether it is
+    active is checked again now, rather than taken from the results ``GET`` reuses.
     """
 
     resolver = get_resolver(notificationId)
@@ -96,4 +100,9 @@ async def resolve_notification(
             detail="This notification is not currently active; it may already have been resolved."
         )
 
-    return await resolver()
+    result = await resolver()
+
+    if result.status == "completed":
+        response.status_code = 200
+
+    return result

@@ -766,6 +766,10 @@ Opening a notification shows its full message, along with whatever actions it of
 - **Fix it for you:** Some notifications can be fixed directly from Azure IPAM, with a button such as **Switch**. Only administrators can use these. For everyone else the button is disabled, so let your administrator know.
 - **Take you there:** Some notifications offer a button that opens the relevant page in Azure IPAM.
 
+A fix that can't be undone, such as one that deletes data, shows a warning explaining what it does, and asks you to confirm before it runs. For example, after selecting **Delete**, select **Delete permanently** to confirm, or **Cancel** to stop.
+
+A notification about particular items, such as Blocks or External Networks, lists them in a table. To keep a copy, select **Download as CSV**, which saves the list with a column for each detail.
+
 ![Notification Details](./images/ipam_notification_details.png)
 
 Some fixes restart Azure IPAM. When they do, a progress screen is shown while it restarts, and the page reloads once Azure IPAM is back. Once a problem is fixed, its notification disappears the next time Azure IPAM checks. Some notifications reflect the outcome of Azure IPAM's requests to Azure rather than a separate check, and disappear after the next successful request. The troubleshooting entry for each of these describes when it clears.

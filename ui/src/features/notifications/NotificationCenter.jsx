@@ -261,7 +261,9 @@ function NotificationCenter() {
         </Popover>
       )}
 
+      {/* Keyed by the notification, so each one opened gets a dialog with its own fresh state */}
       <NotificationDetailDialog
+        key={selected?.id}
         notification={selected}
         open={Boolean(selected)}
         onClose={() => setSelectedId(null)}

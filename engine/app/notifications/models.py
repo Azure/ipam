@@ -39,7 +39,11 @@ class NotificationAction(BaseModel):
                      (``method`` = POST) to trigger it; the backend holds all the
                      logic. ``causesRestart`` tells the UI to raise the restart
                      gate, and ``requiresAdmin`` (also enforced server-side) lets
-                     the UI disable the control early for non-admins.
+                     the UI disable the control early for non-admins. ``confirm``
+                     is set for a remediation that can't be undone, to the text
+                     a client shows the user for confirmation before making the
+                     request, and ``confirmLabel`` names the button that confirms
+                     it, when it differs from ``label``.
     * ``link``     — an external reference (documentation / manual remediation).
     * ``navigate`` — an in-app route (UI convenience only).
     """
@@ -54,9 +58,30 @@ class NotificationAction(BaseModel):
     href: str | None = None
     causesRestart: bool = False
     requiresAdmin: bool = False
+    confirm: str | None = None
+    confirmLabel: str | None = None
 
     # navigate
     to: str | None = None
+
+
+class AffectedItem(BaseModel):
+    """
+    An item in the address plan that a notification concerns: a line describing it, and where it is. Fields
+    that don't apply to its type are null.
+    """
+
+    description: str
+    # reservations stands for every affected Reservation in a Block, as their IDs are only visible to their
+    # creator and administrators
+    type: Literal["block", "externalNetwork", "externalSubnet", "endpoint", "reservations"]
+    space: str
+    block: str | None = None
+    externalNetwork: str | None = None
+    externalSubnet: str | None = None
+    endpoint: str | None = None
+    # The item's CIDR or IP address
+    address: str | None = None
 
 
 class Notification(BaseModel):
@@ -69,6 +94,8 @@ class Notification(BaseModel):
     title: str
     message: str
     dismissible: bool = True
+    # The items the notification concerns, for a client to list apart from the message
+    affectedItems: list[AffectedItem] | None = None
     data: dict | None = None
     actions: list[NotificationAction] = []
 
@@ -98,16 +125,18 @@ class NotificationList(BaseModel):
 
 
 class NotificationActionResult(BaseModel):
-    """Acknowledgment that a notification remediation has been accepted."""
+    """The outcome of a notification remediation."""
 
-    status: str
+    status: Literal["accepted", "completed"] = Field(
+        description="`completed` when the remediation is complete, or `accepted` when it was applied and completes after Azure IPAM restarts."
+    )
     detail: str
-    # Stamped once the resolver has made the change the fix needs, before any restart it causes. Whole seconds,
+    # Stamped once the resolver has applied the remediation, before any restart it causes. Whole seconds,
     # matching the startTime in /api/status it's compared with.
     acceptedAt: Timestamp = Field(
         default_factory=lambda: datetime.now(UTC),
         description=(
-            "When Azure IPAM accepted the request, in UTC, once it had made the change the fix needs. A remediation "
+            "When Azure IPAM accepted the request, in UTC, after the remediation was applied. A remediation "
             "that restarts the service has done so once `/api/status` reports a later `startTime`."
         )
     )

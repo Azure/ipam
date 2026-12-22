@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from netaddr import IPAddress, IPNetwork
+from netaddr import AddrFormatError, IPAddress, IPNetwork
 from pydantic import (
     AliasChoices,
     AwareDatetime,
@@ -137,15 +137,11 @@ class IPv4Network(str):
         return json_schema
 
     @classmethod
-    def validate(cls, input_value: Any):
-        if not isinstance(input_value, str):
-            raise TypeError('string required')
+    def validate(cls, input_value: str):
         try:
-            m = IPNetwork(input_value)
-        except Exception:
-            m = None
-        if not m:
-            raise ValueError('invalid ip network format')
+            IPNetwork(input_value, version=4)
+        except (AddrFormatError, TypeError, ValueError):
+            raise ValueError('invalid IPv4 network format')
         return input_value
 
 class IPv4Address(str):
@@ -176,15 +172,12 @@ class IPv4Address(str):
         return json_schema
 
     @classmethod
-    def validate(cls, input_value: Any):
-        if not isinstance(input_value, str):
-            raise TypeError('string required')
+    def validate(cls, input_value: str):
+        # Checked by parsing alone, as netaddr reads 0.0.0.0 as false
         try:
-            m = IPAddress(input_value)
-        except Exception:
-            m = None
-        if not m:
-            raise ValueError('invalid ip address format')
+            IPAddress(input_value, version=4)
+        except (AddrFormatError, TypeError, ValueError):
+            raise ValueError('invalid IPv4 address format')
         return input_value
 
 class JSONPatch(BaseModel):
