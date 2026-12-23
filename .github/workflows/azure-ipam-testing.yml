@@ -119,7 +119,10 @@ jobs:
 
       - name: Lint Bicep Templates
         id: lintBicep
-        run: az bicep build --file deploy/main.bicep --stdout > /dev/null
+        run: |
+          for template in deploy/main.bicep update/main.bicep migrate/main.bicep; do
+            az bicep build --file "$template" --stdout > /dev/null
+          done
 
       - name: Lint Dockerfiles Debian (Hadolint)
         id: lintDockerfilesDeb
