@@ -75,6 +75,15 @@ from app.routers.common.cosmos import (
     cosmos_upsert,
 )
 from app.routers.common.credentials import AzureScope
+from app.routers.common.names import (
+    named_index,
+    named_item,
+    other_names,
+    renames_only,
+    single_index,
+    target_index,
+    target_item,
+)
 from app.routers.common.patch import PatchRule, scrub_patch
 from app.routers.common.validation import (
     BLOCK_NAME,
@@ -127,38 +136,6 @@ def reserved_address_endpoints(endpoints, cidr, *, pool):
 def quoted_names(names):
     return ", ".join(f"'{name}'" for name in names)
 
-def named_index(items, name, kind):
-    """
-    The index of the item called ``name``, ignoring case as every route does, or None if there's none.
-    Earlier releases let the API create names that differ only in case, so when more than one matches,
-    this raises a 400 rather than guess which is meant. Renaming one of them resolves it.
-    """
-
-    lowered = name.lower()
-
-    return single_index([i for i, item in enumerate(items) if item['name'].lower() == lowered], name, kind)
-
-def single_index(matches, name, kind):
-    """The one index in ``matches``, the items found for ``name``: None if there are none, and a 400 if there's more than one."""
-
-    if len(matches) > 1:
-        raise HTTPException(
-            status_code=400,
-            detail=f"More than one {kind} is named '{name}' when case is ignored. Rename one of them, then try again."
-        )
-
-    return matches[0] if matches else None
-
-def named_item(items, name, kind, invalid):
-    """The item called ``name``, as ``named_index`` finds it, raising a 400 with ``invalid`` when there's none."""
-
-    index = named_index(items, name, kind)
-
-    if index is None:
-        raise HTTPException(status_code=400, detail=invalid)
-
-    return items[index]
-
 def add_block_utilization(block, nets, expand):
     """Populate size and used on a Block, its networks and their subnets."""
 
@@ -205,8 +182,10 @@ def add_block_utilization(block, nets, expand):
 
             ext['used'] += ext_subnet['size']
 
-async def valid_space_name_update(name, space_name, tenant_id):
-    space_names = await cosmos_query("SELECT VALUE LOWER(c.name) FROM c WHERE c.type = 'space' AND LOWER(c.name) != LOWER(@space)", tenant_id, [{"name": "@space", "value": space_name}])
+async def valid_space_name_update(name, space_id, tenant_id):
+    """Spaces are separate documents, so the others are queried, leaving out the one being renamed by its ID."""
+
+    space_names = await cosmos_query("SELECT VALUE LOWER(c.name) FROM c WHERE c.type = 'space' AND c.id != @id", tenant_id, [{"name": "@id", "value": space_id}])
 
     if name.lower() in space_names:
         raise HTTPException(status_code=400, detail="Updated Space name must be unique.")
@@ -230,39 +209,35 @@ SPACE_PATCH_RULES = (
     ),
 )
 
-async def valid_block_name_update(name, space_name, block_name, tenant_id):
-    other_blocks = await cosmos_query("SELECT VALUE LOWER(t.name) FROM c join t IN c.blocks WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) != LOWER(@block)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}])
-
-    if name.lower() in other_blocks:
+async def valid_block_name_update(name, space, index):
+    if name.lower() in other_names(space['blocks'], index):
         raise HTTPException(status_code=400, detail="Updated Block name cannot match existing Blocks within the Space.")
 
     return BLOCK_NAME.is_valid(name)
 
-async def valid_block_cidr_update(cidr, space_name, block_name, tenant_id):
+async def valid_block_cidr_update(cidr, space, index):
     space_cidrs = []
     block_cidrs = []
 
-    blocks = await cosmos_query("SELECT VALUE t FROM c join t IN c.blocks WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space_name}])
-    target_block = next((x for x in blocks if x['name'].lower() == block_name.lower()), None)
+    target_block = space['blocks'][index]
 
-    if target_block:
-        if(cidr == target_block['cidr']):
-            return True
+    if(cidr == target_block['cidr']):
+        return True
 
-        try:
-            block_network = IPNetwork(cidr)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Updated Block CIDR must be in valid CIDR notation (x.x.x.x/x).")
+    try:
+        block_network = IPNetwork(cidr)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Updated Block CIDR must be in valid CIDR notation (x.x.x.x/x).")
 
-        if(str(block_network.cidr) != cidr):
-            raise HTTPException(status_code=400, detail=f"Invalid CIDR value, try '{block_network.cidr}' instead.")
+    if(str(block_network.cidr) != cidr):
+        raise HTTPException(status_code=400, detail=f"Invalid CIDR value, try '{block_network.cidr}' instead.")
 
     # Occupancy check: the new CIDR must contain every network already in the Block, including any
     # the caller cannot see, so this needs every network in the tenant.
     net_list = await fetch_network_prefixes(None, scope=AzureScope.SYSTEM)
 
-    for block in blocks:
-        if block['name'] != block_name:
+    for i, block in enumerate(space['blocks']):
+        if i != index:
             space_cidrs.append(block['cidr'])
         else:
             for vnet in block['vnets']:
@@ -307,53 +282,46 @@ BLOCK_PATCH_RULES = (
     ),
 )
 
-async def valid_ext_network_name_update(name, space_name, block_name, external_name, tenant_id):
-    other_networks = await cosmos_query("SELECT VALUE LOWER(u.name) FROM c join t IN c.blocks join u in t.externals WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) != LOWER(@external)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}])
-
-    if name.lower() in other_networks:
+async def valid_ext_network_name_update(name, block, index):
+    if name.lower() in other_names(block['externals'], index):
         raise HTTPException(status_code=400, detail="Updated External Network name cannot match existing External Networks within the Block.")
 
     return EXTERNAL_NAME.is_valid(name)
 
-async def valid_ext_network_cidr_update(cidr, space_name, block_name, external_name, tenant_id):
+async def valid_ext_network_cidr_update(cidr, block, index):
     block_cidrs = []
     external_cidrs = []
 
-    blocks = await cosmos_query("SELECT VALUE t FROM c join t IN c.blocks WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space_name}])
-    target_block = next((x for x in blocks if x['name'].lower() == block_name.lower()), None)
+    target_external = block['externals'][index]
 
-    externals = await cosmos_query("SELECT VALUE u FROM c join t IN c.blocks join u IN t.externals WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}])
-    target_external = next((x for x in externals if x['name'].lower() == external_name.lower()), None)
+    if(cidr == target_external['cidr']):
+        return True
 
-    if target_block and target_external:
-        if(cidr == target_external['cidr']):
-            return True
+    try:
+        external_network = IPNetwork(cidr)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Updated External Network CIDR must be in valid CIDR notation (x.x.x.x/x).")
 
-        try:
-            external_network = IPNetwork(cidr)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Updated External Network CIDR must be in valid CIDR notation (x.x.x.x/x).")
+    if(str(external_network.cidr) != cidr):
+        raise HTTPException(status_code=400, detail=f"Invalid CIDR value, try '{external_network.cidr}' instead.")
 
-        if(str(external_network.cidr) != cidr):
-            raise HTTPException(status_code=400, detail=f"Invalid CIDR value, try '{external_network.cidr}' instead.")
-
-        if external_network not in IPNetwork(target_block['cidr']):
-            raise HTTPException(status_code=400, detail="Updated External Network CIDR must be contained within the Block CIDR.")
+    if external_network not in IPNetwork(block['cidr']):
+        raise HTTPException(status_code=400, detail="Updated External Network CIDR must be contained within the Block CIDR.")
 
     # Occupancy check, so it needs every network in the tenant.
     net_list = await fetch_network_prefixes(None, scope=AzureScope.SYSTEM)
 
-    for vnet in target_block['vnets']:
+    for vnet in block['vnets']:
         target_net = next((i for i in net_list if i['id'].lower() == vnet['id'].lower()), None)
 
         if target_net:
             block_cidrs += target_net['prefixes']
 
-    for resv in target_block['resv']:
+    for resv in block['resv']:
         not resv['settledAt'] and block_cidrs.append(resv['cidr'])
 
-    for external in externals:
-        if external['name'] != external_name:
+    for i, external in enumerate(block['externals']):
+        if i != index:
             block_cidrs.append(external['cidr'])
         else:
             for subnet in external['subnets']:
@@ -395,41 +363,34 @@ EXT_NETWORK_PATCH_RULES = (
     ),
 )
 
-async def valid_ext_subnet_name_update(name, space_name, block_name, external_name, subnet_name, tenant_id):
-    other_subnets = await cosmos_query("SELECT VALUE LOWER(v.name) FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external) AND LOWER(v.name) != LOWER(@subnet)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}, {"name": "@subnet", "value": subnet_name}])
-
-    if name.lower() in other_subnets:
+async def valid_ext_subnet_name_update(name, external, index):
+    if name.lower() in other_names(external['subnets'], index):
         raise HTTPException(status_code=400, detail="Updated External Subnet name cannot match existing External Subnets within the External Network.")
 
     return EXTSUBNET_NAME.is_valid(name)
 
-async def valid_ext_subnet_cidr_update(cidr, space_name, block_name, external_name, subnet_name, tenant_id):
+async def valid_ext_subnet_cidr_update(cidr, external, index):
     external_cidrs = []
     subnet_ips = []
 
-    externals = await cosmos_query("SELECT VALUE u FROM c join t IN c.blocks join u IN t.externals WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}])
-    target_external = next((x for x in externals if x['name'].lower() == external_name.lower()), None)
+    target_subnet = external['subnets'][index]
 
-    subnets = await cosmos_query("SELECT VALUE v FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}])
-    target_subnet = next((x for x in subnets if x['name'].lower() == subnet_name.lower()), None)
+    if(cidr == target_subnet['cidr']):
+        return True
 
-    if target_external and target_subnet:
-        if(cidr == target_subnet['cidr']):
-            return True
+    try:
+        subnet_network = IPNetwork(cidr)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Updated External Subnet CIDR must be in valid CIDR notation (x.x.x.x/x).")
 
-        try:
-            subnet_network = IPNetwork(cidr)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Updated External Subnet CIDR must be in valid CIDR notation (x.x.x.x/x).")
+    if(str(subnet_network.cidr) != cidr):
+        raise HTTPException(status_code=400, detail=f"Invalid CIDR value, try '{subnet_network.cidr}' instead.")
 
-        if(str(subnet_network.cidr) != cidr):
-            raise HTTPException(status_code=400, detail=f"Invalid CIDR value, try '{subnet_network.cidr}' instead.")
+    if subnet_network not in IPNetwork(external['cidr']):
+        raise HTTPException(status_code=400, detail="Updated External Subnet CIDR must be contained within the External Network CIDR.")
 
-        if subnet_network not in IPNetwork(target_external['cidr']):
-            raise HTTPException(status_code=400, detail="Updated External Subnet CIDR must be contained within the External Network CIDR.")
-
-    for subnet in subnets:
-        if subnet['name'] != subnet_name:
+    for i, subnet in enumerate(external['subnets']):
+        if i != index:
             external_cidrs.append(subnet['cidr'])
         else:
             for endpoint in subnet['endpoints']:
@@ -477,40 +438,33 @@ EXT_SUBNET_PATCH_RULES = (
     ),
 )
 
-async def valid_ext_endpoint_name_update(name, space_name, block_name, external_name, subnet_name, endpoint_name, tenant_id):
-    other_endpoints = await cosmos_query("SELECT VALUE LOWER(x.name) FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets join x in v.endpoints WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external) AND LOWER(v.name) = LOWER(@subnet) AND LOWER(x.name) != LOWER(@endpoint)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}, {"name": "@subnet", "value": subnet_name}, {"name": "@endpoint", "value": endpoint_name}])
-
-    if name.lower() in other_endpoints:
+async def valid_ext_endpoint_name_update(name, subnet, index):
+    if name.lower() in other_names(subnet['endpoints'], index):
         raise HTTPException(status_code=400, detail="Updated External Endpoint name cannot match existing External Endpoints within the External Subnet.")
 
     return EXTENDPOINT_NAME.is_valid(name)
 
-async def valid_ext_endpoint_ip_update(ip, space_name, block_name, external_name, subnet_name, endpoint_name, tenant_id):
+async def valid_ext_endpoint_ip_update(ip, subnet, index):
     subnet_ips = []
 
-    subnets = await cosmos_query("SELECT VALUE v FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}])
-    target_subnet = next((x for x in subnets if x['name'].lower() == subnet_name.lower()), None)
+    target_endpoint = subnet['endpoints'][index]
 
-    endpoints = await cosmos_query("SELECT VALUE x FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets join x in v.endpoints WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space) AND LOWER(t.name) = LOWER(@block) AND LOWER(u.name) = LOWER(@external) and LOWER(v.name) = LOWER(@subnet)", tenant_id, [{"name": "@space", "value": space_name}, {"name": "@block", "value": block_name}, {"name": "@external", "value": external_name}, {"name": "@subnet", "value": subnet_name}])
-    target_endpoint = next((x for x in endpoints if x['name'].lower() == endpoint_name.lower()), None)
+    if(ip == target_endpoint['ip']):
+        return True
 
-    if target_subnet and target_endpoint:
-        if(ip == target_endpoint['ip']):
-            return True
+    try:
+        endpoint_ip = IPAddress(ip)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Updated External Endpoint IP must be in valid IPv4 notation (x.x.x.x).")
 
-        try:
-            endpoint_ip = IPAddress(ip)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Updated External Endpoint IP must be in valid IPv4 notation (x.x.x.x).")
+    if endpoint_ip not in IPNetwork(subnet['cidr']):
+        raise HTTPException(status_code=400, detail="Updated External Endpoint IP must be contained within the External Subnet CIDR.")
 
-        if endpoint_ip not in IPNetwork(target_subnet['cidr']):
-            raise HTTPException(status_code=400, detail="Updated External Endpoint IP must be contained within the External Subnet CIDR.")
+    if endpoint_ip not in assignable_addresses(IPNetwork(subnet['cidr']), pool=subnet.get('pool', False)):
+        raise HTTPException(status_code=400, detail="Updated External Endpoint IP is the External Subnet's network or broadcast address, which only a pool can use.")
 
-        if endpoint_ip not in assignable_addresses(IPNetwork(target_subnet['cidr']), pool=target_subnet.get('pool', False)):
-            raise HTTPException(status_code=400, detail="Updated External Endpoint IP is the External Subnet's network or broadcast address, which only a pool can use.")
-
-    for endpoint in endpoints:
-        if endpoint['name'] != endpoint_name:
+    for i, endpoint in enumerate(subnet['endpoints']):
+        if i != index:
             subnet_ips.append(endpoint['ip'])
 
     update_set = IPSet([ip])
@@ -747,21 +701,17 @@ async def update_space(
     """
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.", rename=renames_only(updates))
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
     except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, SPACE_PATCH_RULES, space, tenant_id))
-    update_space = scrubbed_patch.apply(target_space)
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, SPACE_PATCH_RULES, stored_space['id'], tenant_id))
+    update_space = scrubbed_patch.apply(stored_space)
 
-    await cosmos_replace(target_space, update_space)
+    await cosmos_replace(stored_space, update_space)
 
     return update_space
 
@@ -1173,27 +1123,25 @@ async def update_block(
     """
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    update_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-        update_space = copy.deepcopy(space_query[0])
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    block_index = target_index(update_space['blocks'], block, "Block", rename=renames_only(updates))
 
-    update_block = next((x for x in update_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not update_block:
+    if block_index is None:
         raise HTTPException(status_code=400, detail="Invalid block name.")
+
+    update_block = update_space['blocks'][block_index]
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
     except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, BLOCK_PATCH_RULES, space, block, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, BLOCK_PATCH_RULES, update_space, block_index))
     scrubbed_patch.apply(update_block, in_place=True)
 
-    await cosmos_replace(target_space, update_space)
+    await cosmos_replace(stored_space, update_space)
 
     return update_block
 
@@ -1873,32 +1821,26 @@ async def update_ext_network(
     """
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    update_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-        update_space = copy.deepcopy(space_query[0])
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    target_block = target_item(update_space['blocks'], block, "Block", "Invalid block name.")
+    external_index = target_index(target_block['externals'], external, "External Network", rename=renames_only(updates))
 
-    target_block = next((x for x in update_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    update_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not update_ext_network:
+    if external_index is None:
         raise HTTPException(status_code=400, detail="Invalid external network name.")
+
+    update_ext_network = target_block['externals'][external_index]
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
     except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_NETWORK_PATCH_RULES, space, block, external, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_NETWORK_PATCH_RULES, target_block, external_index))
     scrubbed_patch.apply(update_ext_network, in_place=True)
 
-    await cosmos_replace(target_space, update_space)
+    await cosmos_replace(stored_space, update_space)
 
     return update_ext_network
 
@@ -2159,27 +2101,17 @@ async def update_ext_subnet(
     """
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    update_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-        update_space = copy.deepcopy(space_query[0])
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    target_block = target_item(update_space['blocks'], block, "Block", "Invalid block name.")
+    external_network = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
+    subnet_index = target_index(external_network['subnets'], subnet, "External Subnet", rename=renames_only(updates))
 
-    target_block = next((x for x in update_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    external_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not external_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-
-    update_ext_subnet = next((x for x in external_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not update_ext_subnet:
+    if subnet_index is None:
         raise HTTPException(status_code=400, detail="Invalid external subnet name.")
+
+    update_ext_subnet = external_network['subnets'][subnet_index]
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
@@ -2189,7 +2121,7 @@ async def update_ext_subnet(
     current_cidr = update_ext_subnet['cidr']
     current_pool = update_ext_subnet.get('pool', False)
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_SUBNET_PATCH_RULES, space, block, external, subnet, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_SUBNET_PATCH_RULES, external_network, subnet_index))
     scrubbed_patch.apply(update_ext_subnet, in_place=True)
 
     updated_cidr = update_ext_subnet['cidr']
@@ -2208,7 +2140,7 @@ async def update_ext_subnet(
 
             raise HTTPException(status_code=400, detail=f"Updated CIDR would put these Endpoints on the External Subnet's network or broadcast address, which only a pool can use: {names}.")
 
-    await cosmos_replace(target_space, update_space)
+    await cosmos_replace(stored_space, update_space)
 
     return update_ext_subnet
 
@@ -2658,42 +2590,28 @@ async def update_ext_endpoint(
     """
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    update_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-        update_space = copy.deepcopy(space_query[0])
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    target_block = target_item(update_space['blocks'], block, "Block", "Invalid block name.")
+    external_network = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
+    external_subnet = target_item(external_network['subnets'], subnet, "External Subnet", "Invalid external subnet name.")
+    endpoint_index = target_index(external_subnet['endpoints'], endpoint, "endpoint", rename=renames_only(updates))
 
-    target_block = next((x for x in update_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    external_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not external_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-
-    external_subnet = next((x for x in external_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not external_subnet:
-        raise HTTPException(status_code=400, detail="Invalid external subnet name.")
-
-    update_ext_endpoint = next((x for x in external_subnet['endpoints'] if x['name'].lower() == endpoint.lower()), None)
-
-    if not update_ext_endpoint:
+    if endpoint_index is None:
         raise HTTPException(status_code=400, detail="Invalid external endpoint name.")
+
+    update_ext_endpoint = external_subnet['endpoints'][endpoint_index]
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
     except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
         raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_ENDPOINT_PATCH_RULES, space, block, external, subnet, endpoint, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_ENDPOINT_PATCH_RULES, external_subnet, endpoint_index))
     scrubbed_patch.apply(update_ext_endpoint, in_place=True)
 
-    await cosmos_replace(target_space, update_space)
+    await cosmos_replace(stored_space, update_space)
 
     return update_ext_endpoint
 
