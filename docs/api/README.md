@@ -1246,7 +1246,7 @@ Each action has an `id`, a `label` describing it, and a `kind` that says what it
 | Kind | What It Does | Fields |
 |------|--------------|--------|
 | `link` | Points to documentation about the notification | `href` is the URL of the documentation |
-| `resolve` | Fixes the problem through the Azure IPAM API | `method` and `href` are the request to make. `requiresAdmin` is `true` when only administrators can make it, and `causesRestart` is `true` when Azure IPAM restarts to apply the fix. `confirm` is set when the fix can't be undone, and describes what it does. `confirmLabel` names the button that confirms it, when that differs from `label`. |
+| `resolve` | Fixes the problem through the Azure IPAM API | `method` and `href` are the request to make. `requiresAdmin` is `true` when only administrators can make it, and `causesRestart` is `true` when Azure IPAM restarts to apply the fix. `confirm` is set when the fix needs confirming first, such as one that can't be undone or that moves Azure IPAM to an older version, and describes what it does. `confirmLabel` names the button that confirms it, when that differs from `label`. |
 | `navigate` | Opens a page in the Azure IPAM UI | `to` is the path of the page. It's only meaningful in the UI. |
 
 Each affected item has the following fields. Fields that don't apply to an item's `type` are `null`.
@@ -1270,7 +1270,7 @@ To check everything again right away, add `refresh=true`. A check that has only 
 
 Notifications that Azure IPAM can fix itself offer a `resolve` action. Make the request it describes, using its `method` and `href`, with no request body. Before making any change, Azure IPAM checks again whether the notification still applies.
 
-When the action has `confirm`, the fix can't be undone. Show its text to whoever is making the change, and make the request only once they've agreed.
+When the action has `confirm`, the fix has a consequence to agree to first. Show its text to whoever is making the change, and make the request only once they've agreed.
 
 Each successful response includes a `status`, a `detail` describing the outcome and `acceptedAt`. `acceptedAt` is the time in UTC when Azure IPAM accepted the request, after the remediation was applied.
 
@@ -1368,7 +1368,7 @@ Find the notification's `resolve` action, then make the request it describes. Wh
 $notification = $response.notifications | Where-Object id -eq '<notification id>'
 $action = $notification.actions | Where-Object kind -eq 'resolve'
 
-# A fix that can't be undone describes itself in confirm
+# A fix that needs confirming first describes itself in confirm
 if ($action.confirm) {
     Write-Host $action.confirm
 

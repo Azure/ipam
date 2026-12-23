@@ -18,7 +18,6 @@ from azure.mgmt.web.aio import WebSiteManagementClient
 from fastapi import HTTPException
 
 from app.globals import globals
-from app.logs.logs import ipam_logger as logger
 
 
 def get_site_context():
@@ -89,17 +88,17 @@ def parse_image(linux_fx_version):
     return registry, image
 
 
-def split_repository_tag(image):
-    """Split a full image reference (registry/repository:tag) into (repository, tag)."""
+def split_repository_reference(image):
+    """
+    Split a full image reference, such as registry/repository:tag or registry/repository@digest, into the
+    repository and what a registry serves the image by: its digest if it has one, or otherwise its tag,
+    which is ``latest`` when there's none.
+    """
 
-    repo_and_tag = image.split("/", 1)[1] if "/" in image else image
+    path, _, digest = image.partition("/")[2].partition("@")
+    repository, _, tag = path.partition(":")
 
-    if ":" in repo_and_tag:
-        repository, tag = repo_and_tag.rsplit(":", 1)
-    else:
-        repository, tag = repo_and_tag, "latest"
-
-    return repository, tag
+    return repository, digest or tag or "latest"
 
 
 async def read_current_image():
@@ -144,31 +143,6 @@ async def _anonymous_pull_token(session, registry, repository):
         return (await token_resp.json()).get("access_token")
 
 
-async def is_image_pullable(registry, repository, tag):
-    """Validate that an image can be anonymously pulled from the registry by resolving an anonymous pull token and performing a manifest HEAD."""
-
-    base_url = f"https://{registry}"
-    timeout = aiohttp.ClientTimeout(total=15)
-
-    try:
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            token = await _anonymous_pull_token(session, registry, repository)
-
-            if not token:
-                return False
-
-            headers = {
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json"
-            }
-
-            async with session.head(f"{base_url}/v2/{repository}/manifests/{tag}", headers=headers) as manifest_resp:
-                return manifest_resp.status == 200
-    except Exception as e:
-        logger.error(f"Image pull validation failed: {e}")
-        return False
-
-
 # Manifest types an image or a multi-platform image index can be returned as
 MANIFEST_TYPES = ", ".join((
     "application/vnd.oci.image.index.v1+json",
@@ -177,16 +151,17 @@ MANIFEST_TYPES = ", ".join((
     "application/vnd.docker.distribution.manifest.v2+json",
 ))
 
-# The Dockerfiles' default IPAM_VERSION, stamped on an image built without one
-UNSTAMPED_VERSION = "0.0.0"
+
+class ImageNotFoundError(Exception):
+    """The registry was reached, and doesn't have the image."""
 
 
-async def get_image_version(registry, repository, tag):
+async def get_image_labels(registry, repository, reference):
     """
-    Read an image's ``org.opencontainers.image.version`` label without pulling it, using the
-    registry's anonymous pull token. For a multi-platform image, the linux/amd64 image is read.
-    Returns the version, or None when the image has no version label or was built without
-    one. Raises when the image can't be read.
+    Read an image's labels without pulling it, using the registry's anonymous pull token, which also
+    shows the image can be pulled anonymously. ``reference`` is a tag or a digest. For a multi-platform
+    image, the linux/amd64 image is read. Raises ``ImageNotFoundError`` when the registry doesn't have
+    the image, and another error when it can't be read.
     """
 
     base_url = f"https://{registry}"
@@ -208,28 +183,28 @@ async def get_image_version(registry, repository, tag):
 
                 return await resp.json(content_type=None)
 
-        manifest = await get_json(f"manifests/{tag}", MANIFEST_TYPES)
+        try:
+            manifest = await get_json(f"manifests/{reference}", MANIFEST_TYPES)
+        except aiohttp.ClientResponseError as e:
+            if e.status == 404:
+                raise ImageNotFoundError(f"{registry} doesn't have {repository} at {reference}.") from e
+
+            raise
 
         if "manifests" in manifest:
-            platforms = manifest["manifests"]
             image = next(
-                (m for m in platforms if m.get("platform", {}).get("os") == "linux" and m.get("platform", {}).get("architecture") == "amd64"),
-                platforms[0] if platforms else None,
+                (m for m in manifest["manifests"] if m.get("platform", {}).get("os") == "linux" and m.get("platform", {}).get("architecture") == "amd64"),
+                None,
             )
 
             if image is None:
-                raise RuntimeError(f"The image index for {registry}/{repository}:{tag} lists no images.")
+                raise RuntimeError(f"The image index for {repository} at {reference} in {registry} has no linux/amd64 image.")
 
             manifest = await get_json(f"manifests/{image['digest']}", MANIFEST_TYPES)
 
         config = await get_json(f"blobs/{manifest['config']['digest']}")
 
-    version = ((config.get("config") or {}).get("Labels") or {}).get("org.opencontainers.image.version")
-
-    if not version or version.strip() == UNSTAMPED_VERSION:
-        return None
-
-    return version.strip()
+    return (config.get("config") or {}).get("Labels") or {}
 
 
 async def apply_linux_fx_version(subscription_id, resource_group, site_name, linux_fx_version):

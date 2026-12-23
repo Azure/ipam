@@ -40,9 +40,9 @@ class NotificationAction(BaseModel):
                      logic. ``causesRestart`` tells the UI to raise the restart
                      gate, and ``requiresAdmin`` (also enforced server-side) lets
                      the UI disable the control early for non-admins. ``confirm``
-                     is set for a remediation that can't be undone, to the text
-                     a client shows the user for confirmation before making the
-                     request, and ``confirmLabel`` names the button that confirms
+                     is set for a remediation the user must confirm, such as one
+                     that can't be undone, to the text a client shows them before
+                     making the request, and ``confirmLabel`` names the button that confirms
                      it, when it differs from ``label``.
     * ``link``     — an external reference (documentation / manual remediation).
     * ``navigate`` — an in-app route (UI convenience only).

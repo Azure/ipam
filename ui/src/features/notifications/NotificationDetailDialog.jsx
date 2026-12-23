@@ -154,7 +154,7 @@ function NotificationDetailDialog({ notification, open, onClose, onDismiss }) {
   const warningId = useId();
 
   const [submitting, setSubmitting] = useState(false);
-  // A resolve action whose fix can't be undone, waiting for the user to confirm it
+  // A resolve action that needs confirming, such as one that can't be undone, waiting for the user to confirm it
   const [confirming, setConfirming] = useState(null);
   // The button that asks for confirmation, which gets focus back when the user cancels
   const armRef = useRef(null);
@@ -182,7 +182,7 @@ function NotificationDetailDialog({ notification, open, onClose, onDismiss }) {
   const primaryActions = resolveActions.length ? resolveActions : navigateActions;
   const secondaryActions = resolveActions.length ? navigateActions : [];
 
-  // The resolve action that can't be undone, whose warning is shown throughout
+  // The resolve action that needs confirming, whose warning is shown throughout
   const warned = resolveActions.find((a) => a.confirm);
   const affectedItems = notification.affectedItems ?? [];
 
