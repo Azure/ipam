@@ -1,4 +1,4 @@
-import { BrowserAuthError, BrowserAuthErrorCodes, CacheLookupPolicy, InteractionRequiredAuthError } from "@azure/msal-browser";
+import { CacheLookupPolicy, InteractionRequiredAuthError } from "@azure/msal-browser";
 
 import { msalInstance } from "./msalInstance";
 import { apiRequest } from "./authConfig";
@@ -200,7 +200,7 @@ async function acquireTokenSilent(request) {
       handlers.onAccountRemoved?.();
     }
 
-    throw new BrowserAuthError(BrowserAuthErrorCodes.noAccountError);
+    throw new Error("No account is signed in to Azure IPAM in this window.");
   }
 
   try {

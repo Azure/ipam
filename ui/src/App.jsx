@@ -7,7 +7,7 @@ import {
   UnauthenticatedTemplate,
   useMsal
 } from "@azure/msal-react";
-import { BrowserAuthError, BrowserAuthErrorCodes, InteractionStatus } from "@azure/msal-browser";
+import { InteractionStatus } from "@azure/msal-browser";
 
 import './App.css';
 
@@ -40,6 +40,7 @@ function App() {
   const { instance, accounts, inProgress } = useMsal();
   const themeMode = useSelector(getThemeMode);
   const [signInError, setSignInError] = useState(null);
+  const [signInCanceled, setSignInCanceled] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   // "account" once the page has its own account, or "none" if there's none to sign in with yet.
   const [pageAccount, setPageAccount] = useState(null);
@@ -88,7 +89,7 @@ function App() {
         }
 
         if (!result && abandonedSignIn()) {
-          setSignInError(new BrowserAuthError(BrowserAuthErrorCodes.userCancelled));
+          setSignInCanceled(true);
           return;
         }
 
@@ -161,14 +162,15 @@ function App() {
   }
 
   // A sign-in that failed, either the redirect that loaded this page or a later attempt to sign in
-  // again, replaces the app with an explanation, as does signing out in another tab, or signing out here
-  // without reaching Microsoft Entra ID.
-  if (signInError || signOutFailed || signedOutElsewhere) {
+  // again, replaces the app with an explanation, as does one the user left with Back, signing out in
+  // another tab, or signing out here without reaching Microsoft Entra ID.
+  if (signInError || signInCanceled || signOutFailed || signedOutElsewhere) {
     return (
       <div className="App">
         <SignInError
           error={signInError}
-          signedOut={!signInError && !signOutFailed && signedOutElsewhere}
+          canceled={signInCanceled}
+          signedOut={!signInError && !signInCanceled && !signOutFailed && signedOutElsewhere}
           signOutFailed={!signInError && signOutFailed}
         />
       </div>

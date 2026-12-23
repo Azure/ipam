@@ -14,7 +14,7 @@ import {
   OpenInNew as OpenInNewIcon,
 } from "@mui/icons-material";
 
-import { BrowserAuthErrorCodes, InteractionStatus } from "@azure/msal-browser";
+import { BrowserAuthErrorCodes, ClientAuthErrorCodes, InteractionStatus } from "@azure/msal-browser";
 import { useMsal } from "@azure/msal-react";
 import { visuallyHidden } from "@mui/utils";
 
@@ -25,14 +25,17 @@ const TROUBLESHOOTING_URL = "https://azure.github.io/ipam/#/troubleshooting/READ
 
 // Errors that can clear up without an administrator. server_error and temporarily_unavailable are the
 // OAuth error codes Microsoft Entra ID returns for temporary conditions, and the others are MSAL's network
-// failures. This checks error codes, not AADSTS numbers or messages, which Microsoft says can change at
-// any time.
+// failures and timeouts, which its error catalog advises trying again. This checks error codes, not AADSTS
+// numbers or messages, which Microsoft says can change at any time.
 const TRANSIENT_ERRORS = new Set([
   "server_error",
   "temporarily_unavailable",
   BrowserAuthErrorCodes.noNetworkConnectivity,
   BrowserAuthErrorCodes.postRequestFailed,
   BrowserAuthErrorCodes.getRequestFailed,
+  BrowserAuthErrorCodes.timedOut,
+  ClientAuthErrorCodes.networkError,
+  ClientAuthErrorCodes.endpointResolutionError,
 ]);
 
 const COPY_RESET_MS = 2000;
@@ -70,12 +73,12 @@ const PROMPTS = {
  * Shown in place of the app when signing in fails, either when Microsoft Entra ID returns an error
  * from sign-in or when signing in can't start, instead of a redirect that would repeat it. Microsoft's
  * error text is meant for administrators, so it's kept in a separate box below a message for the user.
- * A user who leaves Microsoft Entra ID without signing in, who signed out in another tab, or who signed
- * in again for this window as a different account (signedOut is "mismatch"), sees only a prompt to sign
- * in again, unless that sign-in can't start. So does a user whose sign-out didn't reach Microsoft Entra ID
- * (signOutFailed), whose session there may not have ended.
+ * A user who leaves Microsoft Entra ID without signing in (canceled), who signed out in another tab, or
+ * who signed in again for this window as a different account (signedOut is "mismatch"), sees only a prompt
+ * to sign in again, unless that sign-in can't start. So does a user whose sign-out didn't reach Microsoft
+ * Entra ID (signOutFailed), whose session there may not have ended.
  */
-function SignInError({ error, signedOut = false, signOutFailed = false }) {
+function SignInError({ error, canceled = false, signedOut = false, signOutFailed = false }) {
   const { instance, inProgress } = useMsal();
   const [copyState, setCopyState] = useState(null);
   // Why signing in from a signed-out tab couldn't start. It's kept here rather than passed to App because the
@@ -87,8 +90,9 @@ function SignInError({ error, signedOut = false, signOutFailed = false }) {
   const errorMessage = failure?.errorMessage || failure?.message || "";
   const details = errorMessage ? `${errorCode}\n${errorMessage}` : errorCode;
   const transient = TRANSIENT_ERRORS.has(errorCode);
-  // MSAL also reports coming back with Back as an error, which is the user's choice rather than a failure.
-  const prompt = errorCode === BrowserAuthErrorCodes.userCancelled
+  // MSAL reports coming back with Back as an error only when the browser restores the page, and it's the
+  // user's choice rather than a failure.
+  const prompt = canceled || errorCode === BrowserAuthErrorCodes.userCancelled
     ? PROMPTS.canceled
     : signOutFailed
       ? PROMPTS.signOutFailed
@@ -172,7 +176,7 @@ function SignInError({ error, signedOut = false, signOutFailed = false }) {
         </Typography>
         <Typography variant="body1" component="p" sx={{ mb: 3 }}>
           {transient
-            ? "Microsoft Entra ID is temporarily unable to sign you in to Azure IPAM. Please try again in a few minutes. If the problem persists, contact your administrator."
+            ? "Sign-in to Azure IPAM could not be completed. Please check your network connection and try again in a few minutes. If the problem persists, contact your administrator and provide the details below."
             : "Microsoft Entra ID could not sign you in to Azure IPAM. Please contact your administrator and provide the details below."}
         </Typography>
         <Paper variant="outlined" sx={{ textAlign: 'left', p: 2, mb: 3 }}>

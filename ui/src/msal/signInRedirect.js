@@ -1,3 +1,5 @@
+import { OIDC_DEFAULT_SCOPES } from "@azure/msal-browser";
+
 import { readSignOut } from "./signOutRecord";
 
 // The sign-ins this tab has started with a redirect to Microsoft Entra ID, kept in sessionStorage so the
@@ -20,7 +22,6 @@ import { readSignOut } from "./signOutRecord";
 // - redirect: how the latest redirect from this tab started, so the page it returns to can tell whether to
 //   accept the account it signed in (see resolvePageAccount in tokenService.js).
 const KEY = "ipam.signIn";
-const OIDC_SCOPES = new Set(["openid", "profile", "offline_access"]);
 
 // How long a sign-in for a resource stops another being made on its own. A sign-in that didn't help shows
 // up within seconds, and Conditional Access sign-in frequency asks for a new sign-in an hour apart at most.
@@ -66,7 +67,7 @@ function write(state) {
 function resourceKey(scopes) {
   return (scopes ?? [])
     .map((scope) => scope.toLowerCase())
-    .filter((scope) => !OIDC_SCOPES.has(scope))
+    .filter((scope) => !OIDC_DEFAULT_SCOPES.includes(scope))
     .sort()
     .join(" ");
 }
