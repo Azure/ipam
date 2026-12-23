@@ -14,7 +14,7 @@ import {
   OpenInNew as OpenInNewIcon,
 } from "@mui/icons-material";
 
-import { BrowserAuthErrorCodes } from "@azure/msal-browser";
+import { BrowserAuthErrorCodes, InteractionStatus } from "@azure/msal-browser";
 import { useMsal } from "@azure/msal-react";
 import { visuallyHidden } from "@mui/utils";
 
@@ -63,27 +63,34 @@ const PROMPTS = {
 
 /**
  * Shown in place of the app when signing in fails, either when Microsoft Entra ID returns an error
- * from sign-in or when signing in again during a session can't start, instead of a redirect that
- * would repeat it. Microsoft's error text is meant for administrators, so it's kept in a separate
- * box below a message for the user. A user who leaves Microsoft Entra ID without signing in, who
- * signed out in another tab, or who signed in again for this window as a different account (signedOut
- * is "mismatch"), sees only a prompt to sign in again.
+ * from sign-in or when signing in can't start, instead of a redirect that would repeat it. Microsoft's
+ * error text is meant for administrators, so it's kept in a separate box below a message for the user.
+ * A user who leaves Microsoft Entra ID without signing in, who signed out in another tab, or who signed
+ * in again for this window as a different account (signedOut is "mismatch"), sees only a prompt to sign
+ * in again, unless that sign-in can't start.
  */
 function SignInError({ error, signedOut = false }) {
-  const { instance } = useMsal();
+  const { instance, inProgress } = useMsal();
   const [copyState, setCopyState] = useState(null);
+  // Why signing in from a signed-out tab couldn't start. It's kept here rather than passed to App because the
+  // tab is still signed out, so Try again asks for the account rather than reloading to the same prompt.
+  const [startError, setStartError] = useState(null);
 
-  const errorCode = error?.errorCode || error?.name || "unknown_error";
-  const errorMessage = error?.errorMessage || error?.message || "";
+  const failure = error ?? startError;
+  const errorCode = failure?.errorCode || failure?.name || "unknown_error";
+  const errorMessage = failure?.errorMessage || failure?.message || "";
   const details = errorMessage ? `${errorCode}\n${errorMessage}` : errorCode;
   const transient = TRANSIENT_ERRORS.has(errorCode);
-  const prompt = signedOut === "mismatch"
-    ? PROMPTS.mismatch
-    : signedOut
-      ? PROMPTS.signedOut
-      : errorCode === BrowserAuthErrorCodes.userCancelled
-        ? PROMPTS.canceled
-        : null;
+  // MSAL also reports coming back with Back as an error, which is the user's choice rather than a failure.
+  const prompt = errorCode === BrowserAuthErrorCodes.userCancelled
+    ? PROMPTS.canceled
+    : failure || !signedOut
+      ? null
+      : signedOut === "mismatch"
+        ? PROMPTS.mismatch
+        : PROMPTS.signedOut;
+  // MSAL allows one interaction at a time, so a sign-in that's starting must finish or fail before another.
+  const signingIn = Boolean(signedOut) && inProgress !== InteractionStatus.None;
 
   useEffect(() => {
     if (!copyState) {
@@ -122,6 +129,7 @@ function SignInError({ error, signedOut = false }) {
       instance.loginRedirect(selectAccountRequest).catch((e) => {
         console.error(e);
         signInFailed();
+        setStartError(e);
       });
       return;
     }
@@ -139,7 +147,7 @@ function SignInError({ error, signedOut = false }) {
           <Typography variant="body1" component="p" sx={{ mb: 3 }}>
             {prompt.message}
           </Typography>
-          <Button variant="contained" onClick={handleRetry}>
+          <Button variant="contained" onClick={handleRetry} disabled={signingIn}>
             {prompt.action}
           </Button>
         </Box>
@@ -181,7 +189,7 @@ function SignInError({ error, signedOut = false }) {
           </Typography>
         </Paper>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ justifyContent: 'center', alignItems: { xs: 'stretch', sm: 'center' } }}>
-          <Button variant="contained" onClick={handleRetry}>
+          <Button variant="contained" onClick={handleRetry} disabled={signingIn}>
             Try again
           </Button>
           <Button
