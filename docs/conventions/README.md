@@ -217,6 +217,19 @@ Each rule compiles its pattern once and matches the whole value with `re.fullmat
 
 Make an optional field optional in both places. If the request model declares `desc: str | None = None`, call `validate(req.desc, required=False)`, so a missing value is allowed and any value that's present is checked. If every value must have one, as for Spaces, External Networks, Subnets and Endpoints, declare the field as `str` so that leaving it out returns `422`. A field the model marks optional but the handler always checks fails with `500` when it's left out, and a field the handler doesn't check stores whatever is sent, of any length, in a document shared by every user of the Space.
 
+## Finding Resources by Name
+
+Find a Space, Block, External Network, External Subnet or Endpoint named in a request with the helpers in `engine/app/routers/common/names.py`. In a route that deletes something, use `named_item()` or `named_index()` for every name in the path. Everywhere else, use `target_item()` or `target_index()`. For a list of names, use `target_items()`. Never compare names in a route, and never take the first match.
+
+Names are matched ignoring case. Stored names can differ only in case, and several Blocks can have exactly the same name, so a request can match more than one item:
+
+- **`target_item()`:** Uses the one spelled exactly as requested, and returns `400` asking for a rename when no single one is. A `PATCH` that only renames may rename the first of several spelled the same, as nothing else tells them apart.
+- **`named_item()`:** Returns `400` whenever more than one item matches. Choosing by spelling isn't safe for a delete. Once the first item is gone, a repeated request matches only the other one, and deletes that too.
+
+Validate a change against the item you found. Pass a `PATCH` validator the parent and index from the document the route writes, and leave the item out of a comparison by its index, never by its name. Write back the Space document you found, as `cosmos_replace()` uses it for both the document and its ETag.
+
+When a route compares names itself, a request that spells a name differently from the stored one can treat the item as its own neighbor. A CIDR change then skips the check that the new range still holds the item's contents. Taking the first match changes or deletes the wrong one of two items whose names differ only in case. Leaving an item out by its lowercased name also leaves out the other one, so either can be renamed to the other's name.
+
 ## Notification Detectors
 
 Raise an exception when a notification detector can't complete its check. Never catch the error and return an empty list.

@@ -1,4 +1,7 @@
-"""Address ranges in an IPSet, and the addresses in an External Subnet that can be assigned to its endpoints."""
+"""
+Address ranges in an IPSet, the addresses in an External Subnet that can be assigned to its endpoints, and the free
+space a new range can be allocated from.
+"""
 
 from collections.abc import Iterator
 
@@ -46,3 +49,70 @@ def iter_free_addresses(network: IPNetwork, used: IPSet, *, pool: bool = False) 
     # Each range yields its addresses lazily and in order
     for free_range in sorted_cidrs(assignable_addresses(network, pool=pool) - used):
         yield from free_range
+
+
+def free_block_space(block: dict, net_list: list[dict]) -> IPSet:
+    """
+    Return the address space in ``block`` that no associated network, unsettled Reservation or External Network uses.
+
+    ``net_list`` holds the prefixes of every network, so that space used by a network the caller can't see is never
+    allocated again. Only a network's prefixes inside the Block count.
+    """
+
+    block_cidr = IPNetwork(block['cidr'])
+    used = []
+
+    for vnet in block['vnets']:
+        # Azure reports resource IDs with inconsistent casing, and stored IDs keep the caller's.
+        net = next((x for x in net_list if x['id'].lower() == vnet['id'].lower()), None)
+
+        if net:
+            used += [prefix for prefix in net['prefixes'] if IPNetwork(prefix) in block_cidr]
+
+    used += [resv['cidr'] for resv in block['resv'] if not resv['settledAt']]
+    used += [external['cidr'] for external in block['externals']]
+
+    return IPSet([block_cidr]) - IPSet(used)
+
+
+def next_available_cidr(free_cidrs: list[IPNetwork], size: int, *, reverse: bool = False, smallest: bool = False) -> IPNetwork | None:
+    """
+    Return the first range of ``size`` bits in ``free_cidrs``, the free ranges in order, or the last when ``reverse``.
+
+    With ``smallest``, it's taken from the smallest free range it fits in, so larger ones are kept whole. Returns None
+    when no free range is large enough. The range is calculated rather than found by listing every range of that size,
+    which for a small range in a large one would be millions.
+    """
+
+    candidates = [cidr for cidr in (reversed(free_cidrs) if reverse else free_cidrs) if cidr.prefixlen <= size]
+
+    if smallest and candidates:
+        longest = max(cidr.prefixlen for cidr in candidates)
+        candidates = [cidr for cidr in candidates if cidr.prefixlen == longest]
+
+    if not candidates:
+        return None
+
+    chosen = candidates[0]
+    # The generator validates the size, and yields its first range without listing the rest
+    first = next(chosen.subnet(size))
+
+    if not reverse:
+        return first
+
+    return IPNetwork(f"{IPAddress(chosen.last - first.size + 1, chosen.version)}/{size}")
+
+
+def next_available_in_blocks(blocks: list[dict], net_list: list[dict], size: int, *, reverse: bool = False, smallest: bool = False) -> tuple[dict, IPNetwork] | tuple[None, None]:
+    """
+    Return the first of ``blocks``, in order, with a free range of ``size`` bits, and that range, as
+    ``next_available_cidr`` chooses it. Returns ``(None, None)`` when none has one.
+    """
+
+    for block in blocks:
+        cidr = next_available_cidr(sorted_cidrs(free_block_space(block, net_list)), size, reverse=reverse, smallest=smallest)
+
+        if cidr:
+            return block, cidr
+
+    return None, None

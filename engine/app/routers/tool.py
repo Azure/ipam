@@ -20,10 +20,15 @@ from app.models import (
 )
 from app.permissions import Grants, Permission, get_azure_scope, get_grants
 from app.routers.azure import fetch_network_prefixes
-from app.routers.common.addresses import sorted_cidrs
+from app.routers.common.addresses import (
+    next_available_cidr,
+    next_available_in_blocks,
+    sorted_cidrs,
+)
 from app.routers.common.claims import is_app_only_token
 from app.routers.common.cosmos import cosmos_query, cosmos_retry
 from app.routers.common.credentials import AzureScope
+from app.routers.common.names import target_item, target_items
 from app.routers.common.networks import associated_network_ids, vnet_fixup
 from app.routers.common.resource_graph import arg_query
 
@@ -103,29 +108,14 @@ async def next_available_subnet(
     for subnet in target['subnets']:
         vnet_all_cidrs.append(subnet['prefix'])
 
-    # vnet_set = IPSet(target['prefixes'])
-    vnet_set = [IPNetwork(x) for x in target['prefixes']]
-    # reserved_set = IPSet(vnet_all_cidrs)
     reserved_set = IPSet(vnet_all_cidrs)
-    # available_set = vnet_set ^ reserved_set
-    available_set = [item for sublist in [sorted_cidrs(x) for x in list(filter(None, [(IPSet(x) - reserved_set) for x in vnet_set]))] for item in sublist]
+    # The free ranges of each address space in turn, as a network's address spaces don't have to be contiguous
+    available_set = [cidr for prefix in target['prefixes'] for cidr in sorted_cidrs(IPSet([IPNetwork(prefix)]) - reserved_set)]
 
-    available_slicer = slice(None, None, -1) if req.reverseSearch else slice(None)
-    next_selector = -1 if req.reverseSearch else 0
+    next_cidr = next_available_cidr(available_set, req.size, reverse=req.reverseSearch, smallest=req.smallestCidr)
 
-    if req.smallestCidr:
-        # cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set.iter_cidrs()[available_slicer]))
-        cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set[available_slicer]))
-        min_mask = max(map(lambda x: x.prefixlen, cidr_list), default = None)
-        available_block = next((net for net in list(filter(lambda network: network.prefixlen == min_mask, cidr_list))), None)
-    else:
-        # available_block = next((net for net in list(available_set.iter_cidrs())[available_slicer] if net.prefixlen <= req.size), None)
-        available_block = next((net for net in available_set[available_slicer] if net.prefixlen <= req.size), None)
-
-    if not available_block:
+    if not next_cidr:
         raise HTTPException(status_code=409, detail="Subnet of requested size unavailable in target virtual network.")
-
-    next_cidr = list(available_block.subnet(req.size))[next_selector]
 
     new_cidr = {
         "vnetName": target['name'],
@@ -176,67 +166,23 @@ async def next_available_vnet(
     """
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": req.space}])
+    stored_space = target_item(space_query, req.space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    request_blocks = set(req.blocks)
-    space_blocks = set([x['name'] for x in target_space['blocks']])
-    invalid_blocks = (request_blocks - space_blocks)
-
-    if invalid_blocks:
-        raise HTTPException(status_code=400, detail=f"Invalid Block(s) in Block list: {list(invalid_blocks)}.")
+    target_blocks = target_items(target_space['blocks'], req.blocks, "Block")
 
     # Allocation: the next available CIDR must not overlap any existing network, including ones the
     # caller cannot see, so this deliberately asks for every network.
     net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
-    available_slicer = slice(None, None, -1) if req.reverseSearch else slice(None)
-    next_selector = -1 if req.reverseSearch else 0
+    target_block, next_cidr = next_available_in_blocks(target_blocks, net_list, req.size, reverse=req.reverseSearch, smallest=req.smallestCidr)
 
-    available_block = None
-    available_block_name = None
-
-    for block in req.blocks:
-        if not available_block:
-            target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-            block_all_cidrs = []
-
-            for v in target_block['vnets']:
-                target = next((x for x in net_list if x['id'].lower() == v['id'].lower()), None)
-                prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target['prefixes'])) if target else []
-                block_all_cidrs += prefixes
-
-            for r in (r for r in target_block['resv'] if not r['settledAt']):
-                block_all_cidrs.append(r['cidr'])
-
-            for e in (e for e in target_block['externals']):
-                block_all_cidrs.append(e['cidr'])
-
-            block_set = IPSet([target_block['cidr']])
-            reserved_set = IPSet(block_all_cidrs)
-            available_set = block_set - reserved_set
-
-            if req.smallestCidr:
-                cidr_list = list(filter(lambda x: x.prefixlen <= req.size, sorted_cidrs(available_set)[available_slicer]))
-                min_mask = max(map(lambda x: x.prefixlen, cidr_list), default = None)
-                available_block = next((net for net in list(filter(lambda network: network.prefixlen == min_mask, cidr_list))), None)
-            else:
-                available_block = next((net for net in sorted_cidrs(available_set)[available_slicer] if net.prefixlen <= req.size), None)
-
-            available_block_name = block if available_block else None
-
-    if not available_block:
+    if not target_block:
         raise HTTPException(status_code=409, detail="Network of requested size unavailable in target block(s).")
-
-    next_cidr = list(available_block.subnet(req.size))[next_selector]
 
     new_cidr = {
         "space": target_space['name'],
-        "block": available_block_name,
+        "block": target_block['name'],
         "cidr": str(next_cidr)
     }
 

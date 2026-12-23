@@ -82,6 +82,30 @@ def target_item(items, name, kind, invalid, *, rename=False):
     return items[index]
 
 
+def target_items(items, names, kind):
+    """
+    The items called ``names``, each found as ``target_index`` finds it, in the order requested and without repeats.
+    Raises a 400 listing the names that match none.
+    """
+
+    # Dictionaries keep the order requested and drop repeats
+    indexes = {}
+    missing = {}
+
+    for name in names:
+        index = target_index(items, name, kind)
+
+        if index is None:
+            missing[name] = None
+        else:
+            indexes[index] = None
+
+    if missing:
+        raise HTTPException(status_code=400, detail=f"Invalid {kind}(s) in {kind} list: {list(missing)}.")
+
+    return [items[i] for i in indexes]
+
+
 def other_names(items, index):
     """The lowercased names of every item but the one at ``index``, for checking a new name is unique among them."""
 

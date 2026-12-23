@@ -502,7 +502,7 @@ class BlockReq(BaseModel):
 class SpaceCIDRReq(AcceptsDeprecatedNames):
     """Request body for finding the next available CIDR of a given size across a Space's Blocks."""
 
-    blocks: list
+    blocks: list[str]
     size: int
     desc: str | None = None
     # Deprecated names, remove in v5.0.0
