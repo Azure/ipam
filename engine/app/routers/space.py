@@ -63,11 +63,14 @@ from app.permissions import (
 from app.routers.azure import fetch_network_prefixes, fetch_networks
 from app.routers.common.addresses import (
     assignable_addresses,
+    associated_prefixes,
     free_block_space,
     iter_free_addresses,
     next_available_cidr,
     next_available_in_blocks,
+    prefixes_in_block,
     sorted_cidrs,
+    used_block_space,
 )
 from app.routers.common.claims import get_username_from_jwt
 from app.routers.common.cosmos import (
@@ -152,11 +155,11 @@ def add_block_utilization(block, nets, expand):
         if expand:
             net['size'] = 0
             net['used'] = 0
-            net_prefixes = list(filter(lambda x: IPNetwork(x) in block_cidr, net['prefixes']))
+            net_prefixes = prefixes_in_block(net['prefixes'], block_cidr)
         else:
             # Azure reports resource IDs with inconsistent casing, and stored IDs keep the caller's.
             target_net = next((i for i in nets if i['id'].lower() == net['id'].lower()), None)
-            net_prefixes = list(filter(lambda x: IPNetwork(x) in block_cidr, target_net['prefixes'])) if target_net else []
+            net_prefixes = prefixes_in_block(target_net['prefixes'], block_cidr) if target_net else []
 
         for prefix in net_prefixes:
             block['used'] += IPNetwork(prefix).size
@@ -220,9 +223,6 @@ async def valid_block_name_update(name, space, index):
     return BLOCK_NAME.is_valid(name)
 
 async def valid_block_cidr_update(cidr, space, index):
-    space_cidrs = []
-    block_cidrs = []
-
     target_block = space['blocks'][index]
 
     if(cidr == target_block['cidr']):
@@ -236,36 +236,34 @@ async def valid_block_cidr_update(cidr, space, index):
     if(str(block_network.cidr) != cidr):
         raise HTTPException(status_code=400, detail=f"Invalid CIDR value, try '{block_network.cidr}' instead.")
 
-    # Occupancy check: the new CIDR must contain every network already in the Block, including any
-    # the caller cannot see, so this needs every network in the tenant.
-    net_list = await fetch_network_prefixes(None, scope=AzureScope.SYSTEM)
-
-    for i, block in enumerate(space['blocks']):
-        if i != index:
-            space_cidrs.append(block['cidr'])
-        else:
-            for vnet in block['vnets']:
-                # Azure reports resource IDs with inconsistent casing, and stored IDs keep the caller's.
-                target_net = next((i for i in net_list if i['id'].lower() == vnet['id'].lower()), None)
-
-                if target_net:
-                    block_cidrs += target_net['prefixes']
-
-            for external in block['externals']:
-                block_cidrs.append(external['cidr'])
-
-            for resv in block['resv']:
-                not resv['settledAt'] and block_cidrs.append(resv['cidr'])
-
     update_set = IPSet([cidr])
-    space_set = IPSet(space_cidrs)
-    block_set = IPSet(block_cidrs)
+    space_set = IPSet(block['cidr'] for i, block in enumerate(space['blocks']) if i != index)
 
     if space_set & update_set:
         raise HTTPException(status_code=400, detail="Updated CIDR cannot overlap other Block CIDRs within the Space.")
 
-    if not block_set.issubset(update_set):
+    # Occupancy check: the new CIDR must contain everything already in the Block, including networks
+    # the caller cannot see, so this needs every network in the tenant. A network's address spaces in
+    # other Blocks aren't in this one, so they don't count.
+    net_list = await fetch_network_prefixes(None, scope=AzureScope.SYSTEM)
+
+    used = used_block_space(target_block, net_list)
+
+    if not used.issubset(update_set):
         return False
+
+    # A larger CIDR can take in more of the networks' address spaces, which must fit around what's already
+    # in the Block and each other, as they would have to if the networks were associated now.
+    for vnet in target_block['vnets']:
+        net = next((x for x in net_list if x['id'].lower() == vnet['id'].lower()), None)
+
+        if net:
+            added = IPSet(prefixes_in_block(net['prefixes'], cidr)) - IPSet(prefixes_in_block(net['prefixes'], target_block['cidr']))
+
+            if added & used:
+                raise HTTPException(status_code=400, detail="Updated CIDR would take in address spaces of the Block's networks that overlap each other, an External Network or an unfulfilled Reservation.")
+
+            used |= added
 
     return True
 
@@ -1210,11 +1208,10 @@ async def available_block_nets(
     ]
 
     excluded_cidrs = IPSet(x['cidr'] for x in occupants)
-    block_network = IPNetwork(target_block['cidr'])
 
     for net in net_list:
         # Prefixes outside the Block are not consulted, matching the association handlers.
-        in_block = [x for x in net['prefixes'] if IPNetwork(x) in block_network]
+        in_block = prefixes_in_block(net['prefixes'], target_block['cidr'])
 
         if not in_block:
             continue
@@ -1329,29 +1326,12 @@ async def create_block_net(
     if not target_net:
         raise HTTPException(status_code=400, detail="Invalid network ID.")
 
-    target_cidrs = [x for x in target_net['prefixes'] if IPNetwork(x) in IPNetwork(target_block['cidr'])]
+    target_cidrs = prefixes_in_block(target_net['prefixes'], target_block['cidr'])
 
     if not target_cidrs:
         raise HTTPException(status_code=400, detail="Network CIDR not within block CIDR.")
 
-    block_net_cidrs = []
-
-    resv_cidrs = list(x['cidr'] for x in target_block['resv'] if not x['settledAt'])
-    block_net_cidrs += resv_cidrs
-
-    ext_cidrs = list(x['cidr'] for x in target_block['externals'])
-    block_net_cidrs += ext_cidrs
-
-    for v in target_block['vnets']:
-        target = next((x for x in net_list if x['id'].lower() == v['id'].lower()), None)
-
-        if target:
-            prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target['prefixes']))
-            block_net_cidrs += prefixes
-
-    cidr_overlap = IPSet(block_net_cidrs) & IPSet(target_cidrs)
-
-    if cidr_overlap:
+    if used_block_space(target_block, net_list) & IPSet(target_cidrs):
         raise HTTPException(status_code=400, detail="Block already contains network(s) and/or reservation(s) within the CIDR range of target network.")
 
     vnet.active = True
@@ -1416,7 +1396,7 @@ async def update_block_vnets(
         if not target_net:
             invalid_nets.append(v)
         else:
-            target_cidrs = [x for x in target_net['prefixes'] if IPNetwork(x) in IPNetwork(target_block['cidr'])]
+            target_cidrs = prefixes_in_block(target_net['prefixes'], target_block['cidr'])
 
             if not target_cidrs:
                 outside_block_cidr.append(v)
@@ -1593,20 +1573,6 @@ async def create_external_network(
     # Occupancy check: the external network must not overlap anything already in the Block.
     net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
-    block_net_cidrs = []
-
-    for v in target_block['vnets']:
-        target = next((x for x in net_list if x['id'].lower() == v['id'].lower()), None)
-
-        if target:
-            prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target['prefixes']))
-            block_net_cidrs += prefixes
-
-    block_set = IPSet(block_net_cidrs)
-    resv_set = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledAt'])
-    external_set = IPSet(x['cidr'] for x in target_block['externals'])
-    available_set = IPSet([target_block['cidr']]) - (resv_set | external_set | block_set)
-
     if req.cidr is not None:
         try:
             next_cidr = IPNetwork(req.cidr)
@@ -1619,21 +1585,20 @@ async def create_external_network(
         if IPNetwork(req.cidr) not in IPNetwork(target_block['cidr']):
             raise HTTPException(status_code=400, detail="External network CIDR not within block CIDR.")
 
-        if IPSet([req.cidr]) & external_set:
+        # Checked one kind at a time, so the message names what's in the way
+        if IPSet([req.cidr]) & IPSet(x['cidr'] for x in target_block['externals']):
             raise HTTPException(status_code=400, detail="Block contains external network(s) which overlap the target external network.")
 
-        if IPSet([req.cidr]) & resv_set:
+        if IPSet([req.cidr]) & IPSet(x['cidr'] for x in target_block['resv'] if not x['settledAt']):
             raise HTTPException(status_code=400, detail="Block contains unfulfilled reservation(s) which overlap the target external network.")
 
-        if IPSet([req.cidr]) & block_set:
+        if IPSet([req.cidr]) & IPSet(associated_prefixes(target_block, net_list)):
             raise HTTPException(status_code=400, detail="Block contains a virtual network(s) or hub(s) which overlap the target external network.")
     else:
-        available_network = next((net for net in sorted_cidrs(available_set) if net.prefixlen <= req.size), None)
+        next_cidr = next_available_cidr(sorted_cidrs(free_block_space(target_block, net_list)), req.size)
 
-        if not available_network:
+        if not next_cidr:
             raise HTTPException(status_code=409, detail="Network of requested size unavailable in target block.")
-
-        next_cidr = list(available_network.subnet(req.size))[0]
 
     new_external = {
         "name": req.name,

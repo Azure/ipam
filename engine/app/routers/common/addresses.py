@@ -51,28 +51,52 @@ def iter_free_addresses(network: IPNetwork, used: IPSet, *, pool: bool = False) 
         yield from free_range
 
 
-def free_block_space(block: dict, net_list: list[dict]) -> IPSet:
+def prefixes_in_block(prefixes: list[str], cidr: str | IPNetwork) -> list[str]:
     """
-    Return the address space in ``block`` that no associated network, unsettled Reservation or External Network uses.
+    Return the ``prefixes`` that lie wholly inside the Block CIDR ``cidr``.
 
-    ``net_list`` holds the prefixes of every network, so that space used by a network the caller can't see is never
-    allocated again. Only a network's prefixes inside the Block count.
+    A network's address spaces can sit in different Blocks, and only those inside a Block belong to it.
     """
 
-    block_cidr = IPNetwork(block['cidr'])
-    used = []
+    block_cidr = IPNetwork(cidr)
+
+    return [prefix for prefix in prefixes if IPNetwork(prefix) in block_cidr]
+
+
+def associated_prefixes(block: dict, net_list: list[dict]) -> list[str]:
+    """
+    Return the prefixes inside ``block`` of the networks associated with it.
+
+    ``net_list`` holds the prefixes of every network, so that space used by a network the caller can't see is still
+    counted. A network missing from it, such as one deleted in Azure, has none.
+    """
+
+    prefixes = []
 
     for vnet in block['vnets']:
         # Azure reports resource IDs with inconsistent casing, and stored IDs keep the caller's.
         net = next((x for x in net_list if x['id'].lower() == vnet['id'].lower()), None)
 
         if net:
-            used += [prefix for prefix in net['prefixes'] if IPNetwork(prefix) in block_cidr]
+            prefixes += prefixes_in_block(net['prefixes'], block['cidr'])
 
+    return prefixes
+
+
+def used_block_space(block: dict, net_list: list[dict]) -> IPSet:
+    """Return the address space in ``block`` used by its associated networks, unsettled Reservations and External Networks."""
+
+    used = associated_prefixes(block, net_list)
     used += [resv['cidr'] for resv in block['resv'] if not resv['settledAt']]
     used += [external['cidr'] for external in block['externals']]
 
-    return IPSet([block_cidr]) - IPSet(used)
+    return IPSet(used)
+
+
+def free_block_space(block: dict, net_list: list[dict]) -> IPSet:
+    """Return the address space in ``block`` that ``used_block_space`` doesn't count as used."""
+
+    return IPSet([block['cidr']]) - used_block_space(block, net_list)
 
 
 def next_available_cidr(free_cidrs: list[IPNetwork], size: int, *, reverse: bool = False, smallest: bool = False) -> IPNetwork | None:

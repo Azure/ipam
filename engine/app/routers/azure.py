@@ -20,6 +20,7 @@ from app.globals import globals
 from app.logs.logs import ipam_logger as logger
 from app.models import VWanHub, timestamp_now
 from app.permissions import get_azure_scope
+from app.routers.common.addresses import prefixes_in_block
 from app.routers.common.cosmos import cosmos_query, cosmos_replace, cosmos_retry
 from app.routers.common.credentials import AzureScope, get_scope_credentials
 from app.routers.common.networks import subnet_fixup, vnet_fixup
@@ -907,8 +908,7 @@ async def match_resv_to_vnets(proceed=None):
 
                         # A mismatched range is the problem to report, so overlap is only evaluated for a match.
                         if resv['status'] == "wait":
-                            block_network = IPNetwork(block['cidr'])
-                            net_cidrs = [x for x in net['prefixes'] if IPNetwork(x) in block_network]
+                            net_cidrs = prefixes_in_block(net['prefixes'], block['cidr'])
 
                             # Every range the network has in the Block must be clear, as when a network is
                             # associated directly. It can't conflict with itself, nor with the Reservations
@@ -925,7 +925,7 @@ async def match_resv_to_vnets(proceed=None):
                                 target_net = next((x for x in net_list if x['id'].lower() == v['id'].lower()), None)
 
                                 if target_net:
-                                    occupied_cidrs += [x for x in target_net['prefixes'] if IPNetwork(x) in block_network]
+                                    occupied_cidrs += prefixes_in_block(target_net['prefixes'], block['cidr'])
 
                             if IPSet(net_cidrs) & IPSet(occupied_cidrs):
                                 resv['status'] = "errCIDROverlap"
