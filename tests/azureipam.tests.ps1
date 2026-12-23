@@ -853,6 +853,32 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     }
 
     # POST /api/spaces/{space}/blocks/{block}/externals
+    It 'Reject an External Network Without a Valid CIDR or Size' {
+      # A size is a prefix length from 0 to 32, and a null value counts as not sent
+      $outOfRange = @{
+        name = 'ExternalNetBadSize'
+        desc = 'External Network With an Invalid Size'
+        size = 33
+      }
+
+      $nullSize = @{
+        name = 'ExternalNetNullSize'
+        desc = 'External Network With a Null Size'
+        size = $null
+      }
+
+      { New-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals' $outOfRange } | Should -Throw -ExpectedMessage '*422*'
+      { New-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals' $nullSize } | Should -Throw -ExpectedMessage '*422*'
+
+      $externals, $externalsStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals'
+
+      $externalsStatus | Should -Be 200
+
+      ($externals | Select-Object -ExpandProperty name) | Should -Not -Contain 'ExternalNetBadSize'
+      ($externals | Select-Object -ExpandProperty name) | Should -Not -Contain 'ExternalNetNullSize'
+    }
+
+    # POST /api/spaces/{space}/blocks/{block}/externals
     It 'Reject External Network CIDR Overlap with Existing External Network' {
       $overlapExternal = @{
         name = 'ExternalNetOverlap'

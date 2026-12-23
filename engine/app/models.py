@@ -180,6 +180,25 @@ class IPv4Address(str):
             raise ValueError('invalid IPv4 address format')
         return input_value
 
+# The prefix length of an IPv4 CIDR to find, such as 24 for a /24. Whether one of that size fits is for the
+# allocation to decide, so any valid length is accepted here.
+PrefixLength = Annotated[int, Field(ge=0, le=32, description="Network mask bits, from 0 to 32, such as 24 for a /24.")]
+
+class CIDROrSizeReq(BaseModel):
+    """Request body that asks for either a specific CIDR or the next available one of a size, in fields named ``cidr`` and ``size``."""
+
+    # A null value is treated as not sent, so exactly one of the two must have a value
+    @model_validator(mode='before')
+    @classmethod
+    def require_cidr_or_size(cls, data: Any) -> Any:
+            if isinstance(data, dict):
+                if data.get('cidr') is not None and data.get('size') is not None:
+                    raise AssertionError("the 'cidr' and 'size' parameters can only be used alternatively")
+                if data.get('cidr') is None and data.get('size') is None:
+                    raise AssertionError("it is required to provide either the 'cidr' or 'size' parameter")
+
+            return data
+
 class JSONPatch(BaseModel):
     """A single JSON Patch (RFC 6902) operation used to update a resource."""
 
@@ -503,16 +522,16 @@ class SpaceCIDRReq(AcceptsDeprecatedNames):
     """Request body for finding the next available CIDR of a given size across a Space's Blocks."""
 
     blocks: list[str]
-    size: int
+    size: PrefixLength
     desc: str | None = None
     # Deprecated names, remove in v5.0.0
     reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
     smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
 
-class BlockCIDRReq(AcceptsDeprecatedNames):
+class BlockCIDRReq(CIDROrSizeReq, AcceptsDeprecatedNames):
     """Request body for reserving a CIDR within a Block, either by explicit CIDR or by size."""
 
-    size: int | None = None
+    size: PrefixLength | None = None
     cidr: IPv4Network | None = None
     desc: str | None = None
     # Deprecated names, remove in v5.0.0
@@ -527,54 +546,25 @@ class BlockCIDRReq(AcceptsDeprecatedNames):
             if 'cidr' in data and any(x in data for x in ['reverseSearch', 'smallestCidr', 'reverse_search', 'smallest_cidr']):
                 if data['cidr'] is not None:
                     raise AssertionError("the 'cidr' parameter can only be used in conjuction with 'desc'")
-            if 'cidr' in data and 'size' in data:
-                if data['cidr'] is not None:
-                    raise AssertionError("the 'cidr' and 'size' parameters can only be used alternatively")
-            if 'cidr' not in data and 'size' not in data:
-                raise AssertionError("it is required to provide either the 'cidr' or 'size' parameter")
 
         return data
 
-class ExtNetReq(BaseModel):
+class ExtNetReq(CIDROrSizeReq):
     """Request body for creating an external network, either by explicit CIDR or by size."""
 
     name: str
     desc: str
     cidr: IPv4Network | None = None
-    size: int | None = None
+    size: PrefixLength | None = None
 
-    @model_validator(mode='before')
-    @classmethod
-    def validate_request(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if 'cidr' in data and 'size' in data:
-                if data['cidr'] is not None:
-                    raise AssertionError("the 'cidr' and 'size' parameters can only be used alternatively")
-            if 'cidr' not in data and 'size' not in data:
-                raise AssertionError("it is required to provide either the 'cidr' or 'size' parameter")
-
-        return data
-
-class ExtSubnetReq(BaseModel):
+class ExtSubnetReq(CIDROrSizeReq):
     """Request body for creating an external subnet, either by explicit CIDR or by size."""
 
     name: str
     desc: str
     cidr: IPv4Network | None = None
-    size: int | None = None
+    size: PrefixLength | None = None
     pool: bool = Field(default=False, description=POOL_DESCRIPTION)
-
-    @model_validator(mode='before')
-    @classmethod
-    def validate_request(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if 'cidr' in data and 'size' in data:
-                if data['cidr'] is not None:
-                    raise AssertionError("the 'cidr' and 'size' parameters can only be used alternatively")
-            if 'cidr' not in data and 'size' not in data:
-                raise AssertionError("it is required to provide either the 'cidr' or 'size' parameter")
-
-        return data
 
 class ExtEndpointReq(BaseModel):
     """Request body for creating an endpoint within an external subnet."""
@@ -791,7 +781,7 @@ class VNetCIDRReq(AcceptsDeprecatedNames):
 
     space: str
     blocks: list[str]
-    size: int
+    size: PrefixLength
     # Deprecated names, remove in v5.0.0
     reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
     smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
@@ -801,7 +791,7 @@ class SubnetCIDRReq(AcceptsDeprecatedNames):
 
     # Deprecated names, remove in v5.0.0
     vnetId: str = accepts_deprecated_name("vnetId", "vnet_id")
-    size: int
+    size: PrefixLength
     reverseSearch: bool | None = accepts_deprecated_name("reverseSearch", "reverse_search", default=False)
     smallestCidr: bool | None = accepts_deprecated_name("smallestCidr", "smallest_cidr", default=False)
 

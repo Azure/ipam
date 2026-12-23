@@ -1554,7 +1554,8 @@ async def create_external_network(
 
     - **name**: Name of the external network
     - **desc**: Description of the external network
-    - **cidr**: CIDR of the external network
+    - **size**: Network mask bits
+    - **cidr**: Specific CIDR of the external network (alternative to size)
     """
 
     EXTERNAL_NAME.validate(req.name)
@@ -1836,12 +1837,10 @@ async def create_external_subnet(
         if next_cidr not in available_set:
             raise HTTPException(status_code=409, detail="Requested subnet CIDR overlaps existing subnet(s).")
     else:
-        available_subnet = next((net for net in sorted_cidrs(available_set) if net.prefixlen <= req.size), None)
+        next_cidr = next_available_cidr(sorted_cidrs(available_set), req.size)
 
-        if not available_subnet:
+        if not next_cidr:
             raise HTTPException(status_code=409, detail="Subnet of requested size unavailable in target external network.")
-
-        next_cidr = list(available_subnet.subnet(req.size))[0]
 
     new_subnet = {
         "name": req.name,
