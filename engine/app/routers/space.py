@@ -963,7 +963,7 @@ async def create_block(
         raise HTTPException(status_code=400, detail="New block cannot overlap existing blocks.")
 
     new_block = {
-        **block.dict(),
+        **block.model_dump(),
         "vnets": [],
         "externals": [],
         "resv": []
