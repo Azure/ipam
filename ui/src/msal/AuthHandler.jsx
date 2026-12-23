@@ -29,9 +29,9 @@ const SIGN_OUT_CHANNEL = "ipam.signOut";
  *
  * Each page keeps the account it signed in with (see resolvePageAccount), so another tab signing in with
  * a different account doesn't change it. onSignedOut is called when the page's account is removed, such
- * as by signing out in another tab.
+ * as by signing out in another tab, and onSignOutFailed when signing out in this tab couldn't finish.
  */
-function AuthHandler({ onError, onSignedOut }) {
+function AuthHandler({ onError, onSignedOut, onSignOutFailed }) {
   const { instance, inProgress } = useMsal();
   const [pendingReauth, setPendingReauth] = useState(null);
   const redirectPendingRef = useRef(false);
@@ -110,12 +110,28 @@ function AuthHandler({ onError, onSignedOut }) {
           signOutChannel.postMessage("signedOut");
           break;
 
+        // MSAL has cleared its accounts, but didn't reach Microsoft Entra ID to end the session there.
+        case EventType.LOGOUT_FAILURE:
+          onSignOutFailed?.();
+          break;
+
         default:
           break;
       }
     });
 
+    // Back from Microsoft Entra ID's signed-out page can restore this page as it was while signing out,
+    // with no account to show. A reload starts signing in again, as when the browser doesn't restore it.
+    const onPageShow = (event) => {
+      if (event.persisted && signingOutRef.current) {
+        window.location.reload();
+      }
+    };
+
+    window.addEventListener("pageshow", onPageShow);
+
     return () => {
+      window.removeEventListener("pageshow", onPageShow);
       unregister();
       signOutChannel.close();
 
@@ -123,7 +139,7 @@ function AuthHandler({ onError, onSignedOut }) {
         instance.removeEventCallback(callbackId);
       }
     };
-  }, [instance, onSignedOut]);
+  }, [instance, onSignedOut, onSignOutFailed]);
 
   useEffect(() => {
     if (!pendingReauth) {

@@ -59,6 +59,11 @@ const PROMPTS = {
     message: "Microsoft Entra ID authenticated a different account than the one in use in this window. Please select an account to continue using Azure IPAM.",
     action: "Select account",
   },
+  signOutFailed: {
+    title: "Unable to complete sign-out",
+    message: "You are signed out of Azure IPAM, but signing out of Microsoft Entra ID was not completed. To help protect your account, please close all browser windows.",
+    action: "Sign in",
+  },
 };
 
 /**
@@ -67,9 +72,10 @@ const PROMPTS = {
  * error text is meant for administrators, so it's kept in a separate box below a message for the user.
  * A user who leaves Microsoft Entra ID without signing in, who signed out in another tab, or who signed
  * in again for this window as a different account (signedOut is "mismatch"), sees only a prompt to sign
- * in again, unless that sign-in can't start.
+ * in again, unless that sign-in can't start. So does a user whose sign-out didn't reach Microsoft Entra ID
+ * (signOutFailed), whose session there may not have ended.
  */
-function SignInError({ error, signedOut = false }) {
+function SignInError({ error, signedOut = false, signOutFailed = false }) {
   const { instance, inProgress } = useMsal();
   const [copyState, setCopyState] = useState(null);
   // Why signing in from a signed-out tab couldn't start. It's kept here rather than passed to App because the
@@ -84,11 +90,13 @@ function SignInError({ error, signedOut = false }) {
   // MSAL also reports coming back with Back as an error, which is the user's choice rather than a failure.
   const prompt = errorCode === BrowserAuthErrorCodes.userCancelled
     ? PROMPTS.canceled
-    : failure || !signedOut
-      ? null
-      : signedOut === "mismatch"
-        ? PROMPTS.mismatch
-        : PROMPTS.signedOut;
+    : signOutFailed
+      ? PROMPTS.signOutFailed
+      : failure || !signedOut
+        ? null
+        : signedOut === "mismatch"
+          ? PROMPTS.mismatch
+          : PROMPTS.signedOut;
   // MSAL allows one interaction at a time, so a sign-in that's starting must finish or fail before another.
   const signingIn = Boolean(signedOut) && inProgress !== InteractionStatus.None;
 
@@ -113,7 +121,8 @@ function SignInError({ error, signedOut = false }) {
   };
 
   // A reload starts sign-in again from the beginning. MSAL keeps the result of the failed
-  // redirect for as long as the page is open, so retrying without a reload fails straight away.
+  // redirect for as long as the page is open, so retrying without a reload fails straight away. It also
+  // refuses to sign in after a sign-out that didn't leave the page, until the page is loaded again.
   // Choosing to sign in again also lets the app redirect for a resource it has already signed in for.
   //
   // After signing out, the user picks the account to sign in with, so the tab doesn't continue with

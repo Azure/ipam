@@ -45,8 +45,10 @@ function App() {
   const [pageAccount, setPageAccount] = useState(null);
   const [wasSignedIn, setWasSignedIn] = useState(false);
   const [signingOutHere, setSigningOutHere] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
 
   const handleSignedOut = useCallback(() => setSignedOut(true), []);
+  const handleSignOutFailed = useCallback(() => setSignOutFailed(true), []);
 
   // Whether this page has been signed in, and whether this tab has started signing out, so an
   // account that disappears is recognized as signing out in another tab. Recorded during rendering,
@@ -150,7 +152,7 @@ function App() {
 
   // Signing out in another tab removes this page's account. Decided here, from the same accounts that
   // would show Login, so Login never mounts and starts signing in while that tab is still signing out.
-  const signingOut = signingOutHere || inProgress === InteractionStatus.Logout;
+  const signingOut = signingOutHere || signOutFailed || inProgress === InteractionStatus.Logout;
   const signedOutElsewhere = signedOut || (wasSignedIn && !signingOut && accounts.length === 0);
 
   // The page stays signed out, even if another tab signs in again, until the user signs in here.
@@ -159,11 +161,16 @@ function App() {
   }
 
   // A sign-in that failed, either the redirect that loaded this page or a later attempt to sign in
-  // again, replaces the app with an explanation, as does signing out in another tab.
-  if (signInError || signedOutElsewhere) {
+  // again, replaces the app with an explanation, as does signing out in another tab, or signing out here
+  // without reaching Microsoft Entra ID.
+  if (signInError || signOutFailed || signedOutElsewhere) {
     return (
       <div className="App">
-        <SignInError error={signInError} signedOut={!signInError && signedOutElsewhere} />
+        <SignInError
+          error={signInError}
+          signedOut={!signInError && !signOutFailed && signedOutElsewhere}
+          signOutFailed={!signInError && signOutFailed}
+        />
       </div>
     );
   }
@@ -172,7 +179,7 @@ function App() {
   // without one. Without an account, the page signs in, and stays signing in or showing why it couldn't.
   return (
     <div className="App">
-      <AuthHandler onError={setSignInError} onSignedOut={handleSignedOut} />
+      <AuthHandler onError={setSignInError} onSignedOut={handleSignedOut} onSignOutFailed={handleSignOutFailed} />
       {pageAccount === "none" && <Login />}
       {pageAccount === "account" && (
         <>

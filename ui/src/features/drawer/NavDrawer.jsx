@@ -601,6 +601,8 @@ export default function NavDrawer() {
   // Signing out clears every account MSAL has cached, so the app can't come back signed in as another one.
   // The hint lets Microsoft Entra ID end the session without asking which account to sign out of, and
   // with no redirect back, the user stays on Microsoft Entra ID's page confirming they signed out.
+  // MSAL refuses to sign out during another interaction, so Logout is disabled until it finishes. AuthHandler
+  // handles a sign-out that fails after that.
   function handleLogout() {
     const account = getAccount();
 
@@ -716,7 +718,7 @@ export default function NavDrawer() {
         <ListItemText>About</ListItemText>
       </MenuItem>
       <Divider />
-      <MenuItem key='logout' onClick={() => handleLogout()}>
+      <MenuItem key='logout' onClick={() => handleLogout()} disabled={inProgress !== InteractionStatus.None}>
         <ListItemIcon>
           <LogoutIcon fontSize="small" />
         </ListItemIcon>
@@ -792,7 +794,7 @@ export default function NavDrawer() {
         <ListItemText>About</ListItemText>
       </MenuItem>
       <Divider />
-      <MenuItem key='mobile-logout' onClick={() => handleLogout()}>
+      <MenuItem key='mobile-logout' onClick={() => handleLogout()} disabled={inProgress !== InteractionStatus.None}>
         <ListItemIcon>
           <LogoutIcon fontSize="small" />
         </ListItemIcon>
