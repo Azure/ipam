@@ -45,7 +45,8 @@ const KNOWN_MODES = new Set(['upgrading', 'upgradeFailed', 'incompatible', 'stag
  *   so it runs the code of whatever release is now deployed.
  * - A release deployed while the page is open is noticed when the page is shown again, on any check
  *   and every VERSION_CHECK_MS, and requires a reload.
- * - While the restart gate waits for a restart it started, failed requests are left to it.
+ * - While the restart gate waits for a restart it started, it takes the place of this one's overlay, and
+ *   failed requests are left to it. If the user dismisses it, checking resumes here.
  */
 function ServiceModeGate({ children }) {
   const { active: restarting } = useSelector(getRestart);
@@ -66,7 +67,13 @@ function ServiceModeGate({ children }) {
   const checkRef = useRef(null);
 
   useEffect(() => {
+    const dismissed = restartingRef.current && !restarting;
     restartingRef.current = restarting;
+
+    // Checks stopped while the restart gate was in charge, so an overlay shown before it would never clear
+    if (dismissed) {
+      checkRef.current();
+    }
   }, [restarting]);
 
   const show = useCallback((state) => {
@@ -112,8 +119,7 @@ function ServiceModeGate({ children }) {
       checkingRef.current = false;
     }
 
-    // A restart that began while this check was waiting has taken over. Showing an overlay now would
-    // remove the restart gate.
+    // A restart that began while this check was waiting has taken over.
     if (restartOwnsRecovery()) {
       return;
     }
@@ -214,7 +220,7 @@ function ServiceModeGate({ children }) {
     <>
       {!ready && !overlay && <LoadingScreen />}
       {ready && !overlay && children}
-      {overlay && (
+      {overlay && !restarting && (
         <ServiceModeOverlay
           state={overlay}
           uiVersion={UI_VERSION}

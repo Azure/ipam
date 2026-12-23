@@ -1,33 +1,20 @@
-// A baseline from an /api/status response. `since` is the moment after which a restarted instance must have started.
-export function restartBaseline(status) {
-  return {
-    since: status?.serverTime ?? null,
-    startTime: status?.startTime ?? null,
-    version: status?.version ?? null,
-  };
+// What the response to an action that restarts the service says to wait for: a version other than the one it
+// replaces, or, when the version stays the same, an instance that started after the action was accepted.
+export function restartBaseline(result) {
+  return { acceptedAt: result?.acceptedAt ?? null, previousVersion: result?.previousVersion ?? null };
 }
 
-// The baseline from the response of the action that restarts the service, taken when the engine accepted it.
-// Null for an engine that doesn't report it.
-export function acceptedBaseline(result) {
-  return result?.acceptedAt ? { since: result.acceptedAt, startTime: null, version: null } : null;
-}
-
-// Whether a status response shows the service has restarted since its baseline. Any instance can answer a
-// poll, so its start time is compared with the baseline's moment, which only an instance that started
-// afterwards can pass, rather than with the start time of whichever instance answered then. Without that
-// moment, a status from an older engine falls back to a changed start time, and a missing baseline to
-// whether the service has been unreachable since.
-export function hasRestarted(status, baseline, sawDown) {
-  const since = Date.parse(baseline?.since);
-
-  if (!Number.isNaN(since)) {
-    return Date.parse(status?.startTime) > since;
+// Whether a status response shows the service has restarted. Any instance can answer a poll, including one that
+// hasn't restarted yet, so what it reports is judged against the baseline rather than against an earlier poll.
+//
+// Azure can start the new instance, or an unrelated one, while the engine is still making the change. The version
+// tells those apart, so start times are compared only when it doesn't change. acceptedAt then precedes the change,
+// so the new instance passes, and an unrelated one that does runs the same release. Both times are in whole
+// seconds, which is enough, as the requests the engine makes in between take longer than that.
+export function hasRestarted(status, { acceptedAt, previousVersion }) {
+  if (previousVersion) {
+    return Boolean(status?.version) && status.version !== previousVersion;
   }
 
-  if (baseline?.startTime) {
-    return (status?.startTime ?? null) !== baseline.startTime;
-  }
-
-  return sawDown;
+  return Date.parse(status?.startTime) > Date.parse(acceptedAt);
 }

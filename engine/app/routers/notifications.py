@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.dependencies import (
@@ -100,7 +102,10 @@ async def resolve_notification(
             detail="This notification is not currently active; it may already have been resolved."
         )
 
+    # Taken before the resolver changes anything, whichever resolver it is (see NotificationActionResult)
+    accepted_at = datetime.now(UTC)
     result = await resolver()
+    result.acceptedAt = accepted_at
 
     if result.status == "completed":
         response.status_code = 200

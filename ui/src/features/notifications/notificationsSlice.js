@@ -19,9 +19,18 @@ export const executeNotificationActionAsync = createAsyncThunk(
   async ({ notification, action }) => {
     // Ask the backend to resolve the notification (it owns the remediation logic).
     if (action?.kind === 'resolve') {
-      const result = await resolveNotification(notification.id);
+      try {
+        const result = await resolveNotification(notification.id);
 
-      return { message: result?.detail ?? 'Remediation accepted.', acceptedAt: result?.acceptedAt ?? null };
+        return { ...result, message: result?.detail ?? 'Remediation accepted.' };
+      } catch (err) {
+        // The request got no answer, so the engine may have made the change before the connection was lost
+        if (err?.isAxiosError) {
+          throw new Error("The change couldn't be confirmed because the connection to Azure IPAM was lost. Refresh the notifications in a minute to see whether it was applied.", { cause: err });
+        }
+
+        throw err;
+      }
     }
 
     return { message: 'Done.' };

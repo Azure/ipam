@@ -19,7 +19,6 @@ import { copyApiToken, getAccount } from "@/msal/tokenService";
 import { getInitials } from "@/utils/initials";
 
 import NotificationCenter from "@/features/notifications/NotificationCenter";
-import ServiceRestartGate from "@/features/restart/ServiceRestartGate";
 import { getRestart } from "@/features/restart/restartSlice";
 
 import {
@@ -986,7 +985,6 @@ export default function NavDrawer() {
           </Update>
         </Box> */}
       </Box>
-      <ServiceRestartGate />
     </Fragment>
   );
 }

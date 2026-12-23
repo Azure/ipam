@@ -24,6 +24,7 @@ import SignInError from "./features/login/SignInError";
 
 import NavDrawer from './features/drawer/NavDrawer';
 import ServiceModeGate from './features/serviceMode/ServiceModeGate';
+import ServiceRestartGate from './features/restart/ServiceRestartGate';
 import AuthHandler from './msal/AuthHandler';
 import { selectAccountRequest } from './msal/authConfig';
 import { abandonedSignIn, setTabSignedOut, signInReturned } from './msal/signInRedirect';
@@ -189,6 +190,8 @@ function App() {
                   <ServiceModeGate>
                     <NavDrawer />
                   </ServiceModeGate>
+                  {/* Beside the service mode gate, which takes down everything inside it when the service is unavailable */}
+                  <ServiceRestartGate />
                 </ThemeProvider>
               </Router>
             </SnackbarProvider>

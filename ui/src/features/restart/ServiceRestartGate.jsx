@@ -9,12 +9,10 @@ import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-
 import { getRestart, endServiceRestart } from './restartSlice';
 import { fetchStatus } from '@/api/ipamAPI';
-import ServiceOverlay, { OverlayIcon, OverlaySpinner } from '@/components/ServiceOverlay';
-import { hasRestarted, restartBaseline } from '@/utils/serviceRestart';
+import ServiceOverlay, { OverlaySpinner } from '@/components/ServiceOverlay';
+import { hasRestarted } from '@/utils/serviceRestart';
 
 // --- Recovery detection ---------------------------------------------------
 const POLL_INTERVAL_MS = 5000; // how often to poll /api/status
@@ -25,19 +23,16 @@ const TIMEOUT_SEC = 300; // declare the service unreachable after this
 // after a registry migration or an in-app update). The live SPA stays in memory
 // and drives the wait, then reloads to pick up the new build.
 //
-// Recovery detection polls /api/status and keys off a start time later than the
-// baseline (restart confirmation) and, for updates, a changed version. The caller
-// provides the baseline from the response of the action that restarts the service,
-// which reports when the engine accepted it.
+// Recovery detection polls /api/status until an instance reports what the baseline,
+// from the response of the action that restarts the service, says to wait for (see
+// hasRestarted).
 function ServiceRestartGate() {
   const dispatch = useDispatch();
-  const { active, reason, verify, baseline } = useSelector(getRestart);
+  const { active, reason, baseline } = useSelector(getRestart);
   const { inProgress } = useMsal();
 
   const [phase, setPhase] = useState('restarting');
   const [elapsed, setElapsed] = useState(0);
-  const [failureReason, setFailureReason] = useState(null);
-  const baselineRef = useRef(null);
   const inProgressRef = useRef(InteractionStatus.None);
 
   // Keep the latest MSAL interaction status readable inside the poll interval
@@ -54,71 +49,37 @@ function ServiceRestartGate() {
 
     setPhase('restarting');
     setElapsed(0);
-    setFailureReason(null);
-    baselineRef.current = baseline;
 
     const ticker = setInterval(() => setElapsed((value) => value + 1), 1000);
 
     return () => clearInterval(ticker);
   }, [active, baseline]);
 
-  // Recovery detection: poll /api/status and key off a start time later than the
-  // baseline (restart confirmation) and, when requested, a changed version (update verify).
+  // Recovery detection: poll /api/status until it shows the service has restarted.
   useEffect(() => {
     if (!active) {
       return undefined;
     }
 
     let canceled = false;
-    let sawDown = false;
     let poller = null;
 
     const poll = async () => {
       try {
         const status = await fetchStatus();
 
-        if (canceled) {
-          return;
-        }
-
-        // Without a baseline from the action, take it from the first successful read,
-        // unless the service has already been unreachable and may have restarted since.
-        if (!baselineRef.current && !sawDown) {
-          baselineRef.current = restartBaseline(status);
-          return;
-        }
-
-        const before = baselineRef.current;
-
-        // A failed poll stands in only where there's no time to compare, as a brief network error
-        // before the restart would otherwise end the wait.
-        const restarted = hasRestarted(status, before, sawDown);
-
-        if (!restarted) {
-          return;
-        }
-
-        // Recovered. For an update, require the version to have advanced too.
-        if (verify === 'version' && before && (status.version ?? null) === before.version) {
-          setFailureReason('stale-version');
-          setPhase('failed');
+        if (canceled || !hasRestarted(status, baseline)) {
           return;
         }
 
         // Don't reload mid-interaction: interrupting an MSAL redirect orphans the
-        // interaction lock. Recovery stays true, so the next poll retries when idle.
-        setPhase('reloading');
-
+        // interaction lock. The next poll retries once idle.
         if (inProgressRef.current === InteractionStatus.None) {
+          setPhase('reloading');
           window.location.reload();
         }
       } catch {
-        // Unreachable window = the service is cycling; note it and keep waiting.
-        sawDown = true;
-
-        if (!canceled) {
-          setPhase('restarting');
-        }
+        // Unreachable while the service is cycling, so keep waiting
       }
     };
 
@@ -137,7 +98,7 @@ function ServiceRestartGate() {
       canceled = true;
       clearTimeout(poller);
     };
-  }, [active, verify]);
+  }, [active, baseline]);
 
   // Real timeout: we never stop polling on the user's behalf, but past the
   // timeout the prolonged render state acknowledges something may be wrong and
@@ -156,25 +117,12 @@ function ServiceRestartGate() {
       title: 'Applying changes\u2026',
       subtitle: `Azure IPAM is restarting to apply ${reason}. This can take a few minutes \u2014 please keep this window open.`,
     },
-    verifying: {
-      title: 'Verifying the update\u2026',
-      subtitle: 'The service is back online. Confirming the new version is running.',
-    },
     reloading: {
       title: 'Reloading\u2026',
       subtitle: 'Loading the latest version of Azure IPAM.',
     },
   };
 
-  const failureCopy = {
-    'stale-version': {
-      title: 'The update may not have applied',
-      subtitle:
-        'The service restarted but is still reporting the previous version. The update may have failed to install correctly.',
-    },
-  };
-
-  const isFailed = phase === 'failed';
   const slowThreshold = SLOW_SEC;
   const timeoutThreshold = TIMEOUT_SEC;
 
@@ -197,13 +145,13 @@ function ServiceRestartGate() {
   return (
     <ServiceOverlay>
       <Box role="status" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        {isFailed ? <OverlayIcon icon={WarningAmberIcon} color="warning.main" /> : <OverlaySpinner />}
+        <OverlaySpinner />
 
         <Typography variant="h6" sx={{ mt: 3, fontWeight: 600 }}>
-          {isFailed ? failureCopy[failureReason]?.title : phaseCopy[phase]?.title}
+          {phaseCopy[phase].title}
         </Typography>
         <Typography variant="body2" sx={{ mt: 1, maxWidth: 440, color: 'rgba(255,255,255,0.8)' }}>
-          {isFailed ? failureCopy[failureReason]?.subtitle : phaseCopy[phase]?.subtitle}
+          {phaseCopy[phase].subtitle}
         </Typography>
 
         {phase === 'restarting' && waitPhrase && (
@@ -230,17 +178,6 @@ function ServiceRestartGate() {
         <Stack direction="row" spacing={1.5} sx={{ mt: 1.5, justifyContent: 'center' }}>
           <Button variant="contained" color="primary" disableElevation onClick={handleManualReload}>
             Try it anyway
-          </Button>
-          <Button variant="outlined" color="inherit" onClick={() => dispatch(endServiceRestart())}>
-            Dismiss
-          </Button>
-        </Stack>
-      )}
-
-      {isFailed && (
-        <Stack direction="row" spacing={1.5} sx={{ mt: 3 }}>
-          <Button variant="contained" color="primary" disableElevation onClick={handleManualReload}>
-            Reload now
           </Button>
           <Button variant="outlined" color="inherit" onClick={() => dispatch(endServiceRestart())}>
             Dismiss

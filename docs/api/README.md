@@ -1272,7 +1272,7 @@ Notifications that Azure IPAM can fix itself offer a `resolve` action. Make the 
 
 When the action has `confirm`, the fix has a consequence to agree to first. Show its text to whoever is making the change, and make the request only once they've agreed.
 
-Each successful response includes a `status`, a `detail` describing the outcome and `acceptedAt`. `acceptedAt` is the time in UTC when Azure IPAM accepted the request, after the remediation was applied.
+Each successful response includes a `status`, a `detail` describing the outcome, `acceptedAt` and `previousVersion`. `acceptedAt` is the time in UTC when Azure IPAM accepted the request, before it made any change. `previousVersion` is the version that was running when the fix replaces it with another, and `null` when the version doesn't change.
 
 | Response | Meaning |
 |----------|---------|
@@ -1283,7 +1283,12 @@ Each successful response includes a `status`, a `detail` describing the outcome 
 | `409 Conflict` | The notification no longer applies, for example because it's already been resolved, or Azure IPAM couldn't check whether it still does |
 | `500 Internal Server Error` | Azure IPAM couldn't make the change or verify it |
 
-When `causesRestart` is `true`, Azure IPAM restarts shortly after responding, and requests may fail for a short time while it does. It has restarted once `/api/status` reports a `startTime` later than `acceptedAt`.
+When `causesRestart` is `true`, Azure IPAM restarts to apply the fix, and requests may fail for a short time while it does. To tell when it has restarted, call `/api/status` until one of these is true:
+
+- **`previousVersion` has a value:** `version` is different from it. Don't compare times in this case, as Azure can start a new instance before the resolve request finishes.
+- **`previousVersion` is `null`:** `startTime` is later than `acceptedAt`.
+
+If the request itself gets no response, the change may still have been made. Wait a minute, then get the notifications with `refresh=true` to check before repeating it.
 
 ### Using Notifications in Automation
 

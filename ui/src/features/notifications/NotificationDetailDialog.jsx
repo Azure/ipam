@@ -34,7 +34,7 @@ import { executeNotificationActionAsync, removeNotification } from './notificati
 import { RESTART_REASON, DEFAULT_RESTART_REASON } from './utils/notificationConstants';
 import { getAdminStatus, refreshAllAsync } from '@/app/slices/ipamSlice';
 import { beginServiceRestart } from '@/features/restart/restartSlice';
-import { acceptedBaseline } from '@/utils/serviceRestart';
+import { restartBaseline } from '@/utils/serviceRestart';
 
 // A spreadsheet runs a cell starting with one of these as a formula, so it's escaped as OWASP's CSV
 // injection guidance recommends: https://owasp.org/www-community/attacks/CSV_Injection
@@ -213,11 +213,11 @@ function NotificationDetailDialog({ notification, open, onClose, onDismiss }) {
       onClose();
 
       // A remediation that restarts the service raises the full-screen gate so the
-      // user gets clear feedback while the app cycles back up. The response reports
-      // when the engine accepted it, which the gate judges the restart against.
-      if (action.causesRestart) {
+      // user gets clear feedback while the app cycles back up. The response says what
+      // the gate waits for, and that a restart is still to come.
+      if (action.causesRestart && result?.status === 'accepted') {
         const reason = RESTART_REASON[notification.id] ?? DEFAULT_RESTART_REASON;
-        dispatch(beginServiceRestart({ reason, verify: null, baseline: acceptedBaseline(result) }));
+        dispatch(beginServiceRestart({ reason, baseline: restartBaseline(result) }));
       } else {
         // The fix may have changed the address plan, so load it again
         dispatch(refreshAllAsync());

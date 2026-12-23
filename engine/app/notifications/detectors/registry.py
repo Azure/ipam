@@ -315,7 +315,7 @@ async def resolve():
     if blocked:
         raise HTTPException(status_code=409, detail=f"{blocked} No changes were made.")
 
-    # Made before responding, so a change that fails is reported, and acceptedAt follows the stored change.
+    # Made before responding, so a change that fails is reported
     unconfirmed = "The registry switch couldn't be confirmed. Check the Azure IPAM logs for details."
     new_linux_fx_version = f"DOCKER|{target_image}"
 
@@ -331,7 +331,8 @@ async def resolve():
 
     return NotificationActionResult(
         status="accepted",
-        detail=f"Registry migration accepted. The service will restart to pull images from '{OFFICIAL_REGISTRY}'."
+        detail=f"Registry migration accepted. The service will restart to pull images from '{OFFICIAL_REGISTRY}'.",
+        previousVersion=globals.IPAM_VERSION if official.version != globals.IPAM_VERSION else None
     )
 
 

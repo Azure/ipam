@@ -131,12 +131,26 @@ class NotificationActionResult(BaseModel):
         description="`completed` when the remediation is complete, or `accepted` when it was applied and completes after Azure IPAM restarts."
     )
     detail: str
-    # Stamped once the resolver has applied the remediation, before any restart it causes. Whole seconds,
-    # matching the startTime in /api/status it's compared with.
+    # Together, these tell a client when a remediation that restarts the service has finished. No single moment
+    # does: Azure can start the new instance while the call that changes the configuration is still running, so a
+    # time taken after the call can miss it, and an unrelated instance can start then too, so a time taken before
+    # the call can mistake that one for it. So:
+    #
+    # * When the version changes, the version alone decides, and start times don't matter.
+    # * When it doesn't, acceptedAt is taken before the change, so the new instance isn't missed. Taking an
+    #   unrelated instance for it is harmless, as both run the same release. Both times are in whole seconds,
+    #   which is enough, as the requests a resolver makes before the change take longer than that.
     acceptedAt: Timestamp = Field(
         default_factory=lambda: datetime.now(UTC),
         description=(
-            "When Azure IPAM accepted the request, in UTC, after the remediation was applied. A remediation "
-            "that restarts the service has done so once `/api/status` reports a later `startTime`."
+            "When Azure IPAM accepted the request, in UTC, before it made any change. When `previousVersion` is "
+            "null, a remediation that restarts the service has done so once `/api/status` reports a later `startTime`."
+        )
+    )
+    previousVersion: str | None = Field(
+        default=None,
+        description=(
+            "The version that was running, when the remediation replaces it with another. The service has then "
+            "restarted once `/api/status` reports a different `version`. Null when the version doesn't change."
         )
     )
