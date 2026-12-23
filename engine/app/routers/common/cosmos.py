@@ -17,6 +17,7 @@ from azure.identity.aio import ManagedIdentityCredential
 from fastapi import HTTPException
 
 from app.globals import globals
+from app.routers.common.legacy import normalize_space
 
 # Set once this process finds it's older than the data (see ``app.service_mode``), and never cleared.
 _writes_blocked = False
@@ -69,22 +70,28 @@ async def cosmos_query(
     query: str,
     tenant_id: str,
     parameters: list[dict[str, Any]] | None = None
-) -> list[dict[str, Any]]:
+) -> list[Any]:
     """
-    Run a Cosmos DB query within the tenant's partition and return all matching items.
+    Run a Cosmos DB query within the tenant's partition and return all matching items. The
+    Blocks of a Space stored as releases before v4 store them are returned in the current shape.
 
     Pass request values as ``parameters`` (``[{"name": "@space", "value": space}]``) and reference
     them by name in the query, never by building them into the query text. See the Conventions
     documentation, "Querying Cosmos DB".
     """
 
-    items = get_cosmos_container().query_items(
+    items = [item async for item in get_cosmos_container().query_items(
         query=query,
         parameters=parameters,
         partition_key=tenant_id
-    )
+    )]
 
-    return [item async for item in items]
+    for item in items:
+        # Only Spaces have Blocks. A query can also return other documents, or values rather than documents.
+        if isinstance(item, dict) and 'blocks' in item:
+            normalize_space(item)
+
+    return items
 
 
 async def cosmos_upsert(data: dict[str, Any]) -> dict[str, Any]:

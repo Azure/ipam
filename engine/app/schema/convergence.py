@@ -47,7 +47,7 @@ the Azure Architecture Center, with Cosmos DB's optimistic concurrency as the lo
   a run isn't limited.
 
 Steps aren't retried within a run. Each step is idempotent and its writes are kept,
-so the next run resumes the work rather than repeating it. A transient fault, such as
+so the next run scans the data again but changes only what's left. A transient fault, such as
 throttling or a document changed by another writer, is recorded and the work resumes
 after a back-off. Any other fault, such as data a step can't convert, is recorded as a
 failure, and the upgrade waits for the engine to restart or a new build to try again.

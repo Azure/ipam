@@ -23,8 +23,8 @@ from app.permissions import get_azure_scope
 from app.routers.common.addresses import prefixes_in_block
 from app.routers.common.cosmos import cosmos_query, cosmos_replace, cosmos_retry
 from app.routers.common.credentials import AzureScope, get_scope_credentials
+from app.routers.common.legacy import check_times
 from app.routers.common.networks import subnet_fixup, vnet_fixup
-from app.routers.common.reservations import normalize_times
 from app.routers.common.resource_graph import arg_query
 
 from . import argquery
@@ -861,11 +861,9 @@ async def match_resv_to_vnets(proceed=None):
 
         original_space = copy.deepcopy(space)
 
-        # An instance of a release before v4 that's still running during the upgrade can store a Reservation's
-        # times as it did, after the v4 baseline has converted the rest. Every Reservation in the Space is
-        # converted before any is matched, as matching reads the times of every Reservation in a Block.
+        # Matching reads the times of every Reservation in a Block, so a Space with one it can't read is skipped.
         try:
-            converted = normalize_times(space)
+            check_times(space)
         except ValueError as e:
             logger.error("Skipped reconciling the Reservations in Space {}: {}", space.get('name'), e)
             continue
@@ -955,12 +953,5 @@ async def match_resv_to_vnets(proceed=None):
                         # logging.info("Resetting status to 'wait'.")
                         resv['status'] = "wait"
 
+        # Also stores a Space an instance of a release before v4 wrote during the upgrade in the current shape
         await cosmos_replace(original_space, space)
-
-        if converted:
-            logger.warning(
-                "Converted the times of {} Reservation(s) in Space {} stored as releases before v4 store them."
-                " An instance running a release before v4 may still be writing to the database.",
-                converted,
-                space['name'],
-            )

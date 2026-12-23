@@ -13,7 +13,8 @@ Each step declares whether it is **breaking**:
   working, so ``minReadable`` is NOT raised. That holds both ways round: the
   older release can keep running, and writing, after the step, so newer code
   must accept a document without the new field (read it with ``.get(...)`` and
-  a default, as External Subnets' ``pool`` is), and older code must accept one
+  a default, or work it out as it's read where no default is right for every
+  document, as External Subnets' ``pool`` is), and older code must accept one
   with it. A field newer code can't do without isn't additive.
 * ``breaking = True`` — removes/reshapes data such that older code can no longer
   read it. ``minReadable`` is raised to this step's version before it applies,
@@ -37,9 +38,10 @@ Pre-v4 builds are not slot-aware, so this one is allowed to be destructive. It's
 marked breaking, as releases before v4 can't read the result, but they never read
 the schema control document, so ``minReadable`` doesn't stop them: they're
 retired during the upgrade to v4 instead. One that's still running can store a
-Reservation with the times it used afterwards, which reconciliation converts (see
-``app.routers.common.reservations``). A step that reshapes Reservation times again
-must update or remove that conversion with it.
+Reservation, External Network or External Subnet as it did afterwards, which is
+converted as it's read and stored that way by reconciliation (see
+``app.routers.common.legacy``). A step that reshapes any of them again must update or
+remove that conversion with it.
 
 Every step's ``apply`` MUST be idempotent (guard with ``NOT IS_DEFINED(...)`` /
 read-before-write) so a re-run is a harmless no-op.
@@ -56,18 +58,16 @@ from azure.cosmos.exceptions import (
     CosmosResourceNotFoundError,
 )
 from fastapi.encoders import jsonable_encoder
-from netaddr import IPAddress, IPNetwork
 
 from app.globals import globals
 from app.logs.logs import ipam_logger as logger
 from app.models import ViewSettings
-from app.routers.common.addresses import assignable_addresses
 from app.routers.common.cosmos import (
     cosmos_query,
     cosmos_replace,
     get_cosmos_container,
 )
-from app.routers.common.reservations import convert_legacy_times, stored_time
+from app.routers.common.legacy import check_times
 
 
 @dataclass(frozen=True)
@@ -276,8 +276,8 @@ async def _baseline_v4():
     else:
         logger.info("No existing admin objects to patch...")
 
-    # Backfill reservations missing the settled-on/by fields, which predate them. Reservations converted
-    # to settledAt below have no settledOn either, so both are checked.
+    # Backfill reservations missing the settled-on/by fields, which predate them. The query checks what's
+    # stored, which is settledOn before v4 and settledAt since, while a Space it returns only has settledAt.
     resv_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN resv in block.resv WHERE (c.type = 'space' AND NOT IS_DEFINED(resv.settledOn) AND NOT IS_DEFINED(resv.settledAt))", tenant_id)
 
     if resv_fixup_query:
@@ -286,12 +286,12 @@ async def _baseline_v4():
 
             for block in space_data['blocks']:
                 for i, resv in enumerate(block['resv']):
-                    if 'settledOn' not in resv and 'settledAt' not in resv:
+                    if 'settledAt' not in resv:
                         block['resv'][i] = {
                             "id": resv['id'],
                             "cidr": resv['cidr'],
                             "desc": resv['desc'] if 'desc' in resv else None,
-                            "createdAt": stored_time(resv['createdOn'], space, resv),
+                            "createdAt": resv['createdAt'],
                             "createdBy": resv['userId'],
                             "settledAt": None,
                             "settledBy": None,
@@ -305,20 +305,18 @@ async def _baseline_v4():
         logger.info("No existing reservations to patch...")
 
     # Store Reservation times as RFC 3339 timestamps, as the API returns them, rather than as the Unix
-    # times in createdOn and settledOn that releases before v4 stored.
+    # times in createdOn and settledOn that releases before v4 stored. cosmos_query() converts them as it
+    # reads each Space, so they only need storing.
     resv_time_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN resv IN block.resv WHERE (c.type = 'space' AND (IS_DEFINED(resv.createdOn) OR IS_DEFINED(resv.settledOn)))", tenant_id)
 
-    converted = 0
-
     for space in resv_time_query:
-        space_data = copy.deepcopy(space)
+        check_times(space)
 
-        converted += convert_legacy_times(space_data)
+        # Already converted as it was read, so this stores the converted Space over the old one
+        await cosmos_replace(space, space)
 
-        await cosmos_replace(space, space_data)
-
-    if converted:
-        logger.warning("Converted the times of {} Reservation(s) to RFC 3339 timestamps.", converted)
+    if resv_time_query:
+        logger.warning('Reservation time conversion complete!')
     else:
         logger.info("No Reservation times to convert...")
 
@@ -354,34 +352,14 @@ async def _baseline_v4():
     else:
         logger.info("No existing external networks to patch...")
 
-    # Backfill externals missing the 'subnets' array.
+    # Store the 'subnets' array of externals without one, which cosmos_query() adds as it reads each Space.
     subnet_fixup_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN ext in block.externals WHERE (c.type = 'space' AND NOT IS_DEFINED(ext.subnets))", tenant_id)
 
+    for space in subnet_fixup_query:
+        # Already converted as it was read, so this stores the converted Space over the old one
+        await cosmos_replace(space, space)
+
     if subnet_fixup_query:
-        for space in subnet_fixup_query:
-            space_data = copy.deepcopy(space)
-
-            for block in space_data['blocks']:
-                new_externals = []
-
-                for external in block['externals']:
-                    if 'subnets' in external:
-                        new_externals.append(external)
-                        continue
-
-                    new_external = {
-                        "name": external['name'],
-                        "desc": external['desc'],
-                        "cidr": external['cidr'],
-                        "subnets": []
-                    }
-
-                    new_externals.append(new_external)
-
-                block['externals'] = new_externals
-
-            await cosmos_replace(space, space_data)
-
         logger.warning('External subnet patching complete!')
     else:
         logger.info("No existing external subnets to patch...")
@@ -420,62 +398,29 @@ async def _baseline_v4():
     else:
         logger.info("No duplicate network associations to clean up...")
 
-    # Rename the "cancelledByUser" Reservation status to "canceledByUser", the US spelling
-    # the API uses from v4.
+    # Store the "cancelledByUser" Reservation status as "canceledByUser", the US spelling the API uses
+    # from v4, which cosmos_query() converts as it reads each Space.
     resv_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN resv IN block.resv WHERE (c.type = 'space' AND resv.status = 'cancelledByUser')", tenant_id)
 
     for space in resv_query:
-        space_data = copy.deepcopy(space)
-
-        for block in space_data['blocks']:
-            for resv in block['resv']:
-                if resv.get('status') == 'cancelledByUser':
-                    resv['status'] = 'canceledByUser'
-
-        await cosmos_replace(space, space_data)
+        # Already converted as it was read, so this stores the converted Space over the old one
+        await cosmos_replace(space, space)
 
     if resv_query:
         logger.warning('Canceled Reservation status rename complete!')
     else:
         logger.info("No canceled Reservation statuses to rename...")
 
-    # Give every External Subnet the "pool" setting. A subnet with an endpoint on its network or
-    # broadcast address becomes a pool, since only a pool can use those addresses, and every other
-    # subnet doesn't, so every endpoint stays valid.
+    # Store the "pool" setting of every External Subnet without one, which cosmos_query() works out as it
+    # reads each Space (see app.routers.common.legacy).
     pool_query = await cosmos_query("SELECT DISTINCT VALUE c FROM c JOIN block IN c.blocks JOIN ext IN block.externals JOIN subnet IN ext.subnets WHERE (c.type = 'space' AND NOT IS_DEFINED(subnet.pool))", tenant_id)
 
-    updated = 0
-    pools = 0
-
     for space in pool_query:
-        space_data = copy.deepcopy(space)
+        # Already converted as it was read, so this stores the converted Space over the old one
+        await cosmos_replace(space, space)
 
-        for block in space_data['blocks']:
-            for external in block['externals']:
-                for index, subnet in enumerate(external['subnets']):
-                    if 'pool' in subnet:
-                        continue
-
-                    assignable = assignable_addresses(IPNetwork(subnet['cidr']))
-                    pool = any(IPAddress(endpoint['ip']) not in assignable for endpoint in subnet['endpoints'])
-
-                    external['subnets'][index] = {
-                        "name": subnet['name'],
-                        "desc": subnet['desc'],
-                        "cidr": subnet['cidr'],
-                        "pool": pool,
-                        "endpoints": subnet['endpoints']
-                    }
-
-                    updated += 1
-
-                    if pool:
-                        pools += 1
-
-        await cosmos_replace(space, space_data)
-
-    if updated:
-        logger.warning("Added the pool setting to {} External Subnet(s), making {} of them a pool for an endpoint on its network or broadcast address.", updated, pools)
+    if pool_query:
+        logger.warning('External Subnet pool setting patching complete!')
     else:
         logger.info("No External Subnets need the pool setting...")
 

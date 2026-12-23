@@ -188,11 +188,13 @@ When you remove or reshape something, do it in two releases, which is known as e
 1. **Expand:** Release code that reads both the old and the new shape. It can write the new shape, and an additive step (`breaking=False`) can backfill it.
 2. **Contract:** In a later release, once no instance runs a release that only reads the old shape, remove the old shape in a breaking step (`breaking=True`).
 
-An additive step must work both ways round. Newer code must accept a document without the new field, reading it with `.get()` and a default as `pool` on External Subnets is, and older code must accept a document with it.
+An additive step must work both ways round. Newer code must accept a document without the new field, reading it with `.get()` and a default, and older code must accept a document with it.
 
 The reason is that a release isn't replaced everywhere at once. A deployment slot swap, several App Service instances or a rolling update in Kubernetes can leave the previous release serving while the new one converges the database. A breaking step raises `minReadable` before it changes anything, and a running instance normally checks it again within about a minute, so an older one stops serving shortly after. Until it does, though, it can still accept and complete requests, so the step can't be sure it saw the last write in the old shape.
 
 The failure mode is a document in a shape the running release can't read. Every request that touches it returns `500`, and nothing converts it, as the step that would have done so has already run. A field that's read with `doc['field']` and was added by an additive step fails the same way for documents an older release wrote.
+
+When no default is right for every document, work the value out as the document is read. For example, `pool` on External Subnets depends on each subnet's endpoints. `cosmos_query()` adds it through `normalize_space()` in `engine/app/routers/common/legacy.py`, which also converts what releases before v4 store differently. Reading never writes the result, so add a convergence step that stores it.
 
 ## Querying Azure Resource Graph
 
