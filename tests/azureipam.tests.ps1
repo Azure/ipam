@@ -3334,6 +3334,7 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $status.environment | Should -Be 'AZURE_PUBLIC'
       $status.serverTime | Should -Not -BeNullOrEmpty
       [datetime]$status.serverTime | Should -BeGreaterOrEqual ([datetime]$status.startTime)
+      $status.requiredSchema | Should -BeOfType [long]
     }
   }
 

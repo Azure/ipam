@@ -95,11 +95,14 @@ The update script handles version compatibility for you:
   - The update also stops when the two versions can't be compared, since it can't rule out a rollback. That's the case when the running version can't be read, or when the new version can't be read and the application runs v4.0.0 or later.
   - Every image from v4.0.0 has a version label, so an image without one (or with the unstamped `0.0.0`) is only treated as an update when the application runs a release from before v4.0.0.
   - The change plan is shown before the update stops, so you can review it before running the update again with `-Force`.
-  - Switching a container deployment to the standard image, such as from the legacy or development registry to `registry.azureipam.com`, counts as a downgrade if that image is older than the running version (see [Container Images](#container-images)). An image without a version label is from a release before v4.0.0. The image then stays unchanged, and the rest of the update is applied. Run it again with `-Force` to switch the image anyway.
+  - Switching a container deployment to the standard image, such as from the legacy or development registry to `registry.azureipam.com`, counts as a downgrade if that image is older than the running version (see [Container Images](#container-images)). An image without a version label is from a release before v4.0.0. The image then stays unchanged, and the rest of the update is applied. Run it again with `-Force` to switch the image anyway, unless that image can't read your database.
 - **Health check configuration:** A missing health check is added during the update.
-- **Database changes:** A release that changes how data is stored prepares the database when it first starts (see [Version Verification](#version-verification)). When an earlier release can't read the result, an instance still running that release normally detects the change within a minute and stops serving. You can't roll back to that release afterwards, so update to the new release again instead.
+- **Database changes:** A release that changes how data is stored prepares the database when it first starts (see [Version Verification](#version-verification)). When an earlier release can't read the result, an instance still running that release normally detects the change within a minute and stops serving. Don't roll back to that release afterwards. Update to the new release again instead.
   - Releases before v4.0.0 can't detect the change. If you run several instances of Azure IPAM yourself, such as replicas in Kubernetes or Container Apps, replace them all at once when you update from one of those releases, rather than one at a time. An instance left running can store Reservations in the format those releases used. Azure IPAM converts them during its next successful Reservation check and logs a warning naming the Space.
   - If a running instance can't confirm the database version for five minutes, it stops serving API requests until it can, and `/api/status` reports `databaseUnavailable`.
+  - From v4.0.0, the update stops when the release it would deploy is known to be unable to read your database, even with `-Force`. If only the standard image can't read it, the application keeps its current image and the rest of the update is applied.
+  - The script compares the lowest database schema version your data needs, from `requiredSchema` in `/api/status`, with the one the new release supports. It can't check an application that's stopped, isn't responding or runs a release from before v4.0.0, so take care when you use `-Force` with one of those.
+  - Going back to a release that can't read your database needs a copy of the data from before the change, restored to Cosmos DB, and that release's code deployed while nothing else writes to the database. Changes made since are lost, so move to a newer release instead wherever you can.
 - **Legacy detection:** The script detects Docker Compose deployments, which are deprecated, and points you to the migration guide.
 
 ### Stopped or Unreachable Applications
@@ -115,7 +118,7 @@ The running version decides whether the update goes ahead (see [Version Updates 
 | Stopped container               | The version label of the image it runs when started | Compared as usual, except for a public registry deployment, which is only compared when its registry is switched |
 | Stopped native (ZIP) deployment | Can't be read                                       | The update stops before changing anything                                                                        |
 
-When the update stops, start the application, or check that it's responding, and run the update again. Use `-Force` to update anyway. A native deployment's version can't be read while it's stopped, as it's only recorded inside the deployed package.
+When the update stops, start the application, or check that it's responding, and run the update again. Use `-Force` to update anyway, once you're sure the new release can read your database, which the script can't check here. A native deployment's version can't be read while it's stopped, as it's only recorded inside the deployed package.
 
 A private ACR image build also takes the container distro from `/api/status`. If it can't be read, supply `-ContainerType Debian` or `-ContainerType RHEL`.
 
@@ -335,7 +338,7 @@ By default, the script keeps the ZIP file in a temporary folder, where a later r
 
 > **NOTE 3:** Only applies to App Service containers on a private ACR, which rebuild the container image. Other deployments ignore it and say so. When omitted, the distro is taken from the application's status API (`/api/status`), which the update also reads for the running version. Specify it when the application is stopped or not responding, or when the status API reports the wrong distro.
 
-> **NOTE 4:** `-Force` applies **every** detected configuration change without prompting, including changes to your production site that recycle the application. It also bypasses the version comparison entirely, so it deploys a version older than the one running, or one that can't be compared with it. A normal (non-forced) run shows the change plan even when the versions stop it, so review one first if you want to see the plan before committing to it. If you run the script unattended, for example from a scheduled job, start it from a PowerShell step or with `pwsh -Command '$ErrorActionPreference = "Stop"; & ./update.ps1 -AppName "<your-ipam-app>" -ResourceGroupName "<your-ipam-rg>" -Force; exit $LASTEXITCODE'` rather than `pwsh -File`, so the job receives the script's exit code (see [PowerShell issue #23887](https://github.com/PowerShell/PowerShell/issues/23887)). Setting `$ErrorActionPreference` first also returns a non-zero exit code when PowerShell rejects the parameters, such as a misspelled name or a combination the script doesn't accept, before the script runs.
+> **NOTE 4:** `-Force` applies **every** detected configuration change without prompting, including changes to your production site that recycle the application. It also bypasses the version comparison entirely, so it deploys a version older than the one running, or one that can't be compared with it. It doesn't deploy a release that's known to be unable to read your database (see [Version Updates and Compatibility](#version-updates-and-compatibility)). A normal (non-forced) run shows the change plan even when the versions stop it, so review one first if you want to see the plan before committing to it. If you run the script unattended, for example from a scheduled job, start it from a PowerShell step or with `pwsh -Command '$ErrorActionPreference = "Stop"; & ./update.ps1 -AppName "<your-ipam-app>" -ResourceGroupName "<your-ipam-rg>" -Force; exit $LASTEXITCODE'` rather than `pwsh -File`, so the job receives the script's exit code (see [PowerShell issue #23887](https://github.com/PowerShell/PowerShell/issues/23887)). Setting `$ErrorActionPreference` first also returns a non-zero exit code when PowerShell rejects the parameters, such as a misspelled name or a combination the script doesn't accept, before the script runs.
 
 ## Update Process Flow
 
@@ -614,6 +617,7 @@ Example of the full response body:
   "startTime": "2026-03-13T16:54:15Z",
   "serverTime": "2026-03-13T17:02:41Z",
   "mode": "production",
+  "requiredSchema": 1,
   "container": {
     "imageId": "debian",
     "imageVersion": "13",
@@ -624,6 +628,8 @@ Example of the full response body:
 ```
 
 `startTime` is when the engine instance that answered started, and `serverTime` is its current time, both in UTC. To confirm the application restarted, note `serverTime` before you restart it, then check that `startTime` is later. Comparing two `startTime` values isn't enough when the application runs on more than one instance, as each instance reports its own.
+
+`requiredSchema` is the lowest database schema version a release must support to read your data. It's `null` until Azure IPAM has read it from the database. The update script uses it to avoid deploying a release that can't (see [Version Updates and Compatibility](#version-updates-and-compatibility)).
 
 `mode` tells you whether Azure IPAM is serving its API:
 

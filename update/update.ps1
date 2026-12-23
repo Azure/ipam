@@ -521,12 +521,51 @@ function Get-IpamStatus {
   }
 }
 
-function Get-RegistryImageVersion {
-  # Reads the 'org.opencontainers.image.version' OCI label from a remote image WITHOUT
-  # pulling it, using the Docker Registry v2 HTTP API. Public registries are read anonymously,
-  # and a private ACR with the signed-in Azure account (-UseAzureCredential).
-  # Returns the version string, or $null if it can't be determined (e.g. pre-OCI images,
-  # anonymous pull disabled, or any transport error) so callers can fall back safely.
+function ConvertTo-IpamSchema {
+  <#
+    The database schema a release supports, from its version.json or its image's label. A release that
+    doesn't state one is from before v4.0.0, which is schema 0. Returns $null for a value that isn't a
+    whole number of zero or more, as nothing can be concluded from it.
+  #>
+  param(
+    [Parameter(Mandatory = $false)]
+    [AllowNull()]
+    $Value
+  )
+
+  if ([string]::IsNullOrWhiteSpace("$Value")) { return 0 }
+
+  $schema = 0
+
+  return ([int]::TryParse("$Value", [ref]$schema) -and $schema -ge 0) ? $schema : $null
+}
+
+function Test-IpamSchemaTooOld {
+  <#
+    Whether a release is known to be unable to read the database: the schema it supports (Target) is lower
+    than the lowest one that can (Required). False when either isn't known, which PowerShell would
+    otherwise compare as 0.
+  #>
+  [OutputType([bool])]
+  param(
+    [Parameter(Mandatory = $false)]
+    [AllowNull()]
+    $Required,
+    [Parameter(Mandatory = $false)]
+    [AllowNull()]
+    $Target
+  )
+
+  return $null -ne $Required -and $null -ne $Target -and $Target -lt $Required
+}
+
+function Get-RegistryImageInfo {
+  # Reads the version and database schema labels from a remote image WITHOUT pulling it, using
+  # the Docker Registry v2 HTTP API. Public registries are read anonymously, and a private ACR
+  # with the signed-in Azure account (-UseAzureCredential).
+  # Version is $null for an image without a version label (e.g. pre-OCI images). Returns $null
+  # if the image can't be read (e.g. anonymous pull disabled, or any transport error) so
+  # callers can fall back safely.
   param(
     [Parameter(Mandatory = $true)]
     [string]$Registry,
@@ -622,17 +661,19 @@ function Get-RegistryImageVersion {
     if ($config -is [string]) { $config = $config | ConvertFrom-Json }
 
     $version = $config.config.Labels.'org.opencontainers.image.version'
-    if ([string]::IsNullOrWhiteSpace($version)) { return $null }
 
     # 0.0.0 is the Dockerfile default for IPAM_VERSION, so the image was built unstamped
-    if ($version.Trim() -eq '0.0.0') {
+    if ("$version".Trim() -eq '0.0.0') {
       Write-LogFile -Message "Image ${Registry}/${Repository}:${Tag} carries the unstamped 0.0.0 version label; treating the version as unknown." -Level "WARNING"
-      return $null
+      $version = $null
     }
 
-    return $version
+    return [PSCustomObject]@{
+      Version = [string]::IsNullOrWhiteSpace($version) ? $null : $version
+      Schema  = ConvertTo-IpamSchema -Value $config.config.Labels.'com.azureipam.schema'
+    }
   } catch {
-    Write-LogFile -Message "Unable to read OCI version label from ${Registry}/${Repository}:${Tag} - $($_.Exception.Message)" -Level "WARNING"
+    Write-LogFile -Message "Unable to read OCI labels from ${Registry}/${Repository}:${Tag} - $($_.Exception.Message)" -Level "WARNING"
     return $null
   }
 }
@@ -818,7 +859,9 @@ function Get-IpamImageSwitch {
     configuration drift switches it to, whether that switch would roll the application back. Returns $null
     when no switch is planned, or the standard image, its version and one of these states:
 
-    - Allowed: the standard image isn't older than the version the application runs
+    - Incompatible: the standard image can't read the database, which even -Force doesn't go past
+    - Allowed: the standard image isn't older than the version the application runs, or -Force skips
+      that comparison
     - Older: the standard image is older, or has no readable version while the application runs v4.0.0
       or later, as releases from v4.0.0 label their images
     - Unverified: the version the application runs couldn't be determined
@@ -830,20 +873,32 @@ function Get-IpamImageSwitch {
     $Target,
     [Parameter(Mandatory = $false)]
     [AllowNull()]
-    [string]$CurrentVersion
+    [string]$CurrentVersion,
+    [Parameter(Mandatory = $false)]
+    [AllowNull()]
+    $RequiredSchema,
+    [Parameter(Mandatory = $false)]
+    [switch]$Force
   )
 
   if (-not $Image.IsPublic -or $Target.Name -eq $Image.Name) {
     return $null
   }
 
-  $targetVersion = Get-RegistryImageVersion -Registry $Target.Registry -Repository $Target.Repository -Tag $Target.Reference
+  $targetInfo = Get-RegistryImageInfo -Registry $Target.Registry -Repository $Target.Repository -Tag $Target.Reference
+  $targetVersion = $targetInfo.Version
   $decision = Get-IpamUpdateDecision -Current $CurrentVersion -Target $targetVersion -TargetIsImage
 
   $currentSemVer = $null
   $currentKnown = [System.Management.Automation.SemanticVersion]::TryParse(("$CurrentVersion" -replace '^v', ''), [ref]$currentSemVer)
 
-  $state = if (-not $currentKnown) {
+  $state = if (Test-IpamSchemaTooOld -Required $RequiredSchema -Target $targetInfo.Schema) {
+    'Incompatible'
+  }
+  elseif ($Force) {
+    'Allowed'
+  }
+  elseif (-not $currentKnown) {
     'Unverified'
   }
   elseif ($decision -in 'Older', 'Unverified') {
@@ -2333,15 +2388,17 @@ try {
   # application, which pulls its image. The version it runs comes from its status API, read once, or
   # for a stopped container, from the image it runs when started. A stopped native application's
   # version can't be read, nor can that of one that doesn't respond. -Force skips the comparison, but
-  # a private ACR build still takes the container distro from the status API.
+  # the status API also supplies the database schema a release must support, which -Force doesn't skip,
+  # and the container distro for a private ACR build.
   $status = $null
   $currentVersion = $null
   $targetVersion = $null
+  $targetSchema = $null
+  $targetName = $null
   $decision = $null
   $imageSwitch = $null
-  $needsDistro = $privateAcr -and -not $isFunction -and [string]::IsNullOrWhiteSpace($ContainerType)
 
-  if (-not $isStopped -and (-not $Force -or $needsDistro)) {
+  if (-not $isStopped) {
     Write-Host "🔍 Reading the application status..." -ForegroundColor Cyan -NoNewline
     $status = Get-IpamStatus -ExistingApp $existingApp
 
@@ -2354,30 +2411,38 @@ try {
     }
   }
 
+  # Not known for an application that's stopped or not responding, or that runs a release from before v4.0.0
+  $requiredSchema = $status.requiredSchema
+
+  if (-not $Force -and $isStopped -and $isContainer) {
+    $currentVersion = (Get-RegistryImageInfo -Registry $image.Registry -Repository $image.Repository -Tag $image.Reference -UseAzureCredential:$privateAcr).Version
+  }
+
+  # What the update would deploy. A native deployment's schema is read once its archive is in hand.
+  if (-not $isContainer) {
+    $targetVersion = $archiveSupplied ? (Get-IpamZipVersionInfo -ZipFilePath $ZipFilePath).app : $latestRelease.Tag
+    $targetName = $archiveSupplied ? 'the ZIP archive' : 'the latest release'
+  }
+  elseif ($privateAcr) {
+    $targetVersion = $ipamVersion
+    $targetSchema = ConvertTo-IpamSchema -Value $ipamSchema
+    $targetName = 'this repository'
+  }
+  elseif (-not $Force -or $null -ne $requiredSchema) {
+    $imageSwitch = Get-IpamImageSwitch -Image $image -Target $standardImage -CurrentVersion $currentVersion -RequiredSchema $requiredSchema -Force:$Force
+
+    # A stopped application pulls its image when it's started, so there's no restart to compare for
+    if (-not $isStopped) {
+      $imageInfo = Get-RegistryImageInfo -Registry $image.Registry -Repository $image.Repository -Tag $image.Reference
+      $targetVersion = $imageInfo.Version
+      $targetSchema = $imageInfo.Schema
+      $targetName = "the image $($image.Name)"
+    }
+  }
+
   if (-not $Force) {
-    if ($isStopped -and $isContainer) {
-      $currentVersion = Get-RegistryImageVersion -Registry $image.Registry -Repository $image.Repository -Tag $image.Reference -UseAzureCredential:$privateAcr
-    }
-
-    if (-not $isContainer) {
-      $targetVersion = $archiveSupplied ? (Get-IpamZipVersionInfo -ZipFilePath $ZipFilePath).app : $latestRelease.Tag
-      $targetName = $archiveSupplied ? 'the ZIP archive' : 'the latest release'
-      $decision = Get-IpamUpdateDecision -Current $currentVersion -Target $targetVersion
-    }
-    elseif ($privateAcr) {
-      $targetVersion = $ipamVersion
-      $targetName = 'this repository'
-      $decision = Get-IpamUpdateDecision -Current $currentVersion -Target $targetVersion
-    }
-    else {
-      $imageSwitch = Get-IpamImageSwitch -Image $image -Target $standardImage -CurrentVersion $currentVersion
-
-      # A stopped application pulls its image when it's started, so there's no restart to compare for
-      if (-not $isStopped) {
-        $targetVersion = Get-RegistryImageVersion -Registry $image.Registry -Repository $image.Repository -Tag $image.Reference
-        $targetName = "the image $($image.Name)"
-        $decision = Get-IpamUpdateDecision -Current $currentVersion -Target $targetVersion -TargetIsImage
-      }
+    if ($targetName) {
+      $decision = Get-IpamUpdateDecision -Current $currentVersion -Target $targetVersion -TargetIsImage:($isContainer -and -not $privateAcr)
     }
 
     $currentLabel = "v$($currentVersion -replace '^v', '')"
@@ -2457,11 +2522,13 @@ try {
   # The release's archive is deployed, and the configuration check takes the Python runtime from it, so
   # nothing changes until a verified copy is in hand. An update that stops on the versions only shows the
   # plan, so it reads the release's Python version instead, and downloads the archive only if that fails.
+  $releaseInfo = $null
   $releasePythonVersion = $null
 
   if ($latestRelease) {
     if ($versionStop) {
-      $releasePythonVersion = (Get-ReleaseVersionInfo -GitHubUserName $GitHubUserName -GitHubRepoName $GitHubRepoName -Tag $latestRelease.Tag).python
+      $releaseInfo = Get-ReleaseVersionInfo -GitHubUserName $GitHubUserName -GitHubRepoName $GitHubRepoName -Tag $latestRelease.Tag
+      $releasePythonVersion = $releaseInfo.python
 
       if ($releasePythonVersion -notmatch '^\d+\.\d+$') {
         $releasePythonVersion = $null
@@ -2498,18 +2565,56 @@ try {
     }
   }
 
+  # A release that can't read the database can't run, so this stops the update even with -Force, and takes
+  # the place of a version stop that suggests it. It covers a restart too, which pulls the application's
+  # current image again, unless the update switches that image to one that can read the database.
+  if (-not $isContainer -and $null -ne $requiredSchema) {
+    $deployedInfo = $ZipFilePath ? (Get-IpamZipVersionInfo -ZipFilePath $ZipFilePath) : $releaseInfo
+    $targetSchema = $deployedInfo ? (ConvertTo-IpamSchema -Value $deployedInfo.schema) : $null
+  }
+
+  if (Test-IpamSchemaTooOld -Required $requiredSchema -Target $targetSchema) {
+    $targetDetail = $targetVersion ? " (v$($targetVersion -replace '^v', ''))" : ''
+
+    $versionStop = [PSCustomObject]@{
+      Problem = "$($targetName.Substring(0, 1).ToUpper())$($targetName.Substring(1))$targetDetail can't read this deployment's database, which a newer release has updated"
+      Advice  = if ($imageSwitch.State -eq 'Allowed') {
+        "run the update again and approve the configuration changes to switch to $($imageSwitch.TargetImage)"
+      }
+      elseif ($archiveSupplied) {
+        "run the update again with the ZIP file from a newer release"
+      }
+      elseif ($privateAcr) {
+        "update your copy of the repository to a newer release, then run the update again"
+      }
+      else {
+        "run the update again once a newer release is published"
+      }
+    }
+
+    Write-LogFile -Message "The database requires schema $requiredSchema or later, and $targetName supports schema $targetSchema." -Level "WARNING"
+  }
+
   # Configuration drift: compare the deployment against what a fresh deployment would produce
   # today, present the plan, then converge on approval. Production converges before the slot so
   # a newly created slot inherits corrected values instead of mirroring stale ones.
   Write-Section -Title "Checking for Configuration Drift"
 
   # The configuration changes switch a container on a public registry to the standard image, which
-  # restarts it on that image. The switch is held back when that image is older than the version the
-  # application runs, and the rest of the update is applied. A private ACR application is switched once
+  # restarts it on that image. The switch is held back when that image can't read the database, or is older
+  # than the version the application runs, and the rest of the update is applied. A private ACR application is switched once
   # the update has built the image, so the switch comes after the build rather than with the other changes.
-  $keepImage = $imageSwitch.State -eq 'Older'
+  $keepImage = $imageSwitch.State -in 'Incompatible', 'Older'
 
-  if ($keepImage) {
+  if ($imageSwitch.State -eq 'Incompatible') {
+    $switchDetail = $imageSwitch.TargetVersion ? " (v$($imageSwitch.TargetVersion -replace '^v', ''))" : ''
+
+    Write-Host "ℹ️ The container image remains $($imageSwitch.Image): $($imageSwitch.TargetImage)$switchDetail can't read this deployment's database, which a newer release has updated" -ForegroundColor Cyan
+    Write-Host "ℹ️ Run the update again once a newer release is published" -ForegroundColor Cyan
+    Write-Host
+    Write-LogFile -Message "Image switch from $($imageSwitch.Image) to $($imageSwitch.TargetImage) held back: the image doesn't support schema $requiredSchema, which the database requires." -Level "WARNING"
+  }
+  elseif ($keepImage) {
     $switchLabel = $imageSwitch.TargetVersion ? "v$($imageSwitch.TargetVersion -replace '^v', '')" : 'from before v4.0.0'
 
     Write-Host "ℹ️ The container image remains $($imageSwitch.Image): $($imageSwitch.TargetImage) is $switchLabel, older than $runsLabel ($currentLabel)" -ForegroundColor Cyan
@@ -2968,7 +3073,7 @@ try {
     Write-Host "ℹ️ Re-run with -Force to redeploy it anyway" -ForegroundColor Cyan
     Write-Host
   } else {
-    $script:ZipFilePath = Get-Item -Path $ZipFilePath
+    $script:ZipFilePath = Get-Item -LiteralPath $ZipFilePath
 
     # The runtime must match the Python version the archive declares: run-from-package archives carry
     # wheels built for that version, and the code itself targets it. The configuration check already

@@ -1523,7 +1523,7 @@ The API documentation at `/api/docs` marks each deprecated field. It doesn't lis
 | `settledOn` | `settledAt` | Reservations in Space, Block and Reservation responses |
 | `/tools/nextAvailableVNet` | `/tools/nextAvailableVnet` | Path |
 
-> **NOTE:** Names added in v4.0.0 are camelCase only, with no deprecated form. These include the `includeBlocked` parameter and the `blockedBy` field of `/available`, whose responses use only the current names, and the `startTime` and `serverTime` fields of `/api/status`.
+> **NOTE:** Names added in v4.0.0 are camelCase only, with no deprecated form. These include the `includeBlocked` parameter and the `blockedBy` field of `/available`, whose responses use only the current names, and the `startTime`, `serverTime` and `requiredSchema` fields of `/api/status`.
 
 ### Until v5.0.0
 

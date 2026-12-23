@@ -27,6 +27,7 @@ async def get_status(request: Request):
     )
 
     mode = reported_mode(request.app)
+    compat = getattr(request.app.state, "compat", None)
 
     status_message = {
         "status": "OK",
@@ -37,7 +38,9 @@ async def get_status(request: Request):
         # Lets a client judge any instance's startTime against a moment it recorded, such as just
         # before an action that restarts the service, rather than against another instance's startTime.
         "serverTime": rfc3339(datetime.now(UTC)),
-        "mode": mode
+        "mode": mode,
+        # Kept when the database becomes unavailable, so an update can still rule out a release that can't read it
+        "requiredSchema": compat.db_min_readable if compat else None
     }
 
     if (is_container):

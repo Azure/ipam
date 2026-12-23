@@ -893,6 +893,13 @@ class Status(BaseModel):
             " New modes may be added."
         )
     )
+    requiredSchema: int | None = Field(
+        default=None,
+        description=(
+            "The lowest database schema version a release must support to read this deployment's data."
+            " Null until Azure IPAM has read it from the database."
+        )
+    )
     container: ImageDetails | None = None
 
 ####################
