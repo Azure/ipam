@@ -513,8 +513,9 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     }
 
     # DELETE /api/spaces/{space}/blocks/{block}
-    It 'Delete a Block' {
-      Remove-ApiResource '/spaces/TestSpaceA/blocks/TestBlock02'
+    It 'Delete a Block by Its Name in Another Case' {
+      # Names are matched ignoring case, so this deletes TestBlock02
+      Remove-ApiResource '/spaces/TestSpaceA/blocks/testblock02'
 
       $blocks, $blocksStatus = Get-ApiResource '/spaces/TestSpaceA/blocks'
 
@@ -1059,6 +1060,37 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       )
 
       { Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA' $update } | Should -Throw
+
+      $external, $externalStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA'
+
+      $externalStatus | Should -Be 200
+
+      $external.Cidr | Should -Be '10.1.1.0/24'
+    }
+
+    # PATCH /api/spaces/{space}/blocks/{block}/externals/{external}
+    It 'Reject Updating External Network CIDR That Excludes Existing Subnets When Named in Another Case' {
+      # Names are matched ignoring case, and the check must still find the External Network's own Subnets
+      $update = @(
+        @{
+          op = 'replace'
+          path = '/cidr'
+          value = '10.1.2.0/24'
+        }
+      )
+
+      $caught = $null
+
+      try {
+        Update-ApiResource '/spaces/testspacea/blocks/testblocka/externals/externalneta' $update
+      }
+      catch {
+        $caught = $_
+      }
+
+      # Refused by the containment check, not because the name wasn't found
+      $caught | Should -Not -BeNullOrEmpty
+      $caught.ErrorDetails.Message | Should -BeLike '*must contain all existing External Subnets*'
 
       $external, $externalStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/externals/ExternalNetA'
 
@@ -2197,8 +2229,9 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
 
       $newBlock, $newBlockStatus = New-ApiResource '/spaces/TestSpaceA/blocks' $spaceReservationBlock
 
+      # Names are matched ignoring case, and the Reservation names the Block as it's stored
       $body = @{
-        blocks = @('TestBlockSpaceResv')
+        blocks = @('testblockspaceresv')
         size = 26
         desc = 'Test Space Reservation A'
       }
@@ -2211,8 +2244,8 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $newBlock.Name | Should -Be 'TestBlockSpaceResv'
       $newBlock.Cidr | Should -Be '100.64.0.0/24'
 
-      $script:spaceReservationA.Space | Should -Be 'TestSpaceA'
-      $script:spaceReservationA.Block | Should -Be 'TestBlockSpaceResv'
+      $script:spaceReservationA.Space | Should -BeExactly 'TestSpaceA'
+      $script:spaceReservationA.Block | Should -BeExactly 'TestBlockSpaceResv'
       $script:spaceReservationA.Desc | Should -Be 'Test Space Reservation A'
       $script:spaceReservationA.Cidr | Should -Be '100.64.0.0/26'
       $script:spaceReservationA.CreatedAt | Should -BeOfType [datetime]
@@ -2502,6 +2535,48 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       $availableStatus | Should -Be 200
 
       $available | Should -Contain $script:newNetMultiPfx.Id
+    }
+
+    # PATCH /api/spaces/{space}/blocks/{block}
+    It 'Resize a Block Whose vNET Has an Address Space in Another Block' -Tag @('LongRunning') {
+      # TestVNetMultiPfx is associated with TestBlockA, and now with TestBlockMultiPfx too. Only its address
+      # space inside a Block has to fit in that Block's CIDR.
+      $body = @{
+        id = $script:newNetMultiPfx.Id
+      }
+
+      New-ApiResource '/spaces/TestSpaceA/blocks/TestBlockMultiPfx/networks' $body
+
+      $shrink = @(
+        @{
+          op = 'replace'
+          path = '/cidr'
+          value = '172.16.0.0/20'
+        }
+      )
+
+      $block, $blockStatus = Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockMultiPfx' $shrink
+
+      $blockStatus | Should -Be 200
+
+      $block.Cidr | Should -Be '172.16.0.0/20'
+
+      # A CIDR that leaves out its address space in this Block is still refused
+      $exclude = @(
+        @{
+          op = 'replace'
+          path = '/cidr'
+          value = '172.16.8.0/21'
+        }
+      )
+
+      { Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockMultiPfx' $exclude } | Should -Throw -ExpectedMessage '*400*'
+
+      $block, $blockStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockMultiPfx'
+
+      $blockStatus | Should -Be 200
+
+      $block.Cidr | Should -Be '172.16.0.0/20'
     }
 
     # GET /api/spaces/{space}/blocks/{block}/available
