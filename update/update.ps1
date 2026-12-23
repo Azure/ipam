@@ -1352,6 +1352,13 @@ function Get-IpamSlotContext {
   # rather than inferring it from the registry name.
   $acrUseManagedIdentity = [bool]$webConfig.Properties.acrUseManagedIdentityCreds
 
+  # The slot pulls its image with Azure IPAM's managed identity, which is only known to be able to when
+  # production does too. The setting holds a client ID, or nothing for the system-assigned identity, which a
+  # slot can't share.
+  if ($IsContainer -and $acrUseManagedIdentity -and $webConfig.Properties.acrUserManagedIdentityID -ne $managedIdentityClientId) {
+    return & $unsupported "the app pulls its container image with an identity other than Azure IPAM's managed identity"
+  }
+
   $prodSubnetId = $ExistingApp.VirtualNetworkSubnetId
   $hasVnet = -not [string]::IsNullOrWhiteSpace($prodSubnetId)
 
@@ -2087,11 +2094,7 @@ function Show-IpamDriftPlan {
   }
 
   Write-IpamIdentityNotice -IdentityContext $identityContext
-
-  if ($Plan.SlotContext -and -not $Plan.SlotContext.Supported) {
-    Write-Host "ℹ️ The staging slot cannot be created because $($Plan.SlotContext.Reason)." -ForegroundColor Cyan
-    Write-Host
-  }
+  Write-IpamSlotNotice -SlotContext $Plan.SlotContext
 }
 
 function Write-IpamIdentityNotice {
@@ -2105,6 +2108,21 @@ function Write-IpamIdentityNotice {
 
   if ($IdentityContext -and -not $IdentityContext.Supported) {
     Write-Host "ℹ️ Cosmos DB access remains key-based because $($IdentityContext.Reason)." -ForegroundColor Cyan
+    Write-Host
+  }
+}
+
+function Write-IpamSlotNotice {
+  <#
+    Explains why the staging slot isn't being created.
+  #>
+  param(
+    [Parameter(Mandatory = $false)]
+    $SlotContext
+  )
+
+  if ($SlotContext -and -not $SlotContext.Supported) {
+    Write-Host "ℹ️ The staging slot cannot be created because $($SlotContext.Reason)." -ForegroundColor Cyan
     Write-Host
   }
 }
@@ -2530,6 +2548,7 @@ try {
   if (-not $driftPlan.HasDrift) {
     Write-Host "✅ Configuration is up to date, no changes required" -ForegroundColor Green
     Write-IpamIdentityNotice -IdentityContext $driftPlan.IdentityContext
+    Write-IpamSlotNotice -SlotContext $driftPlan.SlotContext
   }
   else {
     Show-IpamDriftPlan -Plan $driftPlan

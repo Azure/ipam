@@ -455,7 +455,10 @@ This additional deployment slot:
 - Is created **disabled** so it consumes no runtime capacity until needed
 - Gets the same Azure IPAM configuration as production, as groundwork for future **slot-swap** upgrades (deploy to the slot, validate, then swap)
 
-Deployment slots need an App Service Plan in the Standard tier or higher. On a lower tier, such as Basic, the update leaves the slot out, says why in the change plan and updates everything else as normal.
+When the update can't create the slot, it leaves it out, says why and updates everything else as normal. The slot needs:
+
+- **A suitable plan:** Deployment slots need an App Service Plan in the Standard tier or higher, so an app on a lower tier, such as Basic, doesn't get one.
+- **Azure IPAM's managed identity for image pulls:** If a container app pulls its image from a private registry with a managed identity, it must be the one Azure IPAM uses, as the deployment templates set it up. The slot pulls its image with that identity, which may not have access to the registry if production uses another. To get the slot, give Azure IPAM's managed identity permission to pull from the registry, set the app to pull with it and run the update again. For how, see [Use managed identity to pull an image from Azure Container Registry](https://learn.microsoft.com/azure/app-service/configure-custom-container#use-managed-identity-to-pull-an-image-from-azure-container-registry).
 
 When you run `update.ps1` against an older deployment that predates slots, the script auto-detects the missing slot and includes it in the change plan (see [Configuration Drift Detection and Remediation](#configuration-drift-detection-and-remediation)). Use `-SkipInfraUpdate` to bypass it, or `-Force` to add it without the confirmation prompt.
 
