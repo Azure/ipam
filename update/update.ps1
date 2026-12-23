@@ -2321,10 +2321,12 @@ try {
     $latestRelease = Get-LatestRelease -GitHubUserName $GitHubUserName -GitHubRepoName $GitHubRepoName -ZipFileName $ZipFileName
   }
 
-  # A private ACR deployment builds this checkout's version
+  # A private ACR deployment builds this checkout's version, and labels the image with its database schema
   if ($privateAcr) {
     $engineVersionFile = Join-Path -Path $ROOT_DIR -ChildPath 'engine' -AdditionalChildPath 'app', 'version.json'
-    $ipamVersion = $(Get-Content -Path $engineVersionFile | ConvertFrom-Json).app
+    $engineVersion = Get-Content -Path $engineVersionFile | ConvertFrom-Json
+    $ipamVersion = $engineVersion.app
+    $ipamSchema = $engineVersion.schema
   }
 
   # Versions are compared once, before anything changes, as a configuration change can restart the
@@ -2800,7 +2802,7 @@ try {
   if ($isContainer) {
     Write-Section -Title "Building Container Image"
 
-    # $ipamVersion and $effectiveContainerType were resolved during the private ACR checks above.
+    # $ipamVersion, $ipamSchema and $effectiveContainerType were resolved during the private ACR checks above.
     # Images are tagged <version> + latest, mirroring the CI convention.
 
     $containerMap = @{
@@ -2838,6 +2840,7 @@ try {
         -t ipamfunc:latest `
         -f $dockerFileFunc $ROOT_DIR `
         --build-arg IPAM_VERSION=$ipamVersion `
+        --build-arg IPAM_SCHEMA=$ipamSchema `
         --no-logs
       ) *>&1
 
@@ -2888,6 +2891,7 @@ try {
           --build-arg BUILD_IMAGE=$($containerMap[$effectiveContainerType].Images.Build) `
           --build-arg SERVE_IMAGE=$($containerMap[$effectiveContainerType].Images.Serve) `
           --build-arg IPAM_VERSION=$ipamVersion `
+          --build-arg IPAM_SCHEMA=$ipamSchema `
           --no-logs
       ) *>&1
 

@@ -1526,9 +1526,12 @@ process {
       $dockerFilePath = Join-Path -Path $ROOT_DIR -ChildPath $dockerFile
       $dockerFileFunc = Join-Path -Path $ROOT_DIR -ChildPath 'Dockerfile.func'
 
-      # Tag and label the image with the version being deployed, as update.ps1 and the release workflow do
+      # Tag the image with the version being deployed, and label it with that version and its database schema,
+      # as update.ps1 and the release workflow do
       $engineVersionFile = Join-Path -Path $ROOT_DIR -ChildPath 'engine' -AdditionalChildPath 'app', 'version.json'
-      $ipamVersion = $(Get-Content -Path $engineVersionFile | ConvertFrom-Json).app
+      $engineVersion = Get-Content -Path $engineVersionFile | ConvertFrom-Json
+      $ipamVersion = $engineVersion.app
+      $ipamSchema = $engineVersion.schema
 
       if ($Function) {
         Write-Host "INFO: Building Function container..." -ForegroundColor Green
@@ -1539,6 +1542,7 @@ process {
             -t ipamfunc:latest `
             -f $dockerFileFunc $ROOT_DIR `
             --build-arg IPAM_VERSION=$ipamVersion `
+            --build-arg IPAM_SCHEMA=$ipamSchema `
             --no-logs
         ) *>&1
 
@@ -1594,6 +1598,7 @@ process {
             --build-arg BUILD_IMAGE=$($containerMap[$ContainerType].Images.Build) `
             --build-arg SERVE_IMAGE=$($containerMap[$ContainerType].Images.Serve) `
             --build-arg IPAM_VERSION=$ipamVersion `
+            --build-arg IPAM_SCHEMA=$ipamSchema `
             --no-logs
         ) *>&1
 
