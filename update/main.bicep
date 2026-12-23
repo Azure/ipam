@@ -104,10 +104,14 @@ module keyVaultAccess './modules/keyVaultAccess.bicep' = if (identity != null) {
   }
 }
 
-// Key Vault switched from access policies to Azure RBAC, keeping every other setting
+// Key Vault switched from access policies to Azure RBAC, keeping every other setting. It comes last, as access
+// policies stop applying once it's done, so they stay in effect if either role can't be given.
 module keyVaultRbac './modules/keyVaultRbac.bicep' = if (identity != null) {
   name: 'keyVaultRbacModule'
   scope: resourceGroup(identity!.keyVaultRG)
+  dependsOn: [
+    cosmosAccess
+  ]
   params: {
     keyVaultName: identity!.keyVaultName
     location: keyVaultAccess!.outputs.location

@@ -84,10 +84,14 @@ module keyVault './modules/keyVault.bicep' = {
   }
 }
 
-// Key Vault switched from access policies to Azure RBAC, keeping every other setting
+// Key Vault switched from access policies to Azure RBAC, keeping every other setting. It waits for Cosmos DB too,
+// as access policies stop applying once it's done, so they stay in effect if either role can't be given.
 module keyVaultRbac './modules/keyVaultRbac.bicep' = {
   name: 'keyVaultRbacModule'
   scope: resourceGroup(resourceDetails.keyVault.keyVaultRG)
+  dependsOn: [
+    cosmos
+  ]
   params: {
     keyVaultName: keyVault.outputs.keyVaultName
     location: keyVault.outputs.location
