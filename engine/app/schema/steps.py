@@ -138,7 +138,7 @@ async def _baseline_v4():
     copy gets a stable ID and is created only if missing, so a repeat never duplicates it.
 
     The deletion needn't check whether the singleton changed after it was read: only
-    pre-release code from before June 2022 wrote these singletons. Every release since,
+    pre-release code from before mid-July 2022 filled these singletons. Every release since,
     through v3.6.0, stores each entry as its own document, and converts and deletes any
     singleton when it starts, so an older instance still serving alongside this one never
     changes a singleton between its read and its deletion.

@@ -349,13 +349,13 @@ async def run_upgrade(run_limit=None):
             claim.get("expiresAt"),
         )
 
-    claimed = await _claim(doc, owner, target, retry)
+    lease = await _claim(doc, owner, target, retry)
 
     # Won or lost, the claim is decided, so a later failure waits for a restart.
     _FIRST_RUN = False
 
-    if claimed is not None:
-        await _converge(claimed, owner, target, retry, run_limit)
+    if lease is not None:
+        await _converge(lease, owner, target, retry, run_limit)
 
 
 def _claim_expired(claim):
@@ -384,8 +384,9 @@ def _expiry(start):
 
 
 async def _claim(doc, owner, target, retry):
-    """Write this instance's claim, returning the claimed document or ``None`` if another instance won."""
+    """Write this instance's claim, returning its lease or ``None`` if another instance won."""
 
+    started = time.monotonic()
     claimed_on = now()
 
     claim = {
@@ -398,27 +399,30 @@ async def _claim(doc, owner, target, retry):
 
     try:
         if doc is None:
-            return await create_schema_item(schema_body(0, 0, claim))
+            claimed = await create_schema_item(schema_body(0, 0, claim))
+        else:
+            # A recorded failure is dropped, as this attempt replaces it.
+            body = schema_body(doc.get("current", 0), doc.get("minReadable", 0), claim, retry=retry)
 
-        # A recorded failure is dropped, as this attempt replaces it.
-        body = schema_body(doc.get("current", 0), doc.get("minReadable", 0), claim, retry=retry)
-
-        return await replace_schema_item(doc, body)
+            claimed = await replace_schema_item(doc, body)
     except (CosmosResourceExistsError, CosmosAccessConditionFailedError):
         return None
+
+    return _Lease(claimed, started)
 
 
 class _Lease:
     """
     The owner's hold on its claim: the latest schema control document, written one change at
-    a time, as renewals and recorded progress both replace it.
+    a time, as renewals and recorded progress both replace it. ``renewed`` is when the write of the
+    claim began, as its expiry is set, so a slow response doesn't extend the hold past it.
     """
 
-    def __init__(self, doc):
+    def __init__(self, doc, renewed):
         self.doc = doc
         self.claim = doc["claim"]
         self.lock = asyncio.Lock()
-        self.renewed = time.monotonic()
+        self.renewed = renewed
         self.lost = False
 
         # Whether the owner stopped because it couldn't renew, rather than finding the claim taken.
@@ -428,6 +432,7 @@ class _Lease:
         """Replace the document, renewing the claim or releasing it. Raises ``ClaimLost`` if it changed."""
 
         async with self.lock:
+            started = time.monotonic()
             renewed_on = now()
             claim = None
 
@@ -444,7 +449,7 @@ class _Lease:
 
             if claim:
                 self.claim = claim
-                self.renewed = time.monotonic()
+                self.renewed = started
 
 
 async def _keep_claim(lease, steps, progress, retry):
@@ -454,12 +459,12 @@ async def _keep_claim(lease, steps, progress, retry):
     the claim could expire for another instance.
     """
 
-    pause = RENEW_SECONDS
+    renew_at = lease.renewed + RENEW_SECONDS
 
     while True:
         stop_at = lease.renewed + HOLD_SECONDS
 
-        await asyncio.wait([steps], timeout=max(0.0, min(pause, stop_at - time.monotonic())))
+        await asyncio.wait([steps], timeout=max(0.0, min(renew_at, stop_at) - time.monotonic()))
 
         if steps.done():
             return
@@ -483,14 +488,14 @@ async def _keep_claim(lease, steps, progress, retry):
                 timeout=remaining,
             )
 
-            pause = RENEW_SECONDS
+            renew_at = lease.renewed + RENEW_SECONDS
         except ClaimLost:
             # Logged when the run finishes, as a step's own write can find the claim lost too.
             steps.cancel()
             return
         except Exception as e:
             logger.warning("Couldn't renew the schema convergence claim: {!r}", e)
-            pause = RENEW_RETRY_SECONDS
+            renew_at = time.monotonic() + RENEW_RETRY_SECONDS
 
 
 async def _apply_steps(lease, progress, target):
@@ -547,10 +552,16 @@ def _describe(error):
     return type(error).__name__
 
 
-async def _converge(doc, owner, target, retry, run_limit):
+async def _converge(lease, owner, target, retry, run_limit):
     """Run the outstanding steps as the claim's owner, then release the claim and record the outcome."""
 
-    lease = _Lease(doc)
+    doc = lease.doc
+
+    # Checked before the steps are scheduled, as they would start before _keep_claim() could stop them
+    if time.monotonic() >= lease.renewed + HOLD_SECONDS:
+        logger.warning("Claiming schema convergence took over {} seconds, so it's left for a later run.", HOLD_SECONDS)
+        return
+
     progress = {"current": int(doc.get("current", 0)), "minReadable": int(doc.get("minReadable", 0)), "step": None}
 
     logger.warning("Claimed schema convergence from v{} to v{} as {}.", progress["current"], target, owner)
