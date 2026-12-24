@@ -538,6 +538,8 @@ Every reference should report a status of `Resolved`.
 | `SecretNotFound`         | The secret has been deleted or disabled                                                         | Recover the secret (soft delete keeps it for 90 days) or re-enable it. For `ENGINE-SECRET`, you can also [rotate the secret](/maintenance/README.md#rotate-the-secret) |
 | `VaultNotFound`          | The Key Vault has been deleted or renamed                                                       | Recover the Key Vault (soft delete keeps it for 90 days). If it was recreated under a different name, the app settings' Key Vault references need to point to it |
 
+If you've just updated or migrated Azure IPAM and the status is `AccessToKeyVaultDenied`, the role may already be assigned. A new role assignment can take several minutes to take effect, so wait before you continue.
+
 After fixing the cause, select **Pull reference values** on the **Environment variables** page so the references are resolved again, then restart the App Service or Function App so Azure IPAM loads the values.
 
 ### Notes
