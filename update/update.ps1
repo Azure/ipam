@@ -2684,7 +2684,10 @@ try {
   $buildImage = $privateAcr -and ($Force -or $decision -ne 'Equal' -or $deferredImage)
 
   if ($buildImage) {
-    $acrName = $image.Registry.Split('.')[0]
+    # A registry's address can have a hash after its name (contoso-<hash>.azurecr.io). Names can't contain
+    # a '-', so the name is what comes before it. A regional address adds .<region>.geo to the registry's own.
+    $acrName = $image.Registry.Split('.')[0].Split('-')[0]
+    $acrLoginServer = $image.Registry -replace '^([^.]+)\.[^.]+\.geo\.', '$1.'
 
     Write-Host "🔍 Private ACR detected: " -ForegroundColor Cyan -NoNewline
     Write-Host "$acrName" -ForegroundColor White
@@ -2696,8 +2699,9 @@ try {
       -ErrorVariable acrErr `
       -ErrorAction SilentlyContinue
 
-    if ($acrErr) {
-      Write-LogFile -Message "ACR lookup error: $acrErr" -Level "ERROR"
+    # A registry with the same name but another address isn't the one the application uses
+    if ($acrErr -or $acrDetails.LoginServer -ne $acrLoginServer) {
+      Write-LogFile -Message ($acrErr ? "ACR lookup error: $acrErr" : "ACR '$acrName' has the address '$($acrDetails.LoginServer)', not '$acrLoginServer'") -Level "ERROR"
 
       Write-Host " ⚠️ Not found" -ForegroundColor Yellow
 

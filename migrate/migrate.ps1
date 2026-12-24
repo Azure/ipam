@@ -306,10 +306,14 @@ function Resolve-RegistryConfig {
   }
 
   # Case 2: private ACR co-located in the same resource group as the App Service
-  $acrName = $RegistryHost.Split('.')[0]
+  # A registry's address can have a hash after its name (contoso-<hash>.azurecr.io). Names can't contain
+  # a '-', so the name is what comes before it. A regional address adds .<region>.geo to the registry's own.
+  $acrName = $RegistryHost.Split('.')[0].Split('-')[0]
+  $acrLoginServer = $RegistryHost -replace '^([^.]+)\.[^.]+\.geo\.', '$1.'
   $acr = Get-AzContainerRegistry -Name $acrName -ResourceGroupName $ResourceGroupName -ErrorAction SilentlyContinue
 
-  if ($acr) {
+  # A registry with the same name but another address isn't the one the App Service uses
+  if ($acr -and $acr.LoginServer -eq $acrLoginServer) {
     return [PSCustomObject]@{
       Mode          = 'PrivateManaged'
       RegistryHost  = $RegistryHost
