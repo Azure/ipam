@@ -120,6 +120,8 @@ The running version decides whether the update goes ahead (see [Version Updates 
 
 When the update stops, start the application, or check that it's responding, and run the update again. Use `-Force` to update anyway, once you're sure the new release can read your database, which the script can't check here. A native deployment's version can't be read while it's stopped, as it's only recorded inside the deployed package.
 
+If your private registry requires you to sign in, the script can read a stopped container's version only from an Azure Container Registry in the cloud you're signed in to. It tries any other registry without credentials, and the update stops before changing anything if it can't read the version. `-Force` skips this check, but the update can only build images in an Azure Container Registry.
+
 A private ACR image build also takes the container distro from `/api/status`. If it can't be read, supply `-ContainerType Debian` or `-ContainerType RHEL`.
 
 Everything else, including the deployment type, the registry and the full configuration drift comparison, is read from Azure Resource Manager and isn't affected.

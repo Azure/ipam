@@ -587,6 +587,12 @@ function Get-RegistryImageInfo {
   try {
     $baseUri = "https://$Registry"
 
+    # The application's image can name any host, so the signed-in account's token is only sent to an
+    # Azure Container Registry address in the signed-in cloud: <registry>.<suffix>, or the regional
+    # <registry>.<region>.geo.<suffix>. Any other host is read anonymously.
+    $acrSuffix = $UseAzureCredential ? (Get-AzContext).Environment.ContainerRegistryEndpointSuffix : $null
+    $sendCredential = $acrSuffix -and $Registry -match "\A[a-z0-9-]+(\.[a-z0-9-]+\.geo)?\.$([regex]::Escape($acrSuffix))\z"
+
     # Obtain a pull token. If /v2/ is open we proceed without one; otherwise we
     # parse the Bearer challenge (realm + service) and request a repository:pull token.
     $token = $null
@@ -603,7 +609,7 @@ function Get-RegistryImageInfo {
           $service = if ($bearer.Parameter -match 'service="([^"]+)"') { $Matches[1] } else { $Registry }
           $scope = "repository:${Repository}:pull"
 
-          if ($UseAzureCredential) {
+          if ($sendCredential) {
             # ACR exchanges a Microsoft Entra access token for a refresh token, then that for a pull token
             $exchange = Invoke-RestMethod -Uri "$baseUri/oauth2/exchange" -Method Post -ContentType 'application/x-www-form-urlencoded' -ErrorAction Stop -Body @{
               grant_type   = 'access_token'
