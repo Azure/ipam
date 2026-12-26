@@ -1,0 +1,8 @@
+[codespell]
+# Flags British spellings only, so code and docs use US English. General typo checking isn't enabled.
+builtin = en-GB_to_en-US
+# Checks .github as well. CI runs codespell on a fresh checkout, and the skips below cover what isn't
+# tracked, so a local run from the repository root checks the same files.
+check-hidden =
+# docs.instructions.md, the docs style guide, lists British spellings as examples of what not to write.
+skip = ./.git,./logs,node_modules,dist,build,__pycache__,.venv,venv,.ruff_cache,docs.instructions.md

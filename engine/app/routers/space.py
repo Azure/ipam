@@ -1,260 +1,329 @@
-from fastapi.responses import PlainTextResponse
-from fastapi.encoders import jsonable_encoder
-
-from fastapi import (
-    APIRouter,
-    HTTPException,
-    status,
-    Depends,
-    Header,
-    Query,
-    Path
-)
-
-from typing import Optional, List, Union
-
-import re
-import jwt
-import time
-import uuid
 import copy
-import shortuuid
+import uuid
+
 import jsonpatch
-from netaddr import IPSet, IPNetwork, IPAddress
+import shortuuid
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import PlainTextResponse
+from netaddr import IPAddress, IPNetwork, IPSet
 
 from app.dependencies import (
+    UNAUTHORIZED,
     api_auth_checks,
-    get_admin,
-    get_tenant_id
+    get_tenant_id,
+    get_token_auth_header,
 )
-
-from app.models import *
-
-from app.routers.common.helper import (
-    get_username_from_jwt,
-    cosmos_query,
-    cosmos_upsert,
-    cosmos_replace,
+from app.models import (
+    Block,
+    BlockCIDRReq,
+    BlockExpand,
+    BlockExpandUtil,
+    BlockReq,
+    BlockUpdate,
+    BlockUtil,
+    DeleteExtEndpointsReq,
+    DeleteResvReq,
+    ExtEndpoint,
+    ExtEndpointReq,
+    ExtEndpointUpdate,
+    ExtNet,
+    ExtNetExpand,
+    ExtNetReq,
+    ExtNetUpdate,
+    ExtSubnet,
+    ExtSubnetExpand,
+    ExtSubnetReq,
+    ExtSubnetUpdate,
+    IPv4Address,
+    IPv4Network,
+    Network,
+    NetworkExpand,
+    NetworkExpandBlocked,
+    ReservationExpand,
+    Space,
+    SpaceCIDRReq,
+    SpaceExpand,
+    SpaceExpandUtil,
+    SpaceReq,
+    SpaceUpdate,
+    SpaceUtil,
+    VNet,
+    VNetsUpdate,
+    timestamp_now,
+)
+from app.permissions import (
+    Grants,
+    Permission,
+    expand_gate,
+    get_azure_scope,
+    get_grants,
+    requires,
+)
+from app.routers.azure import fetch_network_prefixes, fetch_networks
+from app.routers.common.addresses import (
+    assignable_addresses,
+    associated_prefixes,
+    free_block_space,
+    iter_free_addresses,
+    next_available_cidr,
+    next_available_in_blocks,
+    prefixes_in_block,
+    sorted_cidrs,
+    used_block_space,
+)
+from app.routers.common.claims import get_username_from_jwt
+from app.routers.common.cosmos import (
     cosmos_delete,
-    cosmos_retry
+    cosmos_query,
+    cosmos_replace,
+    cosmos_retry,
+    cosmos_upsert,
 )
-
-from app.routers.azure import (
-    get_network
+from app.routers.common.credentials import AzureScope
+from app.routers.common.names import (
+    named_index,
+    named_item,
+    other_names,
+    renames_only,
+    single_index,
+    target_index,
+    target_item,
+    target_items,
 )
-
-from app.logs.logs import ipam_logger as logger
-
-SPACE_NAME_REGEX = "^(?![\._-])([a-zA-Z0-9\._-]){1,64}(?<![\._-])$"
-SPACE_DESC_REGEX = "^(?![ /\._-])([a-zA-Z0-9 /\._-]){1,128}(?<![ /\._-])$"
-BLOCK_NAME_REGEX = "^(?![\._-])([a-zA-Z0-9\._-]){1,64}(?<![\._-])$"
-EXTERNAL_NAME_REGEX = "^(?![\._-])([a-zA-Z0-9\._-]){1,64}(?<![\._-])$"
-EXTERNAL_DESC_REGEX = "^(?![ /\._-])([a-zA-Z0-9 /\._-]){1,128}(?<![ /\._-])$"
-EXTSUBNET_NAME_REGEX = "^(?![\._-])([a-zA-Z0-9\._-]){1,64}(?<![\._-])$"
-EXTSUBNET_DESC_REGEX = "^(?![ /\._-])([a-zA-Z0-9 /\._-]){1,128}(?<![ /\._-])$"
-EXTENDPOINT_NAME_REGEX = "^(?![\._-])([a-zA-Z0-9\._-]){1,64}(?<![\._-])$"
-EXTENDPOINT_DESC_REGEX = "^(?![ /\._-])([a-zA-Z0-9 /\._-]){1,128}(?<![ /\._-])$"
+from app.routers.common.patch import PatchRule, scrub_patch
+from app.routers.common.validation import (
+    BLOCK_NAME,
+    EXTENDPOINT_DESC,
+    EXTENDPOINT_NAME,
+    EXTERNAL_DESC,
+    EXTERNAL_NAME,
+    EXTSUBNET_DESC,
+    EXTSUBNET_NAME,
+    RESERVATION_DESC,
+    SPACE_DESC,
+    SPACE_NAME,
+)
 
 router = APIRouter(
     prefix="/spaces",
     tags=["spaces"],
-    dependencies=[Depends(api_auth_checks)]
+    dependencies=[Depends(api_auth_checks)],
+    responses=UNAUTHORIZED
 )
 
-async def valid_space_name_update(name, space_name, tenant_id):
-    space_names = await cosmos_query("SELECT VALUE LOWER(c.name) FROM c WHERE c.type = 'space' AND LOWER(c.name) != LOWER('{}')".format(space_name), tenant_id)
+def visible_reservations(reservations, grants, user_name):
+    """Reservations as the caller may see them.
+
+    A pending Reservation holds address space, so everyone sees it, but another user's ID and
+    description are withheld: tagging a network with the ID and a matching CIDR would fulfill it.
+    A settled Reservation no longer holds anything, so only its creator still sees it.
+    """
+
+    if grants.can(Permission.RESERVATIONS_READ_ALL):
+        return reservations
+
+    visible = []
+
+    for resv in reservations:
+        if resv['createdBy'] == user_name:
+            visible.append(resv)
+        elif not resv['settledAt']:
+            visible.append({**resv, 'id': None, 'desc': None})
+
+    return visible
+
+def reserved_address_endpoints(endpoints, cidr, *, pool):
+    """Endpoints on an address the subnet can't assign: its network or broadcast address, unless it's a pool."""
+
+    assignable = assignable_addresses(IPNetwork(cidr), pool=pool)
+
+    return [endpoint for endpoint in endpoints if IPAddress(endpoint['ip']) not in assignable]
+
+def quoted_names(names):
+    return ", ".join(f"'{name}'" for name in names)
+
+def add_block_utilization(block, nets, expand):
+    """Populate size and used on a Block, its networks and their subnets."""
+
+    block_cidr = IPNetwork(block['cidr'])
+
+    block['size'] = block_cidr.size
+    block['used'] = 0
+
+    for net in block['vnets']:
+        if expand:
+            net['size'] = 0
+            net['used'] = 0
+            net_prefixes = prefixes_in_block(net['prefixes'], block_cidr)
+        else:
+            # Azure reports resource IDs with inconsistent casing, and stored IDs keep the caller's.
+            target_net = next((i for i in nets if i['id'].lower() == net['id'].lower()), None)
+            net_prefixes = prefixes_in_block(target_net['prefixes'], block_cidr) if target_net else []
+
+        for prefix in net_prefixes:
+            block['used'] += IPNetwork(prefix).size
+
+            if expand:
+                net['size'] += IPNetwork(prefix).size
+
+        if expand:
+            if 'subnets' in net:
+                for subnet in net['subnets']:
+                    subnet['size'] = IPNetwork(subnet['prefix']).size
+
+                    # size only counts the network's in-Block prefixes, so used must be scoped to match.
+                    if IPNetwork(subnet['prefix']) in block_cidr:
+                        net['used'] += subnet['size']
+
+    for ext in block['externals']:
+        block['used'] += IPNetwork(ext['cidr']).size
+
+        ext['size'] = IPNetwork(ext['cidr']).size
+        ext['used'] = 0
+
+        for ext_subnet in ext['subnets']:
+            ext_subnet['size'] = IPNetwork(ext_subnet['cidr']).size
+            # An external network is not Azure, so no addresses are reserved by the platform.
+            ext_subnet['used'] = len(ext_subnet['endpoints'])
+
+            ext['used'] += ext_subnet['size']
+
+async def valid_space_name_update(name, space_id, tenant_id):
+    """Spaces are separate documents, so the others are queried, leaving out the one being renamed by its ID."""
+
+    space_names = await cosmos_query("SELECT VALUE LOWER(c.name) FROM c WHERE c.type = 'space' AND c.id != @id", tenant_id, [{"name": "@id", "value": space_id}])
 
     if name.lower() in space_names:
         raise HTTPException(status_code=400, detail="Updated Space name must be unique.")
-    
-    if re.match(SPACE_NAME_REGEX, name):
-        return True
 
-    return False
+    return SPACE_NAME.is_valid(name)
 
-async def scrub_space_patch(patch, space_name, tenant_id):
-    scrubbed_patch = []
+SPACE_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/name",
+        type=str,
+        check=valid_space_name_update,
+        error=SPACE_NAME.error
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/desc",
+        type=str,
+        check=SPACE_DESC,
+        error=SPACE_DESC.error
+    ),
+)
 
-    allowed_ops = [
-        {
-            "op": "replace",
-            "path": "/name",
-            "valid": valid_space_name_update,
-            "error": "Space name can be a maximum of 64 characters and may contain alphanumerics, underscores, hypens, and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/desc",
-            "valid": SPACE_DESC_REGEX,
-            "error": "Space description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hypens, slashes, and periods."
-        }
-    ]
-
-    for item in list(patch):
-        target = next((x for x in allowed_ops if (x['op'] == item['op'] and x['path'] == item['path'])), None)
-
-        if target:
-            if isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif callable(target['valid']):
-                if await target['valid'](item['value'], space_name, tenant_id):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
-
-async def valid_block_name_update(name, space_name, block_name, tenant_id):
-    other_blocks = await cosmos_query("SELECT VALUE LOWER(t.name) FROM c join t IN c.blocks WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}') AND LOWER(t.name) != LOWER('{}')".format(space_name, block_name), tenant_id)
-
-    if name.lower() in other_blocks:
+async def valid_block_name_update(name, space, index):
+    if name.lower() in other_names(space['blocks'], index):
         raise HTTPException(status_code=400, detail="Updated Block name cannot match existing Blocks within the Space.")
-    
-    if re.match(BLOCK_NAME_REGEX, name):
+
+    return BLOCK_NAME.is_valid(name)
+
+async def valid_block_cidr_update(cidr, space, index):
+    target_block = space['blocks'][index]
+
+    if(cidr == target_block['cidr']):
         return True
 
-    return False
+    try:
+        block_network = IPNetwork(cidr)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Updated Block CIDR must be in valid CIDR notation (x.x.x.x/x).")
 
-async def valid_block_cidr_update(cidr, space_name, block_name, tenant_id):
-    space_cidrs = []
-    block_cidrs = []
-
-    blocks = await cosmos_query("SELECT VALUE t FROM c join t IN c.blocks WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space_name), tenant_id)
-    target_block = next((x for x in blocks if x['name'].lower() == block_name.lower()), None)
-
-    if target_block:
-        if(cidr == target_block['cidr']):
-            return True
-
-        try:
-            block_network = IPNetwork(cidr)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Updated Block CIDR must be in valid CIDR notation (x.x.x.x/x).")
-
-        if(str(block_network.cidr) != cidr):
-            raise HTTPException(status_code=400, detail="Invalid CIDR value, try '{}' instead.".format(block_network.cidr))
-
-    net_list = await get_network(None, True)
-
-    for block in blocks:
-        if block['name'] != block_name:
-            space_cidrs.append(block['cidr'])
-        else:
-            for vnet in block['vnets']:
-                target_net = next((i for i in net_list if i['id'] == vnet['id']), None)
-                
-                if target_net:
-                    block_cidrs += target_net['prefixes']
-
-            for external in block['externals']:
-                block_cidrs.append(external['cidr'])
-
-            for resv in block['resv']:
-                not resv['settledOn'] and block_cidrs.append(resv['cidr'])
+    if(str(block_network.cidr) != cidr):
+        raise HTTPException(status_code=400, detail=f"Invalid CIDR value, try '{block_network.cidr}' instead.")
 
     update_set = IPSet([cidr])
-    space_set = IPSet(space_cidrs)
-    block_set = IPSet(block_cidrs)
+    space_set = IPSet(block['cidr'] for i, block in enumerate(space['blocks']) if i != index)
 
     if space_set & update_set:
         raise HTTPException(status_code=400, detail="Updated CIDR cannot overlap other Block CIDRs within the Space.")
-    
-    if not block_set.issubset(update_set):
+
+    # Occupancy check: the new CIDR must contain everything already in the Block, including networks
+    # the caller cannot see, so this needs every network in the tenant. A network's address spaces in
+    # other Blocks aren't in this one, so they don't count.
+    net_list = await fetch_network_prefixes(None, scope=AzureScope.SYSTEM)
+
+    used = used_block_space(target_block, net_list)
+
+    if not used.issubset(update_set):
         return False
-    
+
+    # A larger CIDR can take in more of the networks' address spaces, which must fit around what's already
+    # in the Block and each other, as they would have to if the networks were associated now.
+    for vnet in target_block['vnets']:
+        net = next((x for x in net_list if x['id'].lower() == vnet['id'].lower()), None)
+
+        if net:
+            added = IPSet(prefixes_in_block(net['prefixes'], cidr)) - IPSet(prefixes_in_block(net['prefixes'], target_block['cidr']))
+
+            if added & used:
+                raise HTTPException(status_code=400, detail="Updated CIDR would take in address spaces of the Block's networks that overlap each other, an External Network or an unfulfilled Reservation.")
+
+            used |= added
+
     return True
 
-async def scrub_block_patch(patch, space_name, block_name, tenant_id):
-    scrubbed_patch = []
+BLOCK_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/name",
+        type=str,
+        check=valid_block_name_update,
+        error=BLOCK_NAME.error
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/cidr",
+        type=IPv4Network,
+        check=valid_block_cidr_update,
+        error="Block CIDR must be in valid CIDR notation (x.x.x.x/x), cannot overlap existing Blocks within the Space and must contain all existing Virtual Networks, External Networks and unfulfilled Reservations within the Block."
+    ),
+)
 
-    allowed_ops = [
-        {
-            "op": "replace",
-            "path": "/name",
-            "valid": valid_block_name_update,
-            "error": "Block name can be a maximum of 64 characters and may contain alphanumerics, underscores, hypens, slashes, and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/cidr",
-            "valid": valid_block_cidr_update,
-            "error": "Block CIDR must be in valid CIDR notation (x.x.x.x/x), cannot overlap existing Blocks within the Space and must contain all existing Virtual Networks, External Networks and unfulfilled Reservations within the Block."
-        }
-    ]
-
-    for item in list(patch):
-        target = next((x for x in allowed_ops if (x['op'] == item['op'] and x['path'] == item['path'])), None)
-
-        if target:
-            if isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif callable(target['valid']):
-                if await target['valid'](item['value'], space_name, block_name, tenant_id):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
-
-async def valid_ext_network_name_update(name, space_name, block_name, external_name, tenant_id):
-    other_networks = await cosmos_query("SELECT VALUE LOWER(u.name) FROM c join t IN c.blocks join u in t.externals WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}') AND LOWER(t.name) = LOWER('{}') AND LOWER(u.name) != LOWER('{}')".format(space_name, block_name, external_name), tenant_id)
-
-    if name.lower() in other_networks:
+async def valid_ext_network_name_update(name, block, index):
+    if name.lower() in other_names(block['externals'], index):
         raise HTTPException(status_code=400, detail="Updated External Network name cannot match existing External Networks within the Block.")
-    
-    if re.match(EXTERNAL_NAME_REGEX, name):
-        return True
 
-    return False
+    return EXTERNAL_NAME.is_valid(name)
 
-async def valid_ext_network_cidr_update(cidr, space_name, block_name, external_name, tenant_id):
+async def valid_ext_network_cidr_update(cidr, block, index):
     block_cidrs = []
     external_cidrs = []
 
-    blocks = await cosmos_query("SELECT VALUE t FROM c join t IN c.blocks WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space_name), tenant_id)
-    target_block = next((x for x in blocks if x['name'].lower() == block_name.lower()), None)
+    target_external = block['externals'][index]
 
-    externals = await cosmos_query("SELECT VALUE u FROM c join t IN c.blocks join u IN t.externals WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}') AND LOWER(t.name) = LOWER('{}')".format(space_name, block_name), tenant_id)
-    target_external = next((x for x in externals if x['name'].lower() == external_name.lower()), None)
+    if(cidr == target_external['cidr']):
+        return True
 
-    if target_block and target_external:
-        if(cidr == target_external['cidr']):
-            return True
+    try:
+        external_network = IPNetwork(cidr)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Updated External Network CIDR must be in valid CIDR notation (x.x.x.x/x).")
 
-        try:
-            external_network = IPNetwork(cidr)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Updated External Network CIDR must be in valid CIDR notation (x.x.x.x/x).")
+    if(str(external_network.cidr) != cidr):
+        raise HTTPException(status_code=400, detail=f"Invalid CIDR value, try '{external_network.cidr}' instead.")
 
-        if(str(external_network.cidr) != cidr):
-            raise HTTPException(status_code=400, detail="Invalid CIDR value, try '{}' instead.".format(external_network.cidr))
-        
-        if not external_network in IPNetwork(target_block['cidr']):
-            raise HTTPException(status_code=400, detail="Updated External Network CIDR must be contained within the Block CIDR.")
+    if external_network not in IPNetwork(block['cidr']):
+        raise HTTPException(status_code=400, detail="Updated External Network CIDR must be contained within the Block CIDR.")
 
-    net_list = await get_network(None, True)
+    # Occupancy check, so it needs every network in the tenant.
+    net_list = await fetch_network_prefixes(None, scope=AzureScope.SYSTEM)
 
-    for vnet in target_block['vnets']:
-        target_net = next((i for i in net_list if i['id'] == vnet['id']), None)
-        
+    for vnet in block['vnets']:
+        target_net = next((i for i in net_list if i['id'].lower() == vnet['id'].lower()), None)
+
         if target_net:
             block_cidrs += target_net['prefixes']
 
-    for resv in target_block['resv']:
-        not resv['settledOn'] and block_cidrs.append(resv['cidr'])
+    for resv in block['resv']:
+        not resv['settledAt'] and block_cidrs.append(resv['cidr'])
 
-    for external in externals:
-        if external['name'] != external_name:
+    for i, external in enumerate(block['externals']):
+        if i != index:
             block_cidrs.append(external['cidr'])
         else:
             for subnet in external['subnets']:
@@ -266,93 +335,64 @@ async def valid_ext_network_cidr_update(cidr, space_name, block_name, external_n
 
     if block_set & update_set:
         raise HTTPException(status_code=400, detail="Updated CIDR cannot overlap other Virtual Networks, External Networks, or unfulfilled Reservations within the Block.")
-    
+
     if not external_set.issubset(update_set):
         return False
-    
+
     return True
 
-async def scrub_ext_network_patch(patch, space_name, block_name, external_name, tenant_id):
-    scrubbed_patch = []
+EXT_NETWORK_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/name",
+        type=str,
+        check=valid_ext_network_name_update,
+        error=EXTERNAL_NAME.error
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/desc",
+        type=str,
+        check=EXTERNAL_DESC,
+        error=EXTERNAL_DESC.error
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/cidr",
+        type=IPv4Network,
+        check=valid_ext_network_cidr_update,
+        error="External Network CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing External Subnets and cannot overlap existing External Networks, Virtual Networks or unfulfilled Reservations within the Block."
+    ),
+)
 
-    allowed_ops = [
-        {
-            "op": "replace",
-            "path": "/name",
-            "valid": valid_ext_network_name_update,
-            "error": "External Network name can be a maximum of 64 characters and may contain alphanumerics, underscores, hypens, slashes, and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/desc",
-            "valid": EXTERNAL_DESC_REGEX,
-            "error": "External Network description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hypens, slashes, and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/cidr",
-            "valid": valid_ext_network_cidr_update,
-            "error": "External Network CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing External Subnets and cannot overlap existing External Networks, Virtual Networks or unfulfilled Reservations within the Block."
-        }
-    ]
-
-    for item in list(patch):
-        target = next((x for x in allowed_ops if (x['op'] == item['op'] and x['path'] == item['path'])), None)
-
-        if target:
-            if isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif callable(target['valid']):
-                if await target['valid'](item['value'], space_name, block_name, external_name, tenant_id):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
-
-async def valid_ext_subnet_name_update(name, space_name, block_name, external_name, subnet_name, tenant_id):
-    other_subnets = await cosmos_query("SELECT VALUE v FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}') AND LOWER(t.name) = LOWER('{}') AND LOWER(u.name) = LOWER('{}') AND LOWER(v.name) != LOWER('{}')".format(space_name, block_name, external_name, subnet_name), tenant_id)
-
-    if name.lower() in other_subnets:
+async def valid_ext_subnet_name_update(name, external, index):
+    if name.lower() in other_names(external['subnets'], index):
         raise HTTPException(status_code=400, detail="Updated External Subnet name cannot match existing External Subnets within the External Network.")
-    
-    if re.match(EXTSUBNET_NAME_REGEX, name):
-        return True
 
-    return False
+    return EXTSUBNET_NAME.is_valid(name)
 
-async def valid_ext_subnet_cidr_update(cidr, space_name, block_name, external_name, subnet_name, tenant_id):
+async def valid_ext_subnet_cidr_update(cidr, external, index):
     external_cidrs = []
     subnet_ips = []
 
-    externals = await cosmos_query("SELECT VALUE u FROM c join t IN c.blocks join u IN t.externals WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}') AND LOWER(t.name) = LOWER('{}')".format(space_name, block_name), tenant_id)
-    target_external = next((x for x in externals if x['name'].lower() == external_name.lower()), None)
+    target_subnet = external['subnets'][index]
 
-    subnets = await cosmos_query("SELECT VALUE v FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}') AND LOWER(t.name) = LOWER('{}') AND LOWER(u.name) = LOWER('{}')".format(space_name, block_name, external_name), tenant_id)
-    target_subnet = next((x for x in subnets if x['name'].lower() == subnet_name.lower()), None)
+    if(cidr == target_subnet['cidr']):
+        return True
 
-    if target_external and target_subnet:
-        if(cidr == target_subnet['cidr']):
-            return True
+    try:
+        subnet_network = IPNetwork(cidr)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Updated External Subnet CIDR must be in valid CIDR notation (x.x.x.x/x).")
 
-        try:
-            subnet_network = IPNetwork(cidr)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Updated External Subnet CIDR must be in valid CIDR notation (x.x.x.x/x).")
+    if(str(subnet_network.cidr) != cidr):
+        raise HTTPException(status_code=400, detail=f"Invalid CIDR value, try '{subnet_network.cidr}' instead.")
 
-        if(str(subnet_network.cidr) != cidr):
-            raise HTTPException(status_code=400, detail="Invalid CIDR value, try '{}' instead.".format(subnet_network.cidr))
-        
-        if not subnet_network in IPNetwork(target_external['cidr']):
-            raise HTTPException(status_code=400, detail="Updated External Subnet CIDR must be contained within the External Network CIDR.")
+    if subnet_network not in IPNetwork(external['cidr']):
+        raise HTTPException(status_code=400, detail="Updated External Subnet CIDR must be contained within the External Network CIDR.")
 
-    for subnet in subnets:
-        if subnet['name'] != subnet_name:
+    for i, subnet in enumerate(external['subnets']):
+        if i != index:
             external_cidrs.append(subnet['cidr'])
         else:
             for endpoint in subnet['endpoints']:
@@ -370,83 +410,63 @@ async def valid_ext_subnet_cidr_update(cidr, space_name, block_name, external_na
 
     return True
 
-async def scrub_ext_subnet_patch(patch, space_name, block_name, external_name, subnet_name, tenant_id):
-    scrubbed_patch = []
+EXT_SUBNET_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/name",
+        type=str,
+        check=valid_ext_subnet_name_update,
+        error=EXTSUBNET_NAME.error
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/desc",
+        type=str,
+        check=EXTSUBNET_DESC,
+        error=EXTSUBNET_DESC.error
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/cidr",
+        type=IPv4Network,
+        check=valid_ext_subnet_cidr_update,
+        error="External Subnet CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing Endpoints and cannot overlap existing External Subnets within the External Network."
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/pool",
+        type=bool,
+        error="External Subnet pool must be true or false."
+    ),
+)
 
-    allowed_ops = [
-        {
-            "op": "replace",
-            "path": "/name",
-            "valid": valid_ext_subnet_name_update,
-            "error": "External Subnet name can be a maximum of 64 characters and may contain alphanumerics, underscores, hypens, slashes, and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/desc",
-            "valid": EXTSUBNET_DESC_REGEX,
-            "error": "External Subnet description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hypens, slashes, and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/cidr",
-            "valid": valid_ext_subnet_cidr_update,
-            "error": "External Subnet CIDR must be in valid CIDR notation (x.x.x.x/x), must contain all existing Endpoints and cannot overlap existing External Subnets within the External Network."
-        }
-    ]
-
-    for item in list(patch):
-        target = next((x for x in allowed_ops if (x['op'] == item['op'] and x['path'] == item['path'])), None)
-
-        if target:
-            if isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif callable(target['valid']):
-                if await target['valid'](item['value'], space_name, block_name, external_name, subnet_name, tenant_id):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
-
-async def valid_ext_endpoint_name_update(name, space_name, block_name, external_name, subnet_name, endpoint_name, tenant_id):
-    other_endpoints = await cosmos_query("SELECT VALUE x FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets join x in v.endpoints WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}') AND LOWER(t.name) = LOWER('{}') AND LOWER(u.name) = LOWER('{}') AND LOWER(v.name) = LOWER('{}') AND LOWER(x.name) != LOWER('{}')".format(space_name, block_name, external_name, subnet_name, endpoint_name), tenant_id)
-
-    if name.lower() in other_endpoints:
+async def valid_ext_endpoint_name_update(name, subnet, index):
+    if name.lower() in other_names(subnet['endpoints'], index):
         raise HTTPException(status_code=400, detail="Updated External Endpoint name cannot match existing External Endpoints within the External Subnet.")
-    
-    if re.match(EXTENDPOINT_NAME_REGEX, name):
-        return True
 
-    return False
+    return EXTENDPOINT_NAME.is_valid(name)
 
-async def valid_ext_endpoint_ip_update(ip, space_name, block_name, external_name, subnet_name, endpoint_name, tenant_id):
+async def valid_ext_endpoint_ip_update(ip, subnet, index):
     subnet_ips = []
 
-    subnets = await cosmos_query("SELECT VALUE v FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}') AND LOWER(t.name) = LOWER('{}') AND LOWER(u.name) = LOWER('{}')".format(space_name, block_name, external_name), tenant_id)
-    target_subnet = next((x for x in subnets if x['name'].lower() == subnet_name.lower()), None)
+    target_endpoint = subnet['endpoints'][index]
 
-    endpoints = await cosmos_query("SELECT VALUE x FROM c join t IN c.blocks join u IN t.externals join v IN u.subnets join x in v.endpoints WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}') AND LOWER(t.name) = LOWER('{}') AND LOWER(u.name) = LOWER('{}') and LOWER(v.name) = LOWER('{}')".format(space_name, block_name, external_name, subnet_name), tenant_id)
-    target_endpoint = next((x for x in endpoints if x['name'].lower() == endpoint_name.lower()), None)
+    if(ip == target_endpoint['ip']):
+        return True
 
-    if target_subnet and target_endpoint:
-        if(ip == target_endpoint['ip']):
-            return True
+    try:
+        endpoint_ip = IPAddress(ip)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Updated External Endpoint IP must be in valid IPv4 notation (x.x.x.x).")
 
-        try:
-            endpoint_ip = IPAddress(ip)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Updated External Endpoint IP must be in valid IPv4 notation (x.x.x.x).")
+    if endpoint_ip not in IPNetwork(subnet['cidr']):
+        raise HTTPException(status_code=400, detail="Updated External Endpoint IP must be contained within the External Subnet CIDR.")
 
-        if not endpoint_ip in IPNetwork(target_subnet['cidr']):
-            raise HTTPException(status_code=400, detail="Updated External Endpoint IP must be contained within the External Subnet CIDR.")
+    if endpoint_ip not in assignable_addresses(IPNetwork(subnet['cidr']), pool=subnet.get('pool', False)):
+        raise HTTPException(status_code=400, detail="Updated External Endpoint IP is the External Subnet's network or broadcast address, which only a pool can use.")
 
-    for endpoint in endpoints:
-        if endpoint['name'] != endpoint_name:
+    for i, endpoint in enumerate(subnet['endpoints']):
+        if i != index:
             subnet_ips.append(endpoint['ip'])
 
     update_set = IPSet([ip])
@@ -457,80 +477,62 @@ async def valid_ext_endpoint_ip_update(ip, space_name, block_name, external_name
 
     return True
 
-async def scrub_ext_endpoint_patch(patch, space_name, block_name, external_name, subnet_name, endpoint_name, tenant_id):
-    scrubbed_patch = []
-
-    allowed_ops = [
-        {
-            "op": "replace",
-            "path": "/name",
-            "valid": valid_ext_endpoint_name_update,
-            "error": "External Endpoint name can be a maximum of 64 characters and may contain alphanumerics, underscores, hypens, slashes, and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/desc",
-            "valid": EXTENDPOINT_DESC_REGEX,
-            "error": "External Endpoint description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hypens, slashes, and periods."
-        },
-        {
-            "op": "replace",
-            "path": "/ip",
-            "valid": valid_ext_endpoint_ip_update,
-            "error": "External Endpoint IP must be in valid IPv4 notation (x.x.x.x) and cannot overlap existing External Endpoints within the External Subnet."
-        }
-    ]
-
-    for item in list(patch):
-        target = next((x for x in allowed_ops if (x['op'] == item['op'] and x['path'] == item['path'])), None)
-
-        if target:
-            if isinstance(target['valid'], str):
-                if re.match(target['valid'], str(item['value']), re.IGNORECASE):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            elif callable(target['valid']):
-                if await target['valid'](item['value'], space_name, block_name, external_name, subnet_name, endpoint_name, tenant_id):
-                    scrubbed_patch.append(item)
-                else:
-                    raise HTTPException(status_code=400, detail=target['error'])
-            else:
-                raise HTTPException(status_code=400, detail=target['error'])
-
-    return scrubbed_patch
+EXT_ENDPOINT_PATCH_RULES = (
+    PatchRule(
+        ops=("replace",),
+        path="/name",
+        type=str,
+        check=valid_ext_endpoint_name_update,
+        error=EXTENDPOINT_NAME.error
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/desc",
+        type=str,
+        check=EXTENDPOINT_DESC,
+        error=EXTENDPOINT_DESC.error
+    ),
+    PatchRule(
+        ops=("replace",),
+        path="/ip",
+        type=IPv4Address,
+        check=valid_ext_endpoint_ip_update,
+        error="External Endpoint IP must be in valid IPv4 notation (x.x.x.x) and cannot overlap existing External Endpoints within the External Subnet."
+    ),
+)
 
 @router.get(
     "",
     summary = "Get All Spaces",
-    response_model = Union[
-        List[SpaceExpandUtil],
-        List[SpaceExpand],
-        List[SpaceUtil],
-        List[Space],
-        List[SpaceBasicUtil],
-        List[SpaceBasic]
-    ],
+    response_model = (
+        list[SpaceExpandUtil]
+        | list[SpaceExpand]
+        | list[SpaceUtil]
+        | list[Space]
+    ),
     status_code = 200
 )
 async def get_spaces(
-    expand: bool = Query(False, description="Expand network references to full network objects"),
+    expand: bool = Depends(expand_gate),
     utilization: bool = Query(False, description="Append utilization information for each network"),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    grants: Grants = Depends(get_grants),
+    scope: AzureScope = Depends(get_azure_scope)
 ):
     """
     Get a list of all Spaces.
     """
 
-    user_assertion = authorization.split(' ')[1]
+    user_name = get_username_from_jwt(token)
 
-    if expand and not is_admin:
-        raise HTTPException(status_code=403, detail="Expand parameter can only be used by admins.")
-
-    if expand or utilization:
-        nets = await get_network(authorization, True)
+    if expand:
+        # Expand hands back whole network objects, so it uses the caller's view, which `expand_gate`
+        # limits to administrators today.
+        nets = await fetch_networks(token, tenant_id, scope=scope)
+    elif utilization:
+        # Utilization only sums prefixes, but it is occupancy, so it still needs every network.
+        nets = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space'", tenant_id)
 
@@ -544,59 +546,27 @@ async def get_spaces(
                 expanded_nets = []
 
                 for net in block['vnets']:
-                    target_net = next((i for i in nets if i['id'] == net['id']), None)
+                    target_net = next((i for i in nets if i['id'].lower() == net['id'].lower()), None)
                     target_net and expanded_nets.append(target_net)
 
                 block['vnets'] = expanded_nets
 
             if utilization:
-                space['size'] += IPNetwork(block['cidr']).size
-                block['size'] = IPNetwork(block['cidr']).size
-                block['used'] = 0
+                add_block_utilization(block, nets, expand)
 
-                for net in block['vnets']:
-                    if expand:
-                        net['size'] = 0
-                        net_prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(block['cidr']), net['prefixes']))
-                    else:
-                        target_net = next((i for i in nets if i['id'] == net['id']), None)
-                        net_prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(block['cidr']), target_net['prefixes'])) if target_net else []
+                space['size'] += block['size']
+                space['used'] += block['used']
 
-                    for prefix in net_prefixes:
-                        space['used'] += IPNetwork(prefix).size
-                        block['used'] += IPNetwork(prefix).size
+            block['resv'] = visible_reservations(block['resv'], grants, user_name)
 
-                        if expand:
-                            net['size'] += IPNetwork(prefix).size
-                            net['used'] = 0
-
-                    if expand:
-                        if 'subnets' in net:
-                            for subnet in net['subnets']:
-                                net['used'] += IPNetwork(subnet['prefix']).size
-                                subnet['size'] = IPNetwork(subnet['prefix']).size
-
-                for ext in block['externals']:
-                    space['used'] += IPNetwork(ext['cidr']).size
-                    block['used'] += IPNetwork(ext['cidr']).size
-
-            if not is_admin:
-                user_name = get_username_from_jwt(user_assertion)
-                block['resv'] = list(filter(lambda x: x['createdBy'] == user_name, block['resv']))
-
-    if not is_admin:
-        if utilization:
-            return [SpaceBasicUtil(**item) for item in space_query]
-        else:
-            return [SpaceBasic(**item) for item in space_query]
-    else:
-        return space_query
+    return space_query
 
 @router.post(
     "",
     summary = "Create New Space",
     response_model = Space,
-    status_code = 201
+    status_code = 201,
+    dependencies = [Depends(requires(Permission.SPACES_CREATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -604,9 +574,8 @@ async def get_spaces(
 )
 async def create_space(
     space: SpaceReq,
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str =  Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str =  Depends(get_tenant_id)
 ):
     """
     Create an new Space with the following details:
@@ -615,14 +584,9 @@ async def create_space(
     - **desc**: A description for the Space
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="This API is admin restricted.")
+    SPACE_NAME.validate(space.name)
 
-    if not re.match(SPACE_NAME_REGEX, space.name, re.IGNORECASE):
-        raise HTTPException(status_code=400, detail="Space name can be a maximum of 32 characters and may contain alphanumerics, underscores, hypens, and periods.")
-
-    if not re.match(SPACE_DESC_REGEX, space.desc, re.IGNORECASE):
-        raise HTTPException(status_code=400, detail="Space description can be a maximum of 64 characters and may contain alphanumerics, spaces, underscores, hypens, slashes, and periods.")
+    SPACE_DESC.validate(space.desc)
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space'", tenant_id)
 
@@ -646,42 +610,40 @@ async def create_space(
 @router.get(
     "/{space}",
     summary = "Get Space Details",
-    response_model = Union[
-        SpaceExpandUtil,
-        SpaceExpand,
-        SpaceUtil,
-        Space,
-        SpaceBasicUtil,
-        SpaceBasic
-    ],
+    response_model = (
+        SpaceExpandUtil
+        | SpaceExpand
+        | SpaceUtil
+        | Space
+    ),
     status_code = 200
 )
 async def get_space(
     space: str = Path(..., description="Name of the target Space"),
-    expand: bool = Query(False, description="Expand network references to full network objects"),
+    expand: bool = Depends(expand_gate),
     utilization: bool = Query(False, description="Append utilization information for each network"),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    grants: Grants = Depends(get_grants),
+    scope: AzureScope = Depends(get_azure_scope)
 ):
     """
     Get the details of a specific Space.
     """
 
-    user_assertion = authorization.split(' ')[1]
+    user_name = get_username_from_jwt(token)
 
-    if expand and not is_admin:
-        raise HTTPException(status_code=403, detail="Expand parameter can only be used by admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    if expand or utilization:
-        nets = await get_network(authorization, is_admin)
+    if expand:
+        # Expand hands back whole network objects, so it uses the caller's view, which `expand_gate`
+        # limits to administrators today.
+        nets = await fetch_networks(token, tenant_id, scope=scope)
+    elif utilization:
+        # Utilization only sums prefixes, but it is occupancy, so it still needs every network.
+        nets = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
     if utilization:
         target_space['size'] = 0
@@ -692,59 +654,27 @@ async def get_space(
             expanded_nets = []
 
             for net in block['vnets']:
-                target_net = next((i for i in nets if i['id'] == net['id']), None)
+                target_net = next((i for i in nets if i['id'].lower() == net['id'].lower()), None)
                 target_net and expanded_nets.append(target_net)
 
             block['vnets'] = expanded_nets
 
         if utilization:
-            target_space['size'] += IPNetwork(block['cidr']).size
-            block['size'] = IPNetwork(block['cidr']).size
-            block['used'] = 0
+            add_block_utilization(block, nets, expand)
 
-            for net in block['vnets']:
-                if expand:
-                    net['size'] = 0
-                    net_prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(block['cidr']), net['prefixes']))
-                else:
-                    target_net = next((i for i in nets if i['id'] == net['id']), None)
-                    net_prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(block['cidr']), target_net['prefixes'])) if target_net else []
+            target_space['size'] += block['size']
+            target_space['used'] += block['used']
 
-                for prefix in net_prefixes:
-                    target_space['used'] += IPNetwork(prefix).size
-                    block['used'] += IPNetwork(prefix).size
+        block['resv'] = visible_reservations(block['resv'], grants, user_name)
 
-                    if expand:
-                        net['size'] += IPNetwork(prefix).size
-                        net['used'] = 0
-
-                if expand:
-                    if 'subnets' in net:
-                        for subnet in net['subnets']:
-                            net['used'] += IPNetwork(subnet['prefix']).size
-                            subnet['size'] = IPNetwork(subnet['prefix']).size
-
-            for ext in block['externals']:
-                space['used'] += IPNetwork(ext['cidr']).size
-                block['used'] += IPNetwork(ext['cidr']).size
-
-        if not is_admin:
-            user_name = get_username_from_jwt(user_assertion)
-            block['resv'] = list(filter(lambda x: x['createdBy'] == user_name, block['resv']))
-
-    if not is_admin:
-        if utilization:
-            return SpaceBasicUtil(**target_space)
-        else:
-            return SpaceBasic(**target_space)
-    else:
-        return target_space
+    return target_space
 
 @router.patch(
     "/{space}",
     summary = "Update Space Details",
-    # response_model = Space,
-    status_code = 200
+    response_model = Space,
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.SPACES_UPDATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -753,9 +683,8 @@ async def get_space(
 async def update_space(
     updates: SpaceUpdate,
     space: str = Path(..., description="Name of the target Space"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Update a Space with a JSON patch:
@@ -770,32 +699,26 @@ async def update_space(
     - **/desc**
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="This API is admin restricted.")
-
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.", rename=renames_only(updates))
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
-        raise HTTPException(status_code=500, detail="Invalid JSON patch, please review and try again.")
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
+        raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_space_patch(patch, space, tenant_id))
-    update_space = scrubbed_patch.apply(target_space)
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, SPACE_PATCH_RULES, stored_space['id'], tenant_id))
+    update_space = scrubbed_patch.apply(stored_space)
 
-    await cosmos_replace(target_space, update_space)
+    await cosmos_replace(stored_space, update_space)
 
     return update_space
 
 @router.delete(
     "/{space}",
     summary = "Delete a Space",
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.SPACES_DELETE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -803,24 +726,16 @@ async def update_space(
 )
 async def delete_space(
     space: str = Path(..., description="Name of the target Space"),
-    force: Optional[bool] = Query(False, description="Forcefully delete a Space with existing Blocks"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    force: bool | None = Query(False, description="Forcefully delete a Space with existing Blocks"),
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Remove a specific Space.
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="This API is admin restricted.")
-
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    target_space = named_item(space_query, space, "Space", "Invalid space name.")
 
     if not force:
         if len(target_space['blocks']) > 0:
@@ -833,28 +748,26 @@ async def delete_space(
 @router.get(
     "/{space}/reservations",
     summary = "Get Reservations for all Blocks within a Space",
-    response_model = List[ReservationExpand],
+    response_model = list[ReservationExpand],
     status_code = 200
 )
 async def get_multi_block_reservations(
     space: str = Path(..., description="Name of the target Space"),
     settled: bool = Query(False, description="Include settled reservations."),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    grants: Grants = Depends(get_grants)
 ):
     """
     Get a list of CIDR Reservations for all Blocks within the target Space.
+
+    Unless you can see every user's Reservations, those created by other users are included only while pending, and without their ID or description.
     """
 
-    user_assertion = authorization.split(' ')[1]
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
     resv_list = []
 
@@ -862,7 +775,7 @@ async def get_multi_block_reservations(
         if settled:
             reservations = block['resv']
         else:
-            reservations = [r for r in block['resv'] if not r['settledOn']]
+            reservations = [r for r in block['resv'] if not r['settledAt']]
 
         for resv in reservations:
             resv['space'] = target_space['name']
@@ -870,11 +783,7 @@ async def get_multi_block_reservations(
 
         resv_list += reservations
 
-    if not is_admin:
-        user_name = get_username_from_jwt(user_assertion)
-        return list(filter(lambda x: x['createdBy'] == user_name, resv_list))
-    else:
-        return resv_list
+    return visible_reservations(resv_list, grants, get_username_from_jwt(token))
 
 @router.post(
     "/{space}/reservations",
@@ -889,7 +798,7 @@ async def get_multi_block_reservations(
 async def create_multi_block_reservation(
     req: SpaceCIDRReq,
     space: str = Path(..., description="Name of the target Space"),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id)
 ):
     """
@@ -898,196 +807,118 @@ async def create_multi_block_reservation(
     - **blocks**: Array of Block names (*Evaluated in the order provided*)
     - **size**: Network mask bits
     - **desc**: Description (optional)
-    - **reverse_search**:
+    - **reverseSearch**:
         - **true**: New networks will be created as close to the <u>end</u> of the block as possible
         - **false (default)**: New networks will be created as close to the <u>beginning</u> of the block as possible
-    - **smallest_cidr**:
+    - **smallestCidr**:
         - **true**: New networks will be created using the smallest possible available block (e.g. it will not break up large CIDR blocks when possible)
         - **false (default)**: New networks will be created using the first available block, regardless of size
+
+    `reverse_search` and `smallest_cidr` are also accepted, but are deprecated and will be removed in v5.0.0.
     """
 
-    user_assertion = authorization.split(' ')[1]
-    decoded = jwt.decode(user_assertion, options={"verify_signature": False})
+    RESERVATION_DESC.validate(req.desc, required=False)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    target_blocks = target_items(target_space['blocks'], req.blocks, "Block")
 
-    request_blocks = set(req.blocks)
-    space_blocks = set([x['name'] for x in target_space['blocks']])
-    invalid_blocks = (request_blocks - space_blocks)
+    # Reservations are allocations: a CIDR must not overlap any existing network, including ones the
+    # caller cannot see, so this deliberately asks for every network rather than the caller's scope.
+    net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
-    if invalid_blocks:
-        raise HTTPException(status_code=400, detail="Invalid Block(s) in Block list: {}.".format(list(invalid_blocks)))
+    target_block, next_cidr = next_available_in_blocks(target_blocks, net_list, req.size, reverse=req.reverseSearch, smallest=req.smallestCidr)
 
-    net_list = await get_network(authorization, True)
+    if not target_block:
+        raise HTTPException(status_code=409, detail="Network of requested size unavailable in target block(s).")
 
-    available_slicer = slice(None, None, -1) if req.reverse_search else slice(None)
-    next_selector = -1 if req.reverse_search else 0
-
-    available_block = None
-    available_block_name = None
-
-    for block in req.blocks:
-        if not available_block:
-            target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-            block_all_cidrs = []
-
-            for v in target_block['vnets']:
-                target = next((x for x in net_list if x['id'].lower() == v['id'].lower()), None)
-                prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target['prefixes'])) if target else []
-                block_all_cidrs += prefixes
-
-            for r in (r for r in target_block['resv'] if not r['settledOn']):
-                block_all_cidrs.append(r['cidr'])
-
-            for e in (e for e in target_block['externals']):
-                block_all_cidrs.append(e['cidr'])
-
-            block_set = IPSet([target_block['cidr']])
-            reserved_set = IPSet(block_all_cidrs)
-            available_set = block_set ^ reserved_set
-
-            if req.smallest_cidr:
-                cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set.iter_cidrs()[available_slicer]))
-                min_mask = max(map(lambda x: x.prefixlen, cidr_list), default = None)
-                available_block = next((net for net in list(filter(lambda network: network.prefixlen == min_mask, cidr_list))), None)
-            else:
-                available_block = next((net for net in list(available_set.iter_cidrs())[available_slicer] if net.prefixlen <= req.size), None)
-
-            available_block_name = block if available_block else None
-
-    if not available_block:
-        raise HTTPException(status_code=500, detail="Network of requested size unavailable in target block(s).")
-
-    next_cidr = list(available_block.subnet(req.size))[next_selector]
-
-    if "preferred_username" in decoded:
-        creator_id = decoded["preferred_username"]
-    else:
-        creator_id = f"spn:{decoded['oid']}"
+    creator_id = get_username_from_jwt(token)
 
     new_cidr = {
         "id": shortuuid.uuid(),
         "cidr": str(next_cidr),
         "desc": req.desc,
-        "createdOn": time.time(),
+        "createdAt": timestamp_now(),
         "createdBy": creator_id,
-        "settledOn": None,
+        "settledAt": None,
         "settledBy": None,
         "status": "wait"
     }
 
     target_block['resv'].append(new_cidr)
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     new_cidr['space'] = target_space['name']
-    new_cidr['block'] = available_block_name
+    new_cidr['block'] = target_block['name']
 
     return new_cidr
 
 @router.get(
     "/{space}/blocks",
     summary = "Get all Blocks within a Space",
-    response_model = Union[
-        List[BlockExpandUtil],
-        List[BlockExpand],
-        List[BlockUtil],
-        List[Block],
-        List[BlockBasicUtil],
-        List[BlockBasic]
-    ],
+    response_model = (
+        list[BlockExpandUtil]
+        | list[BlockExpand]
+        | list[BlockUtil]
+        | list[Block]
+    ),
     status_code = 200
 )
 async def get_blocks(
     space: str = Path(..., description="Name of the target Space"),
-    expand: bool = Query(False, description="Expand network references to full network objects"),
+    expand: bool = Depends(expand_gate),
     utilization: bool = Query(False, description="Append utilization information for each network"),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    grants: Grants = Depends(get_grants),
+    scope: AzureScope = Depends(get_azure_scope)
 ):
     """
     Get a list of all Blocks within a specific Space.
     """
 
-    user_assertion = authorization.split(' ')[1]
+    user_name = get_username_from_jwt(token)
 
-    if expand and not is_admin:
-        raise HTTPException(status_code=403, detail="Expand parameter can only be used by admins.")
-
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
     block_list = target_space['blocks']
 
-    if expand or utilization:
-        nets = await get_network(authorization, is_admin)
+    if expand:
+        # Expand hands back whole network objects, so it uses the caller's view, which `expand_gate`
+        # limits to administrators today.
+        nets = await fetch_networks(token, tenant_id, scope=scope)
+    elif utilization:
+        # Utilization only sums prefixes, but it is occupancy, so it still needs every network.
+        nets = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
     for block in block_list:
         if expand:
             expanded_nets = []
 
             for net in block['vnets']:
-                target_net = next((i for i in nets if i['id'] == net['id']), None)
+                target_net = next((i for i in nets if i['id'].lower() == net['id'].lower()), None)
                 target_net and expanded_nets.append(target_net)
 
             block['vnets'] = expanded_nets
 
         if utilization:
-            block['size'] = IPNetwork(block['cidr']).size
-            block['used'] = 0
+            add_block_utilization(block, nets, expand)
 
-            for net in block['vnets']:
-                if expand:
-                    net['size'] = 0
-                    net_prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(block['cidr']), net['prefixes']))
-                else:
-                    target_net = next((i for i in nets if i['id'] == net['id']), None)
-                    net_prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(block['cidr']), target_net['prefixes'])) if target_net else []
+        block['resv'] = visible_reservations(block['resv'], grants, user_name)
 
-                for prefix in net_prefixes:
-                    block['used'] += IPNetwork(prefix).size
-
-                    if expand:
-                        net['size'] += IPNetwork(prefix).size
-                        net['used'] = 0
-
-                if expand:
-                    if 'subnets' in net:
-                        for subnet in net['subnets']:
-                            net['used'] += IPNetwork(subnet['prefix']).size
-                            subnet['size'] = IPNetwork(subnet['prefix']).size
-
-            for ext in block['externals']:
-                block['used'] += IPNetwork(ext['cidr']).size
-
-        if not is_admin:
-            user_name = get_username_from_jwt(user_assertion)
-            block['resv'] = list(filter(lambda x: x['createdBy'] == user_name, block['resv']))
-
-    if not is_admin:
-        if utilization:
-            return [BlockBasicUtil(**item) for item in target_space['blocks']]
-        else:
-            return [BlockBasic(**item) for item in target_space['blocks']]
-    else:
-        return target_space['blocks']
+    return target_space['blocks']
 
 @router.post(
     "/{space}/blocks",
     summary = "Create a new Block",
     response_model = Block,
-    status_code = 201
+    status_code = 201,
+    dependencies = [Depends(requires(Permission.BLOCKS_CREATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -1096,9 +927,8 @@ async def get_blocks(
 async def create_block(
     block: BlockReq,
     space: str = Path(..., description="Name of the target Space"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Create an new Block within a Space with the following details:
@@ -1107,26 +937,23 @@ async def create_block(
     - **cidr**: IPv4 CIDR Range
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="This API is admin restricted.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    BLOCK_NAME.validate(block.name)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    if not re.match(BLOCK_NAME_REGEX, block.name, re.IGNORECASE):
-        raise HTTPException(status_code=400, detail="Block name can be a maximum of 32 characters and may contain alphanumerics, underscores, hypens, slashes, and periods.")
+    # Names are matched ignoring case, so one that differs only in case isn't unique
+    if named_index(target_space['blocks'], block.name, "Block") is not None:
+        raise HTTPException(status_code=400, detail="Block name already exists in space.")
 
     try:
         block_network = IPNetwork(str(block.cidr))
-    except:
+    except Exception:
         raise HTTPException(status_code=400, detail="Invalid CIDR, please ensure CIDR is in valid IPv4 CIDR notation (x.x.x.x/x).")
 
     if str(block_network.cidr) != str(block.cidr):
-        raise HTTPException(status_code=400, detail="Invalid CIDR value, Try '{}' instead.".format(block_network.cidr))
+        raise HTTPException(status_code=400, detail=f"Invalid CIDR value, Try '{block_network.cidr}' instead.")
 
     block_cidrs = IPSet([x['cidr'] for x in target_space['blocks']])
 
@@ -1136,7 +963,7 @@ async def create_block(
         raise HTTPException(status_code=400, detail="New block cannot overlap existing blocks.")
 
     new_block = {
-        **block.dict(),
+        **block.model_dump(),
         "vnets": [],
         "externals": [],
         "resv": []
@@ -1144,110 +971,72 @@ async def create_block(
 
     target_space['blocks'].append(jsonable_encoder(new_block))
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return new_block
 
 @router.get(
     "/{space}/blocks/{block}",
     summary = "Get Block Details",
-    response_model = Union[
-        BlockExpandUtil,
-        BlockExpand,
-        BlockUtil,
-        Block,
-        BlockBasicUtil,
-        BlockBasic
-    ],
+    response_model = (
+        BlockExpandUtil
+        | BlockExpand
+        | BlockUtil
+        | Block
+    ),
     status_code = 200
 )
 async def get_block(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
-    expand: bool = Query(False, description="Expand network references to full network objects"),
+    expand: bool = Depends(expand_gate),
     utilization: bool = Query(False, description="Append utilization information for each network"),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    grants: Grants = Depends(get_grants),
+    scope: AzureScope = Depends(get_azure_scope)
 ):
     """
     Get the details of a specific Block.
     """
 
-    user_assertion = authorization.split(' ')[1]
 
-    if expand and not is_admin:
-        raise HTTPException(status_code=403, detail="Expand parameter can only be used by admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    if expand or utilization:
-        nets = await get_network(authorization, is_admin)
+    if expand:
+        # Expand hands back whole network objects, so it uses the caller's view, which `expand_gate`
+        # limits to administrators today.
+        nets = await fetch_networks(token, tenant_id, scope=scope)
+    elif utilization:
+        # Utilization only sums prefixes, but it is occupancy, so it still needs every network.
+        nets = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
     if expand:
         expanded_nets = []
 
         for net in target_block['vnets']:
-            target_net = next((i for i in nets if i['id'] == net['id']), None)
+            target_net = next((i for i in nets if i['id'].lower() == net['id'].lower()), None)
             target_net and expanded_nets.append(target_net)
 
         target_block['vnets'] = expanded_nets
 
     if utilization:
-        target_block['size'] = IPNetwork(target_block['cidr']).size
-        target_block['used'] = 0
+        add_block_utilization(target_block, nets, expand)
 
-        for net in target_block['vnets']:
-            if expand:
-                net['size'] = 0
-                net_prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), net['prefixes']))
-            else:
-                target_net = next((i for i in nets if i['id'] == net['id']), None)
-                net_prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target_net['prefixes'])) if target_net else []
+    target_block['resv'] = visible_reservations(target_block['resv'], grants, get_username_from_jwt(token))
 
-            for prefix in net_prefixes:
-                target_block['used'] += IPNetwork(prefix).size
-
-                if expand:
-                    net['size'] += IPNetwork(prefix).size
-                    net['used'] = 0
-
-            if expand:
-                if 'subnets' in net:
-                    for subnet in net['subnets']:
-                        net['used'] += IPNetwork(subnet['prefix']).size
-                        subnet['size'] = IPNetwork(subnet['prefix']).size
-
-        for ext in target_block['externals']:
-            target_block['used'] += IPNetwork(ext['cidr']).size
-
-    if not is_admin:
-        user_name = get_username_from_jwt(user_assertion)
-        target_block['resv'] = list(filter(lambda x: x['createdBy'] == user_name, target_block['resv']))
-
-    if not is_admin:
-        if utilization:
-            return BlockBasicUtil(**target_block)
-        else:
-            return BlockBasic(**target_block)
-    else:
-        return target_block
+    return target_block
 
 @router.patch(
     "/{space}/blocks/{block}",
     summary = "Update Block Details",
     response_model = Block,
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.BLOCKS_UPDATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -1257,9 +1046,8 @@ async def update_block(
     updates: BlockUpdate,
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Update a Block with a JSON patch:
@@ -1274,38 +1062,34 @@ async def update_block(
     - **/cidr**
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="This API is admin restricted.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    update_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    block_index = target_index(update_space['blocks'], block, "Block", rename=renames_only(updates))
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-        update_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    update_block = next((x for x in update_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not update_block:
+    if block_index is None:
         raise HTTPException(status_code=400, detail="Invalid block name.")
+
+    update_block = update_space['blocks'][block_index]
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
-        raise HTTPException(status_code=500, detail="Invalid JSON patch, please review and try again.")
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
+        raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_block_patch(patch, space, block, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, BLOCK_PATCH_RULES, update_space, block_index))
     scrubbed_patch.apply(update_block, in_place=True)
 
-    await cosmos_replace(target_space, update_space)
+    await cosmos_replace(stored_space, update_space)
 
     return update_block
 
 @router.delete(
     "/{space}/blocks/{block}",
     summary = "Delete a Block",
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.BLOCKS_DELETE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -1314,62 +1098,69 @@ async def update_block(
 async def delete_block(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
-    force: Optional[bool] = Query(False, description="Forcefully delete a Block with existing networks and/or reservations"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    force: bool | None = Query(False, description="Forcefully delete a Block with existing networks and/or reservations"),
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Remove a specific Block.
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="This API is admin restricted.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = named_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    index = named_index(target_space['blocks'], block, "Block")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
+    if index is None:
         raise HTTPException(status_code=400, detail="Invalid block name.")
+
+    target_block = target_space['blocks'][index]
 
     if not force:
         if len(target_block['vnets']) > 0 or len(target_block['resv']) > 0:
             raise HTTPException(status_code=400, detail="Cannot delete block while it contains vNets or reservations.")
 
-    index = next((i for i, item in enumerate(target_space['blocks']) if item['name'] == block), None)
     del target_space['blocks'][index]
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return PlainTextResponse(status_code=status.HTTP_200_OK)
 
 @router.get(
     "/{space}/blocks/{block}/available",
     summary = "List Available Block Networks",
-    response_model = Union[
-        List[NetworkExpand],
-        List[str]
-    ],
+    response_model = (
+        list[NetworkExpandBlocked]
+        | list[NetworkExpand]
+        | list[str]
+    ),
     status_code = 200
 )
 async def available_block_nets(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     expand: bool = Query(False, description="Expand network references to full network objects"),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    includeBlocked: bool = Query(False, description="Include networks which cannot be associated to the target Block"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    grants: Grants = Depends(get_grants),
+    scope: AzureScope = Depends(get_azure_scope)
 ):
     """
     Get a list of Azure networks which can be associated to the target Block.
     This list is a combination on Virtual Networks and vWAN Virtual Hubs.
-    Any Networks which overlap outstanding reservations are excluded.
+
+    Networks you can read in Azure are listed, along with every network already associated to the Block, which is part of the address plan and visible to every user.
+
+    A network is excluded in full if any of its prefixes within the Block overlaps an External Network or an unfulfilled Reservation, as a Block cannot contain overlapping CIDR ranges.
+
+    - **expand**:
+        - **true**: Networks are returned as full network objects
+        - **false (default)**: Networks are returned as an array of Azure Resource ID's
+    - **includeBlocked**:
+        - **true**: Networks which cannot be associated are also returned, each with a **blockedBy** entry naming the External Network(s) and/or unfulfilled Reservation(s) which overlap its prefixes (*requires 'expand'*). A Reservation is named by its ID, which is null for Reservations created by other users unless you can see every user's Reservations.
+        - **false (default)**: Networks which cannot be associated are omitted
     """
 
     available_vnets = []
@@ -1377,43 +1168,73 @@ async def available_block_nets(
     # if not is_admin:
     #     raise HTTPException(status_code=403, detail="API restricted to admins.")
 
+    if includeBlocked and not expand:
+        raise HTTPException(status_code=400, detail="Include blocked parameter can only be used with the expand parameter.")
+
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space'", tenant_id)
 
-    target_space = next((x for x in space_query if x['name'].lower() == space.lower()), None)
+    target_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    if not target_space:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    # Resource enumeration rather than occupancy: non-admins should only be offered networks they
+    # can actually see and associate, so this stays scoped to the caller. NetworkExpand carries only
+    # the fields this query already returns, so it serves the expanded response as well.
+    net_list = await fetch_network_prefixes(token, scope=scope)
 
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
+    # Networks already associated with the Block are part of the address plan, which every user can
+    # see, so they're resolved with the full view even when the rest of the list is the caller's own.
+    # Otherwise a network the caller can't read in Azure would be missing here and look stale.
+    if scope != AzureScope.TENANT and target_block['vnets']:
+        associated_ids = {x['id'].lower() for x in target_block['vnets']}
+        listed_ids = {x['id'].lower() for x in net_list}
 
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
+        tenant_list = await fetch_network_prefixes(token, scope=AzureScope.TENANT)
 
-    net_list = await get_network(authorization, tenant_id, is_admin)
-    resv_cidrs = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledOn'])
-    ext_cidrs = IPSet(x['cidr'] for x in target_block['externals'])
+        net_list += [
+            x for x in tenant_list
+            if x['id'].lower() in associated_ids and x['id'].lower() not in listed_ids
+        ]
 
-    excluded_cidrs = (resv_cidrs | ext_cidrs)
+    # Occupants are kept individually as well as merged, so a blocked Network can be reported
+    # against the specific External Network or Reservation standing in its way. A Reservation is
+    # named by its ID, so it goes through the same visibility rules as the Reservation lists.
+    pending = [x for x in target_block['resv'] if not x['settledAt']]
+
+    occupants = [
+        {'type': 'reservation', 'name': x['id'], 'cidr': x['cidr']}
+        for x in visible_reservations(pending, grants, get_username_from_jwt(token))
+    ] + [
+        {'type': 'external', 'name': x['name'], 'cidr': x['cidr']} for x in target_block['externals']
+    ]
+
+    excluded_cidrs = IPSet(x['cidr'] for x in occupants)
 
     for net in net_list:
-        valid = list(filter(lambda x: (IPNetwork(x) in IPNetwork(target_block['cidr']) and not (IPSet([x]) & excluded_cidrs)), net['prefixes']))
+        # Prefixes outside the Block are not consulted, matching the association handlers.
+        in_block = prefixes_in_block(net['prefixes'], target_block['cidr'])
 
-        if valid:
-            net['prefixes'] = valid
-            available_vnets.append(net)
+        if not in_block:
+            continue
 
-    # ADD CHECK TO MAKE SURE VNET ISN'T ASSIGNED TO ANOTHER BLOCK
-    # assigned_vnets = [''.join(vnet) for space in item['spaces'] for block in space['blocks'] for vnet in block['vnets']]
-    # unassigned_vnets = list(set(available_vnets) - set(assigned_vnets)) + list(set(assigned_vnets) - set(available_vnets))
+        # Association is refused for the whole network if any of those prefixes is occupied,
+        # so offering the network on the strength of its remaining prefixes would be a lie.
+        blocked = bool(IPSet(in_block) & excluded_cidrs)
 
-    for space_iter in space_query:
-        for block_iter in space_iter['blocks']:
-            for net_iter in block_iter['vnets']:
-                if space_iter['name'] != space and block_iter['name'] != block:
-                    net_index = next((i for i, item in enumerate(available_vnets) if item['id'] == net_iter['id']), None)
+        if blocked and not includeBlocked:
+            continue
 
-                    if net_index:
-                        del available_vnets[net_index]
+        net['prefixes'] = in_block
+
+        if includeBlocked:
+            # Attribution costs a comparison per prefix per occupant, so it is only paid when asked for.
+            net['blockedBy'] = [
+                {**occupant, 'prefix': prefix}
+                for prefix in in_block
+                for occupant in occupants
+                if IPSet([prefix]) & IPSet([occupant['cidr']])
+            ] if blocked else []
+
+        available_vnets.append(net)
 
     if expand:
         return available_vnets
@@ -1423,19 +1244,19 @@ async def available_block_nets(
 @router.get(
     "/{space}/blocks/{block}/networks",
     summary = "List Block Networks",
-    response_model = Union[
-        List[NetworkExpand],
-        List[Network]
-    ],
-    status_code = 200
+    response_model = (
+        list[NetworkExpand]
+        | list[Network]
+    ),
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.ASSOCIATIONS_READ))]
 )
 async def get_block_nets(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     expand: bool = Query(False, description="Expand network references to full network objects"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Get a list of virtual networks which are currently associated to the target Block.
@@ -1444,23 +1265,16 @@ async def get_block_nets(
 
     block_nets = []
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
     if expand:
-        net_list = await get_network(authorization, True)
+        # Only networks associated with the Block are returned, and those are shared with every user,
+        # so they are resolved with the full view rather than the caller's own.
+        net_list = await fetch_networks(token, tenant_id, scope=AzureScope.TENANT)
 
         for block_net in target_block['vnets']:
             target_vnet = next((x for x in net_list if x['id'].lower() == block_net['id'].lower()), None)
@@ -1473,8 +1287,9 @@ async def get_block_nets(
 @router.post(
     "/{space}/blocks/{block}/networks",
     summary = "Add Block Network",
-    response_model = BlockBasic,
-    status_code = 201
+    response_model = Block,
+    status_code = 201,
+    dependencies = [Depends(requires(Permission.ASSOCIATIONS_CREATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -1484,9 +1299,8 @@ async def create_block_net(
     vnet: VNet,
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Associate a network to the target Block with the following information:
@@ -1494,60 +1308,36 @@ async def create_block_net(
     - **id**: Azure Resource ID
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    if vnet.id in [v['id'] for v in target_block['vnets']]:
+    # Azure reports resource IDs with inconsistent casing, and stored IDs keep the caller's.
+    if vnet.id.lower() in [v['id'].lower() for v in target_block['vnets']]:
         raise HTTPException(status_code=400, detail="Network already exists in block.")
 
-    net_list = await get_network(authorization, True)
+    # Occupancy check for overlap against every network in the Block.
+    net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
     target_net = next((x for x in net_list if x['id'].lower() == vnet.id.lower()), None)
 
     if not target_net:
         raise HTTPException(status_code=400, detail="Invalid network ID.")
 
-    target_cidr = next((x for x in target_net['prefixes'] if IPNetwork(x) in IPNetwork(target_block['cidr'])), None)
+    target_cidrs = prefixes_in_block(target_net['prefixes'], target_block['cidr'])
 
-    if not target_cidr:
+    if not target_cidrs:
         raise HTTPException(status_code=400, detail="Network CIDR not within block CIDR.")
 
-    block_net_cidrs = []
-
-    resv_cidrs = list(x['cidr'] for x in target_block['resv'] if not x['settledOn'])
-    block_net_cidrs += resv_cidrs
-
-    ext_cidrs = list(x['cidr'] for x in target_block['externals'])
-    block_net_cidrs += ext_cidrs
-
-    for v in target_block['vnets']:
-        target = next((x for x in net_list if x['id'].lower() == v['id'].lower()), None)
-
-        if target:
-            prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target['prefixes']))
-            block_net_cidrs += prefixes
-
-    cidr_overlap = IPSet(block_net_cidrs) & IPSet([target_cidr])
-
-    if cidr_overlap:
+    if used_block_space(target_block, net_list) & IPSet(target_cidrs):
         raise HTTPException(status_code=400, detail="Block already contains network(s) and/or reservation(s) within the CIDR range of target network.")
 
     vnet.active = True
     target_block['vnets'].append(jsonable_encoder(vnet))
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return target_block
 
@@ -1555,8 +1345,9 @@ async def create_block_net(
 @router.put(
     "/{space}/blocks/{block}/networks",
     summary = "Replace Block Networks",
-    response_model = List[Network],
-    status_code = 200
+    response_model = list[Network],
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.ASSOCIATIONS_UPDATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -1566,9 +1357,8 @@ async def update_block_vnets(
     vnets: VNetsUpdate,
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Replace the list of networks currently associated to the target Block with the following information:
@@ -1576,33 +1366,28 @@ async def update_block_vnets(
     - **[&lt;str&gt;]**: Array of Azure Resource ID's
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    unique_nets = len(vnets) == len(set(vnets))
+    # Azure reports resource IDs with inconsistent casing, so IDs that differ only in case are the same network
+    unique_nets = len(vnets) == len({vnet.lower() for vnet in vnets})
 
     if not unique_nets:
         raise HTTPException(status_code=400, detail="List contains duplicate networks.")
 
-    net_list = await get_network(authorization, True)
+    # Occupancy check for overlap against every network in the Block.
+    net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
     invalid_nets = []
     outside_block_cidr = []
+    net_overlap = []
+    resv_overlap = []
+    ext_overlap = []
     net_ipset = IPSet([])
-    net_overlap = False
-    resv_cidrs = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledOn'])
+    resv_cidrs = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledAt'])
     ext_cidrs = IPSet(x['cidr'] for x in target_block['externals'])
 
     for v in vnets:
@@ -1611,30 +1396,40 @@ async def update_block_vnets(
         if not target_net:
             invalid_nets.append(v)
         else:
-            target_cidr = next((x for x in target_net['prefixes'] if IPNetwork(x) in IPNetwork(target_block['cidr'])), None)
+            target_cidrs = prefixes_in_block(target_net['prefixes'], target_block['cidr'])
 
-            if not target_cidr:
+            if not target_cidrs:
                 outside_block_cidr.append(v)
             else:
-                if not net_ipset & IPSet([target_cidr]):
-                    net_ipset.add(target_cidr)
+                target_ipset = IPSet(target_cidrs)
+
+                # Compared per network rather than against the merged set, so the caller is told
+                # which of the networks it submitted is the problem.
+                if target_ipset & resv_cidrs:
+                    resv_overlap.append(v)
+
+                if target_ipset & ext_cidrs:
+                    ext_overlap.append(v)
+
+                if not net_ipset & target_ipset:
+                    net_ipset.update(target_ipset)
                 else:
-                    net_overlap = True
+                    net_overlap.append(v)
 
     if len(invalid_nets) > 0:
-        raise HTTPException(status_code=400, detail="Invalid network ID(s): {}".format(invalid_nets))
+        raise HTTPException(status_code=400, detail=f"Invalid network ID(s): {invalid_nets}")
 
     if net_overlap:
-        raise HTTPException(status_code=400, detail="Network list contains overlapping CIDRs.")
+        raise HTTPException(status_code=400, detail=f"Network list contains overlapping CIDRs: {net_overlap}")
 
-    if (net_ipset & resv_cidrs):
-        raise HTTPException(status_code=400, detail="Network list contains CIDR(s) that overlap outstanding reservations.")
+    if resv_overlap:
+        raise HTTPException(status_code=400, detail=f"Network list contains CIDR(s) that overlap outstanding reservations: {resv_overlap}")
 
-    if (net_ipset & ext_cidrs):
-        raise HTTPException(status_code=400, detail="Network list contains CIDR(s) that overlap external networks.")
+    if ext_overlap:
+        raise HTTPException(status_code=400, detail=f"Network list contains CIDR(s) that overlap external networks: {ext_overlap}")
 
     if len(outside_block_cidr) > 0:
-        raise HTTPException(status_code=400, detail="Network CIDR(s) not within Block CIDR: {}".format(outside_block_cidr))
+        raise HTTPException(status_code=400, detail=f"Network CIDR(s) not within Block CIDR: {outside_block_cidr}")
 
     new_net_list = []
 
@@ -1648,14 +1443,15 @@ async def update_block_vnets(
 
     target_block['vnets'] = new_net_list
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return target_block['vnets']
 
 @router.delete(
     "/{space}/blocks/{block}/networks",
     summary = "Remove Block Networks",
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.ASSOCIATIONS_DELETE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -1665,9 +1461,8 @@ async def delete_block_nets(
     req: VNetsUpdate,
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Remove one or more networks currently associated to the target Block with the following information:
@@ -1675,28 +1470,20 @@ async def delete_block_nets(
     - **[&lt;str&gt;]**: Array of Azure Resource ID's
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = named_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = named_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    unique_nets = len(set(req)) == len(req)
+    # Azure reports resource IDs with inconsistent casing, so IDs that differ only in case are the same network
+    unique_nets = len({net.lower() for net in req}) == len(req)
 
     if not unique_nets:
         raise HTTPException(status_code=400, detail="List contains one or more duplicate network id's.")
 
-    current_nets = list(x['id'] for x in target_block['vnets'])
-    ids_exist = all(elem in current_nets for elem in req)
+    current_nets = list(x['id'].lower() for x in target_block['vnets'])
+    ids_exist = all(elem.lower() in current_nets for elem in req)
 
     if not ids_exist:
         raise HTTPException(status_code=400, detail="List contains one or more invalid network id's.")
@@ -1705,7 +1492,7 @@ async def delete_block_nets(
     invalid_nets = []
 
     for id in req:
-        index = next((i for i, item in enumerate(target_block['vnets']) if item['id'] == id), None)
+        index = next((i for i, item in enumerate(target_block['vnets']) if item['id'].lower() == id.lower()), None)
 
         if index is not None:
             del target_block['vnets'][index]
@@ -1713,43 +1500,34 @@ async def delete_block_nets(
             invalid_nets.append(id)
 
     if invalid_nets:
-        raise HTTPException(status_code=400, detail="Invalid network id(s): {}.".format(invalid_nets))
+        raise HTTPException(status_code=400, detail=f"Invalid network id(s): {invalid_nets}.")
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return PlainTextResponse(status_code=status.HTTP_200_OK)
 
 @router.get(
     "/{space}/blocks/{block}/externals",
     summary = "List External Networks",
-    response_model = List[ExtNet],
-    status_code = 200
+    response_model = list[ExtNet],
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_READ))]
 )
 async def get_external_networks(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Get a list of External Networks which are currently associated to the target Block.
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
     return target_block['externals']
 
@@ -1757,7 +1535,8 @@ async def get_external_networks(
     "/{space}/blocks/{block}/externals",
     summary = "Create External Network",
     response_model = ExtNetExpand,
-    status_code = 201
+    status_code = 201,
+    dependencies = [Depends(requires(Permission.EXTERNALS_CREATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -1767,86 +1546,61 @@ async def create_external_network(
     req: ExtNetReq,
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Create an External Network within the target Block with the following information:
 
     - **name**: Name of the external network
     - **desc**: Description of the external network
-    - **cidr**: CIDR of the external network
+    - **size**: Network mask bits
+    - **cidr**: Specific CIDR of the external network (alternative to size)
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    EXTERNAL_NAME.validate(req.name)
 
-    if not re.match(EXTERNAL_NAME_REGEX, req.name, re.IGNORECASE):
-        raise HTTPException(status_code=400, detail="External network name can be a maximum of 64 characters and may contain alphanumerics, underscores, hypens, and periods.")
+    EXTERNAL_DESC.validate(req.desc)
 
-    if not re.match(EXTERNAL_DESC_REGEX, req.desc, re.IGNORECASE):
-        raise HTTPException(status_code=400, detail="External network description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hypens, slashes, and periods.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    if req.name in [x['name'] for x in target_block['externals']]:
+    if req.name.lower() in [x['name'].lower() for x in target_block['externals']]:
         raise HTTPException(status_code=400, detail="External network name already exists in block.")
 
-    net_list = await get_network(authorization, True)
-
-    block_net_cidrs = []
-
-    for v in target_block['vnets']:
-        target = next((x for x in net_list if x['id'].lower() == v['id'].lower()), None)
-
-        if target:
-            prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target['prefixes']))
-            block_net_cidrs += prefixes
-
-    block_set = IPSet(block_net_cidrs)
-    resv_set = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledOn'])
-    external_set = IPSet(x['cidr'] for x in target_block['externals'])
-    available_set = IPSet([target_block['cidr']]) ^ (resv_set | external_set | block_set)
+    # Occupancy check: the external network must not overlap anything already in the Block.
+    net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
     if req.cidr is not None:
         try:
             next_cidr = IPNetwork(req.cidr)
-        except:
+        except Exception:
             raise HTTPException(status_code=400, detail="Invalid CIDR, please ensure CIDR is in valid IPv4 CIDR notation (x.x.x.x/x).")
 
         if str(IPNetwork(req.cidr).cidr) != req.cidr:
-            raise HTTPException(status_code=400, detail="External network cidr invalid, should be {}".format(IPNetwork(req.cidr).cidr))
+            raise HTTPException(status_code=400, detail=f"External network cidr invalid, should be {IPNetwork(req.cidr).cidr}")
 
         if IPNetwork(req.cidr) not in IPNetwork(target_block['cidr']):
             raise HTTPException(status_code=400, detail="External network CIDR not within block CIDR.")
 
-        if IPSet([req.cidr]) & external_set:
+        # Checked one kind at a time, so the message names what's in the way
+        if IPSet([req.cidr]) & IPSet(x['cidr'] for x in target_block['externals']):
             raise HTTPException(status_code=400, detail="Block contains external network(s) which overlap the target external network.")
 
-        if IPSet([req.cidr]) & resv_set:
+        if IPSet([req.cidr]) & IPSet(x['cidr'] for x in target_block['resv'] if not x['settledAt']):
             raise HTTPException(status_code=400, detail="Block contains unfulfilled reservation(s) which overlap the target external network.")
-        
-        if IPSet([req.cidr]) & block_set:
+
+        if IPSet([req.cidr]) & IPSet(associated_prefixes(target_block, net_list)):
             raise HTTPException(status_code=400, detail="Block contains a virtual network(s) or hub(s) which overlap the target external network.")
     else:
-        available_network = next((net for net in list(available_set.iter_cidrs()) if net.prefixlen <= req.size), None)
+        next_cidr = next_available_cidr(sorted_cidrs(free_block_space(target_block, net_list)), req.size)
 
-        if not available_network:
-            raise HTTPException(status_code=500, detail="Network of requested size unavailable in target block.")
+        if not next_cidr:
+            raise HTTPException(status_code=409, detail="Network of requested size unavailable in target block.")
 
-        next_cidr = list(available_network.subnet(req.size))[0]
-    
     new_external = {
         "name": req.name,
         "desc": req.desc,
@@ -1856,7 +1610,7 @@ async def create_external_network(
 
     target_block['externals'].append(jsonable_encoder(new_external))
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     new_external['space'] = target_space['name']
     new_external['block'] = target_block['name']
@@ -1867,39 +1621,27 @@ async def create_external_network(
     "/{space}/blocks/{block}/externals/{external}",
     summary = "Get External Network",
     response_model = ExtNet,
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_READ))]
 )
 async def get_external_network(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target external network"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Get the details of a specific External Network.
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    target_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_ext_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
+    target_ext_network = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
 
     return target_ext_network
 
@@ -1907,7 +1649,8 @@ async def get_external_network(
     "/{space}/blocks/{block}/externals/{external}",
     summary = "Update External Network Details",
     response_model = ExtNet,
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_UPDATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -1918,9 +1661,8 @@ async def update_ext_network(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target External Network"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Update an External Network with a JSON patch:
@@ -1936,43 +1678,35 @@ async def update_ext_network(
     - **/cidr**
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="This API is admin restricted.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    update_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(update_space['blocks'], block, "Block", "Invalid block name.")
+    external_index = target_index(target_block['externals'], external, "External Network", rename=renames_only(updates))
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-        update_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in update_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    update_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not update_ext_network:
+    if external_index is None:
         raise HTTPException(status_code=400, detail="Invalid external network name.")
+
+    update_ext_network = target_block['externals'][external_index]
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
-        raise HTTPException(status_code=500, detail="Invalid JSON patch, please review and try again.")
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
+        raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_ext_network_patch(patch, space, block, external, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_NETWORK_PATCH_RULES, target_block, external_index))
     scrubbed_patch.apply(update_ext_network, in_place=True)
 
-    await cosmos_replace(target_space, update_space)
+    await cosmos_replace(stored_space, update_space)
 
     return update_ext_network
 
 @router.delete(
     "/{space}/blocks/{block}/externals/{external}",
     summary = "Remove External Network",
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_DELETE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -1982,31 +1716,20 @@ async def delete_external_network(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target external network"),
-    force: Optional[bool] = Query(False, description="Forcefully delete an External Network with existing Subnets"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    force: bool | None = Query(False, description="Forcefully delete an External Network with existing Subnets"),
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Remove a specific External Network currently associated to the target Block
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = named_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    index = next((i for i, item in enumerate(target_block['externals']) if item['name'] == external), None)
+    target_block = named_item(target_space['blocks'], block, "Block", "Invalid block name.")
+    index = named_index(target_block['externals'], external, "External Network")
 
     if index is not None:
         if not force:
@@ -2017,47 +1740,35 @@ async def delete_external_network(
     else:
         raise HTTPException(status_code=400, detail="Invalid external network name.")
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return PlainTextResponse(status_code=status.HTTP_200_OK)
 
 @router.get(
     "/{space}/blocks/{block}/externals/{external}/subnets",
     summary = "List External Network Subnets",
-    response_model = List[ExtSubnet],
-    status_code = 200
+    response_model = list[ExtSubnet],
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_READ))]
 )
 async def get_external_subnets(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target External Network"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Get a list of Subnets which are currently associated to the target External Network.
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-    
-    target_external = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_external:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
+    target_external = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
 
     return target_external['subnets']
 
@@ -2065,7 +1776,8 @@ async def get_external_subnets(
     "/{space}/blocks/{block}/externals/{external}/subnets",
     summary = "Create External Network Subnet",
     response_model = ExtSubnetExpand,
-    status_code = 201
+    status_code = 201,
+    dependencies = [Depends(requires(Permission.EXTERNALS_CREATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -2076,62 +1788,48 @@ async def create_external_subnet(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target External Network"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Create a Subnet within the target External Network with the following information:
 
     - **name**: Name of the subnet
-    - **desc**: Description (optional)
+    - **desc**: Description of the subnet
     - **size**: Network mask bits
     - **cidr**: Specific CIDR of the subnet (alternative to size)
+    - **pool**: Whether every address can be assigned to an endpoint, including the network and broadcast addresses (default false)
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    EXTSUBNET_NAME.validate(req.name)
 
-    if not re.match(EXTSUBNET_NAME_REGEX, req.name, re.IGNORECASE):
-        raise HTTPException(status_code=400, detail="External subnet name can be a maximum of 64 characters and may contain alphanumerics, underscores, hypens, and periods.")
+    EXTSUBNET_DESC.validate(req.desc)
 
-    if not re.match(EXTSUBNET_DESC_REGEX, req.desc, re.IGNORECASE):
-        raise HTTPException(status_code=400, detail="External subnet description can be a maximum of 128 characters and may contain alphanumerics, spaces, underscores, hypens, slashes, and periods.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    target_external = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
 
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    target_external = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_external:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-
-    if req.name in [x['name'] for x in target_external['subnets']]:
+    if req.name.lower() in [x['name'].lower() for x in target_external['subnets']]:
         raise HTTPException(status_code=400, detail="Subnet name already exists in external network.")
 
     subnet_cidrs = [s['cidr'] for s in target_external['subnets']]
 
     external_set = IPSet([target_external['cidr']])
     subnet_set = IPSet(subnet_cidrs)
-    available_set = external_set ^ subnet_set
+    available_set = external_set - subnet_set
 
     if req.cidr is not None:
         try:
             next_cidr = IPNetwork(req.cidr)
-        except:
+        except Exception:
             raise HTTPException(status_code=400, detail="Invalid CIDR, please ensure CIDR is in valid IPv4 CIDR notation (x.x.x.x/x).")
-        
+
         if str(next_cidr.cidr) != req.cidr:
-            raise HTTPException(status_code=400, detail="External subnet CIDR invalid, should be {}".format(IPNetwork(req.cidr).cidr))
+            raise HTTPException(status_code=400, detail=f"External subnet CIDR invalid, should be {IPNetwork(req.cidr).cidr}")
 
         if IPNetwork(req.cidr) not in IPNetwork(target_external['cidr']):
             raise HTTPException(status_code=400, detail="External subnet CIDR not within external network CIDR.")
@@ -2139,23 +1837,22 @@ async def create_external_subnet(
         if next_cidr not in available_set:
             raise HTTPException(status_code=409, detail="Requested subnet CIDR overlaps existing subnet(s).")
     else:
-        available_subnet = next((net for net in list(available_set.iter_cidrs()) if net.prefixlen <= req.size), None)
+        next_cidr = next_available_cidr(sorted_cidrs(available_set), req.size)
 
-        if not available_subnet:
-            raise HTTPException(status_code=500, detail="Subnet of requested size unavailable in target external network.")
-
-        next_cidr = list(available_subnet.subnet(req.size))[0]
+        if not next_cidr:
+            raise HTTPException(status_code=409, detail="Subnet of requested size unavailable in target external network.")
 
     new_subnet = {
         "name": req.name,
         "desc": req.desc,
         "cidr": str(next_cidr),
+        "pool": req.pool,
         "endpoints": []
     }
 
     target_external['subnets'].append(jsonable_encoder(new_subnet))
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     new_subnet['space'] = target_space['name']
     new_subnet['block'] = target_block['name']
@@ -2167,45 +1864,30 @@ async def create_external_subnet(
     "/{space}/blocks/{block}/externals/{external}/subnets/{subnet}",
     summary = "Get External Network Subnet",
     response_model = ExtSubnet,
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_READ))]
 )
 async def get_external_subnet(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target external network"),
     subnet: str = Path(..., description="Name of the target external subnet"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Get the details of a specific External Subnet.
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    target_ext_network = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
 
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    target_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_ext_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-
-    target_ext_subnet = next((x for x in target_ext_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not target_ext_subnet:
-        raise HTTPException(status_code=400, detail="Invalid external subnet name.")
+    target_ext_subnet = target_item(target_ext_network['subnets'], subnet, "External Subnet", "Invalid external subnet name.")
 
     return target_ext_subnet
 
@@ -2213,7 +1895,8 @@ async def get_external_subnet(
     "/{space}/blocks/{block}/externals/{external}/subnets/{subnet}",
     summary = "Update External Subnet Details",
     response_model = ExtSubnet,
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_UPDATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -2225,9 +1908,8 @@ async def update_ext_subnet(
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target External Network"),
     subnet: str = Path(..., description="Name of the target external subnet"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Update an External Subnet with a JSON patch:
@@ -2241,50 +1923,58 @@ async def update_ext_subnet(
     - **/name**
     - **/desc**
     - **/cidr**
+    - **/pool**
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="This API is admin restricted.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    update_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(update_space['blocks'], block, "Block", "Invalid block name.")
+    external_network = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
+    subnet_index = target_index(external_network['subnets'], subnet, "External Subnet", rename=renames_only(updates))
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-        update_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in update_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    external_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not external_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-    
-    update_ext_subnet = next((x for x in external_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not update_ext_subnet:
+    if subnet_index is None:
         raise HTTPException(status_code=400, detail="Invalid external subnet name.")
+
+    update_ext_subnet = external_network['subnets'][subnet_index]
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
-        raise HTTPException(status_code=500, detail="Invalid JSON patch, please review and try again.")
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
+        raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_ext_subnet_patch(patch, space, block, external, subnet, tenant_id))
+    current_cidr = update_ext_subnet['cidr']
+    current_pool = update_ext_subnet.get('pool', False)
+
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_SUBNET_PATCH_RULES, external_network, subnet_index))
     scrubbed_patch.apply(update_ext_subnet, in_place=True)
 
-    await cosmos_replace(target_space, update_space)
+    updated_cidr = update_ext_subnet['cidr']
+    updated_pool = update_ext_subnet.get('pool', False)
+
+    # Checked against the patched subnet, as a new CIDR and a new pool setting in the same patch decide together
+    # which addresses its endpoints can use
+    if updated_cidr != current_cidr or updated_pool != current_pool:
+        stranded = reserved_address_endpoints(update_ext_subnet['endpoints'], updated_cidr, pool=updated_pool)
+
+        if stranded:
+            names = quoted_names(endpoint['name'] for endpoint in stranded)
+
+            if current_pool and not updated_pool:
+                raise HTTPException(status_code=400, detail=f"Pool can't be turned off while these Endpoints use the External Subnet's network or broadcast address: {names}.")
+
+            raise HTTPException(status_code=400, detail=f"Updated CIDR would put these Endpoints on the External Subnet's network or broadcast address, which only a pool can use: {names}.")
+
+    await cosmos_replace(stored_space, update_space)
 
     return update_ext_subnet
 
 @router.delete(
     "/{space}/blocks/{block}/externals/{external}/subnets/{subnet}",
     summary = "Remove External Network Subnet",
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_DELETE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -2295,36 +1985,21 @@ async def delete_external_subnet(
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target external network"),
     subnet: str = Path(..., description="Name of the target external subnet"),
-    force: Optional[bool] = Query(False, description="Forcefully delete an External Network with existing Subnets"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    force: bool | None = Query(False, description="Forcefully delete an External Network with existing Subnets"),
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Remove a specific Subnet currently associated to the target External Network
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = named_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    target_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_ext_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-
-    index = next((i for i, item in enumerate(target_ext_network['subnets']) if item['name'] == subnet), None)
+    target_block = named_item(target_space['blocks'], block, "Block", "Invalid block name.")
+    target_ext_network = named_item(target_block['externals'], external, "External Network", "Invalid external network name.")
+    index = named_index(target_ext_network['subnets'], subnet, "External Subnet")
 
     if index is not None:
         if not force:
@@ -2335,53 +2010,38 @@ async def delete_external_subnet(
     else:
         raise HTTPException(status_code=400, detail="Invalid external subnet name.")
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return PlainTextResponse(status_code=status.HTTP_200_OK)
 
 @router.get(
     "/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints",
     summary = "List External Network Subnet Endpoints",
-    response_model = List[ExtEndpoint],
-    status_code = 200
+    response_model = list[ExtEndpoint],
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_READ))]
 )
 async def get_external_subnet_endpoints(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target External Network"),
     subnet: str = Path(..., description="Name of the target External Network Subnet"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Get a list of Endpoints which are currently associated to the target External Network Subnet.
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    target_ext_network = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
 
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-    
-    target_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_ext_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-
-    target_ext_subnet = next((x for x in target_ext_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not target_ext_subnet:
-        raise HTTPException(status_code=400, detail="Invalid external network subnet name.")
+    target_ext_subnet = target_item(target_ext_network['subnets'], subnet, "External Subnet", "Invalid external network subnet name.")
 
     return target_ext_subnet['endpoints']
 
@@ -2389,7 +2049,8 @@ async def get_external_subnet_endpoints(
     "/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints",
     summary = "Add External Network Subnet Endpoint",
     response_model = ExtEndpoint,
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_CREATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -2401,9 +2062,8 @@ async def create_external_subnet_endpoint(
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target External Network"),
     subnet: str = Path(..., description="Name of the target External Network Subnet"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Create an Endpoint within the target External Network Subnet with the following information:
@@ -2413,30 +2073,15 @@ async def create_external_subnet_endpoint(
     - **ip**: IP Address of the endpoint or NONE to automatically assign the next available IP address
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    target_ext_network = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
 
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    target_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_ext_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-
-    target_ext_subnet = next((x for x in target_ext_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not target_ext_subnet:
-        raise HTTPException(status_code=400, detail="Invalid external network subnet name.")
+    target_ext_subnet = target_item(target_ext_network['subnets'], subnet, "External Subnet", "Invalid external network subnet name.")
 
     endpoint_names = list(map(lambda x: x['name'].lower(), target_ext_subnet['endpoints']))
     endpoint_name_overlap = endpoint.name.lower() in endpoint_names
@@ -2444,61 +2089,62 @@ async def create_external_subnet_endpoint(
     if endpoint_name_overlap:
         raise HTTPException(status_code=400, detail="Target endpoint name overlaps existing endpoint name.")
 
-    if not re.match(EXTENDPOINT_NAME_REGEX, endpoint.name, re.IGNORECASE):
-        raise HTTPException(status_code=400, detail="Endpoint names can be a maximum of 32 characters and may contain alphanumerics, underscores, hypens, and periods.")
+    EXTENDPOINT_NAME.validate(endpoint.name)
 
-    if not re.match(EXTENDPOINT_DESC_REGEX, endpoint.desc, re.IGNORECASE):
-        raise HTTPException(status_code=400, detail="Endpoint descriptions can be a maximum of 64 characters and may contain alphanumerics, spaces, underscores, hypens, slashes, and periods.")
+    EXTENDPOINT_DESC.validate(endpoint.desc)
 
     subnet_network = IPNetwork(target_ext_subnet['cidr'])
-    subnet_hosts_count = len(list(subnet_network.iter_hosts()))
-
-    if len(target_ext_subnet['endpoints']) >= subnet_hosts_count:
-        raise HTTPException(status_code=400, detail="External subnet has reached maximum available host addresses.")
 
     endpoint_addr_list = list(map(lambda x: x['ip'], target_ext_subnet['endpoints']))
     endpoint_addr_set = IPSet(endpoint_addr_list)
 
     if endpoint.ip is not None:
-        if (endpoint_addr_set & IPSet([IPAddress(endpoint.ip)])):
+        if IPAddress(endpoint.ip) in endpoint_addr_set:
             raise HTTPException(status_code=400, detail="Target endpoint IP address overlaps existing endpoint IP address.")
 
     if endpoint.ip is not None:
         if not IPSet([endpoint.ip]).issubset(IPNetwork(target_ext_subnet['cidr'])):
             raise HTTPException(status_code=400, detail="Target endpoint IP address outside the external subnet CIDR.")
 
+    pool = target_ext_subnet.get('pool', False)
+
+    if endpoint.ip is not None:
+        if IPAddress(endpoint.ip) not in assignable_addresses(subnet_network, pool=pool):
+            raise HTTPException(status_code=400, detail="Target endpoint IP address is the External Subnet's network or broadcast address, which only a pool can use.")
+
     if endpoint.ip is None:
-        available_set = endpoint_addr_set ^ IPSet(subnet_network.iter_hosts())
-        available_block = next((net for net in list(available_set.iter_cidrs()) if net.prefixlen <= 32), None)
-        next_ip = list(available_block.subnet(32))[0]
-        endpoint_addr_set.add(next_ip)
-        endpoint.ip = str(next_ip.ip)
+        next_ip = next(iter_free_addresses(subnet_network, endpoint_addr_set, pool=pool), None)
+
+        if next_ip is None:
+            raise HTTPException(status_code=400, detail="External Subnet has no free addresses left to assign.")
+
+        endpoint.ip = str(next_ip)
 
     target_ext_subnet['endpoints'].append(jsonable_encoder(endpoint))
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return endpoint
 
 @router.put(
     "/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints",
     summary = "Replace External Network Subnet Endpoints",
-    response_model = List[ExtEndpoint],
-    status_code = 200
+    response_model = list[ExtEndpoint],
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_UPDATE))]
 )
 @cosmos_retry(
     max_retry = 5,
     error_msg = "Error updating external network subnet endpoints, please try again."
 )
 async def update_external_subnet_enpoints(
-    endpoints: List[ExtEndpointReq],
+    endpoints: list[ExtEndpointReq],
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target External Network"),
     subnet: str = Path(..., description="Name of the target External Network Subnet"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Replace the list of Endpoints currently associated to the target External Network Subnet with the following information:
@@ -2512,65 +2158,38 @@ async def update_external_subnet_enpoints(
     - **ip**: IP Address of the endpoint or NONE to automatically assign the next available IP address
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
-
-    endpoint_names = list(map(lambda x: x.name, endpoints))
+    # Names are matched ignoring case, so two that differ only in case aren't unique
+    endpoint_names = [x.name.lower() for x in endpoints]
     unique_endpoint_names = len(set(endpoint_names)) == len(endpoint_names)
 
     if not unique_endpoint_names:
         raise HTTPException(status_code=400, detail="List cannot contain duplicate endpoint names.")
 
-    invalid_names = []
-    invalid_descs = []
+    # Every name before any description, so a list with both kinds of error reports the names
+    for endpoint in endpoints:
+        EXTENDPOINT_NAME.validate(endpoint.name)
 
     for endpoint in endpoints:
-        if not re.match(EXTENDPOINT_NAME_REGEX, endpoint.name, re.IGNORECASE):
-            invalid_names.append(endpoint['name'])
+        EXTENDPOINT_DESC.validate(endpoint.desc)
 
-        if not re.match(EXTENDPOINT_DESC_REGEX, endpoint.desc, re.IGNORECASE):
-            invalid_descs.append(endpoint['desc'])
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    if invalid_names:
-        raise HTTPException(status_code=400, detail="Endpoint names can be a maximum of 32 characters and may contain alphanumerics, underscores, hypens, and periods.")
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    if invalid_descs:
-        raise HTTPException(status_code=400, detail="Endpoint descriptions can be a maximum of 64 characters and may contain alphanumerics, spaces, underscores, hypens, slashes, and periods.")
+    target_ext_network = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    target_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_ext_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-
-    target_ext_subnet = next((x for x in target_ext_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not target_ext_subnet:
-        raise HTTPException(status_code=400, detail="Invalid external network subnet name.")
+    target_ext_subnet = target_item(target_ext_network['subnets'], subnet, "External Subnet", "Invalid external network subnet name.")
 
     subnet_network = IPNetwork(target_ext_subnet['cidr'])
-    subnet_hosts_count = len(list(subnet_network.iter_hosts()))
-
-    if subnet_hosts_count < len(endpoints):
-        raise HTTPException(status_code=400, detail="Number of endpoints exceeds available host addresses in subnet.")
 
     endpoint_addr_overlap = False
     endpoint_addr_set = IPSet([])
 
     for endpoint in endpoints:
         if endpoint.ip is not None:
-            if not (endpoint_addr_set & IPSet([IPAddress(endpoint.ip)])):
+            if IPAddress(endpoint.ip) not in endpoint_addr_set:
                 endpoint_addr_set.add(IPAddress(endpoint.ip))
             else:
                 endpoint_addr_overlap = True
@@ -2583,24 +2202,37 @@ async def update_external_subnet_enpoints(
     if not endpoint_addrs_in_subnet:
         raise HTTPException(status_code=400, detail="List contains endpoint IP addresses outside the subnet CIDR.")
 
+    pool = target_ext_subnet.get('pool', False)
+    assignable = assignable_addresses(subnet_network, pool=pool)
+    reserved = [endpoint for endpoint in endpoints if endpoint.ip is not None and IPAddress(endpoint.ip) not in assignable]
+
+    if reserved:
+        raise HTTPException(status_code=400, detail=f"List puts these endpoints on the External Subnet's network or broadcast address, which only a pool can use: {quoted_names(endpoint.name for endpoint in reserved)}.")
+
+    # Work out the free addresses once, after every explicit address is known, then hand them
+    # out lowest first
+    available_ips = iter_free_addresses(subnet_network, endpoint_addr_set, pool=pool)
+
     for endpoint in endpoints:
         if endpoint.ip is None:
-            available_set = endpoint_addr_set ^ IPSet(subnet_network.iter_hosts())
-            available_block = next((net for net in list(available_set.iter_cidrs()) if net.prefixlen <= 32), None)
-            next_ip = list(available_block.subnet(32))[0]
-            endpoint_addr_set.add(next_ip)
-            endpoint.ip = str(next_ip.ip)
+            next_ip = next(available_ips, None)
+
+            if next_ip is None:
+                raise HTTPException(status_code=400, detail="Number of endpoints exceeds the free addresses in the External Subnet.")
+
+            endpoint.ip = str(next_ip)
 
     target_ext_subnet['endpoints'] = jsonable_encoder(endpoints)
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return target_ext_subnet['endpoints']
 
 @router.delete(
     "/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints",
     summary = "Remove External Network Subnet Endpoints",
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_DELETE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -2612,9 +2244,8 @@ async def delete_external_subnet_endpoints(
     block: str = Path(..., description="Name of the target Block"),
     external: str = Path(..., description="Name of the target External Network"),
     subnet: str = Path(..., description="Name of the target External Network Subnet"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Remove one or more Endpopints currently associated to the target External Network Subnet with the following information:
@@ -2622,50 +2253,45 @@ async def delete_external_subnet_endpoints(
     - **[&lt;str&gt;]**: Array of Endpoint Names
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = named_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = named_item(target_space['blocks'], block, "Block", "Invalid block name.")
+    target_ext_network = named_item(target_block['externals'], external, "External Network", "Invalid external network name.")
+    target_ext_subnet = named_item(target_ext_network['subnets'], subnet, "External Subnet", "Invalid external network subnet name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-    
-    target_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_ext_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-    
-    target_ext_subnet = next((x for x in target_ext_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not target_ext_subnet:
-        raise HTTPException(status_code=400, detail="Invalid external network subnet name.")
-
-    unique_ext_nets = len(set(req)) == len(req)
+    # Names are matched ignoring case, so two that differ only in case name the same endpoint
+    unique_ext_nets = len({name.lower() for name in req}) == len(req)
 
     if not unique_ext_nets:
         raise HTTPException(status_code=400, detail="List contains one or more duplicate endpoint names.")
 
+    # Each endpoint's index by its lowercased name, built once so a long list isn't scanned for every name
+    positions = {}
+
+    for i, endpoint in enumerate(target_ext_subnet['endpoints']):
+        positions.setdefault(endpoint['name'].lower(), []).append(i)
+
+    indexes = []
     invalid_ext_nets = []
 
     for name in req:
-        index = next((i for i, item in enumerate(target_ext_subnet['endpoints']) if item['name'] == name), None)
+        index = single_index(positions.get(name.lower(), []), name, "endpoint")
 
         if index is not None:
-            del target_ext_subnet['endpoints'][index]
+            indexes.append(index)
         else:
             invalid_ext_nets.append(name)
 
     if invalid_ext_nets:
-        raise HTTPException(status_code=400, detail="Invalid endpoint name(s): {}.".format(invalid_ext_nets))
+        raise HTTPException(status_code=400, detail=f"Invalid endpoint name(s): {invalid_ext_nets}.")
 
-    await cosmos_replace(space_query[0], target_space)
+    # Deleted from the end, so each index still points at the endpoint it was found for
+    for index in sorted(indexes, reverse=True):
+        del target_ext_subnet['endpoints'][index]
+
+    await cosmos_replace(stored_space, target_space)
 
     return PlainTextResponse(status_code=status.HTTP_200_OK)
 
@@ -2673,7 +2299,8 @@ async def delete_external_subnet_endpoints(
     "/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints/{endpoint}",
     summary = "Get External Network Subnet Endpoint",
     response_model = ExtEndpoint,
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_READ))]
 )
 async def get_external_subnet_endpoint(
     space: str = Path(..., description="Name of the target Space"),
@@ -2681,43 +2308,24 @@ async def get_external_subnet_endpoint(
     external: str = Path(..., description="Name of the target external network"),
     subnet: str = Path(..., description="Name of the target external subnet"),
     endpoint: str = Path(..., description="Name of the target external subnet endpoint"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Get the details of a specific External Subnet Endpoint.
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    target_ext_network = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
 
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
+    target_ext_subnet = target_item(target_ext_network['subnets'], subnet, "External Subnet", "Invalid external subnet name.")
 
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    target_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_ext_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-
-    target_ext_subnet = next((x for x in target_ext_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not target_ext_subnet:
-        raise HTTPException(status_code=400, detail="Invalid external subnet name.")
-    
-    target_ext_endpoint = next((x for x in target_ext_subnet['endpoints'] if x['name'].lower() == endpoint.lower()), None)
-
-    if not target_ext_endpoint:
-        raise HTTPException(status_code=400, detail="Invalid external subnet endpoint name.")
+    target_ext_endpoint = target_item(target_ext_subnet['endpoints'], endpoint, "endpoint", "Invalid external subnet endpoint name.")
 
     return target_ext_endpoint
 
@@ -2725,7 +2333,8 @@ async def get_external_subnet_endpoint(
     "/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints/{endpoint}",
     summary = "Update External Endpoint Details",
     response_model = ExtEndpoint,
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_UPDATE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -2738,9 +2347,8 @@ async def update_ext_endpoint(
     external: str = Path(..., description="Name of the target External Network"),
     subnet: str = Path(..., description="Name of the target external subnet"),
     endpoint: str = Path(..., description="Name of the target external subnet endpoint"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Update an External Endpoint with a JSON patch:
@@ -2756,53 +2364,37 @@ async def update_ext_endpoint(
     - **/ip**
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="This API is admin restricted.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    update_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    target_block = target_item(update_space['blocks'], block, "Block", "Invalid block name.")
+    external_network = target_item(target_block['externals'], external, "External Network", "Invalid external network name.")
+    external_subnet = target_item(external_network['subnets'], subnet, "External Subnet", "Invalid external subnet name.")
+    endpoint_index = target_index(external_subnet['endpoints'], endpoint, "endpoint", rename=renames_only(updates))
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-        update_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in update_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    external_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not external_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-    
-    external_subnet = next((x for x in external_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not external_subnet:
-        raise HTTPException(status_code=400, detail="Invalid external subnet name.")
-
-    update_ext_endpoint = next((x for x in external_subnet['endpoints'] if x['name'].lower() == endpoint.lower()), None)
-
-    if not update_ext_endpoint:
+    if endpoint_index is None:
         raise HTTPException(status_code=400, detail="Invalid external endpoint name.")
+
+    update_ext_endpoint = external_subnet['endpoints'][endpoint_index]
 
     try:
         patch = jsonpatch.JsonPatch([x.model_dump() for x in updates])
-    except jsonpatch.InvalidJsonPatch:
-        raise HTTPException(status_code=500, detail="Invalid JSON patch, please review and try again.")
+    except (jsonpatch.InvalidJsonPatch, jsonpatch.JsonPointerException):
+        raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    scrubbed_patch = jsonpatch.JsonPatch(await scrub_ext_endpoint_patch(patch, space, block, external, subnet, endpoint, tenant_id))
+    scrubbed_patch = jsonpatch.JsonPatch(await scrub_patch(patch, EXT_ENDPOINT_PATCH_RULES, external_subnet, endpoint_index))
     scrubbed_patch.apply(update_ext_endpoint, in_place=True)
 
-    await cosmos_replace(target_space, update_space)
+    await cosmos_replace(stored_space, update_space)
 
     return update_ext_endpoint
 
 @router.delete(
     "/{space}/blocks/{block}/externals/{external}/subnets/{subnet}/endpoints/{endpoint}",
     summary = "Remove External Network Subnet Endpoint",
-    status_code = 200
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXTERNALS_DELETE))]
 )
 @cosmos_retry(
     max_retry = 5,
@@ -2814,96 +2406,68 @@ async def delete_external_subnet_endpoint(
     external: str = Path(..., description="Name of the target external network"),
     subnet: str = Path(..., description="Name of the target external subnet"),
     endpoint: str = Path(..., description="Name of the target external subnet endpoint"),
-    authorization: str = Header(None, description="Azure Bearer token"),
-    tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Remove a specific Endpoint currently associated to the target External Network Subnet
     """
 
-    if not is_admin:
-        raise HTTPException(status_code=403, detail="API restricted to admins.")
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = named_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
-
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    target_ext_network = next((x for x in target_block['externals'] if x['name'].lower() == external.lower()), None)
-
-    if not target_ext_network:
-        raise HTTPException(status_code=400, detail="Invalid external network name.")
-
-    target_ext_subnet = next((x for x in target_ext_network['subnets'] if x['name'].lower() == subnet.lower()), None)
-
-    if not target_ext_subnet:
-        raise HTTPException(status_code=400, detail="Invalid external subnet name.")
-
-    index = next((i for i, item in enumerate(target_ext_subnet['endpoints']) if item['name'] == endpoint), None)
+    target_block = named_item(target_space['blocks'], block, "Block", "Invalid block name.")
+    target_ext_network = named_item(target_block['externals'], external, "External Network", "Invalid external network name.")
+    target_ext_subnet = named_item(target_ext_network['subnets'], subnet, "External Subnet", "Invalid external subnet name.")
+    index = named_index(target_ext_subnet['endpoints'], endpoint, "endpoint")
 
     if index is not None:
         del target_ext_subnet['endpoints'][index]
     else:
         raise HTTPException(status_code=400, detail="Invalid endpoint name.")
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return PlainTextResponse(status_code=status.HTTP_200_OK)
 
 @router.get(
     "/{space}/blocks/{block}/reservations",
     summary = "Get Block Reservations",
-    response_model = List[ReservationExpand],
+    response_model = list[ReservationExpand],
     status_code = 200
 )
 async def get_block_reservations(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     settled: bool = Query(False, description="Include settled reservations."),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    grants: Grants = Depends(get_grants)
 ):
     """
     Get a list of CIDR Reservations for the target Block.
+
+    Unless you can see every user's Reservations, those created by other users are included only while pending, and without their ID or description.
     """
 
-    user_assertion = authorization.split(' ')[1]
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
     if settled:
         reservations = target_block['resv']
     else:
-        reservations = [r for r in target_block['resv'] if not r['settledOn']]
+        reservations = [r for r in target_block['resv'] if not r['settledAt']]
 
     for resv in reservations:
         resv['space'] = target_space['name']
         resv['block'] = target_block['name']
 
-    if not is_admin:
-        user_name = get_username_from_jwt(user_assertion)
-        return list(filter(lambda x: x['createdBy'] == user_name, reservations))
-    else:
-        return reservations
+    return visible_reservations(reservations, grants, get_username_from_jwt(token))
 
 @router.post(
     "/{space}/blocks/{block}/reservations",
@@ -2919,21 +2483,23 @@ async def create_block_reservation(
     req: BlockCIDRReq,
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id)
 ):
     """
     Create a CIDR Reservation for the target Block with the following information:
 
     - **size**: Network mask bits
-    - **cidr**: Specific CIDR to reserve (alternative to 'size')
+    - **cidr**: Specific CIDR to reserve (alternative to 'size'), which must be a network address (e.g. 10.1.0.0/24, not 10.1.0.1/24)
     - **desc**: Description (optional)
-    - **reverse_search**:
+    - **reverseSearch**:
         - **true**: New networks will be created as close to the <u>end</u> of the block as possible
         - **false (default)**: New networks will be created as close to the <u>beginning</u> of the block as possible
-    - **smallest_cidr**:
+    - **smallestCidr**:
         - **true**: New networks will be created using the smallest possible available block (e.g. it will not break up large CIDR blocks when possible)
         - **false (default)**: New networks will be created using the first available block, regardless of size
+
+    `reverse_search` and `smallest_cidr` are also accepted, but are deprecated and will be removed in v5.0.0.
 
     ### <u>Usage Examples</u>
 
@@ -2952,7 +2518,7 @@ async def create_block_reservation(
     {
         "size": 24,
         "desc": "New CIDR for Business Unit 1",
-        "reverse_search": true
+        "reverseSearch": true
     }
     ```
 
@@ -2962,8 +2528,8 @@ async def create_block_reservation(
     {
         "size": 24,
         "desc": "New CIDR for Business Unit 1",
-        "reverse_search": true,
-        "smallest_cidr": true
+        "reverseSearch": true,
+        "smallestCidr": true
     }
     ```
 
@@ -2972,90 +2538,60 @@ async def create_block_reservation(
     ```json
     {
         "cidr": "10.0.100.0/24",
-        "desc" "New CIDR for Business Unit 1"
+        "desc": "New CIDR for Business Unit 1"
     }
     ```
     """
 
-    user_assertion = authorization.split(' ')[1]
-    decoded = jwt.decode(user_assertion, options={"verify_signature": False})
+    RESERVATION_DESC.validate(req.desc, required=False)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
+    # Reservations are allocations, so occupancy needs every network or IPAM can hand out a CIDR that
+    # overlaps a network the caller cannot see.
+    net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
 
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
-
-    net_list = await get_network(authorization, True)
-
-    block_all_cidrs = []
-
-    for v in target_block['vnets']:
-        target = next((x for x in net_list if x['id'].lower() == v['id'].lower()), None)
-        prefixes = list(filter(lambda x: IPNetwork(x) in IPNetwork(target_block['cidr']), target['prefixes'])) if target else []
-        block_all_cidrs += prefixes
-
-    for r in (r for r in target_block['resv'] if not r['settledOn']):
-        block_all_cidrs.append(r['cidr'])
-
-    for e in (e for e in target_block['externals']):
-        block_all_cidrs.append(e['cidr'])
-
-    block_set = IPSet([target_block['cidr']])
-    reserved_set = IPSet(block_all_cidrs)
-    available_set = block_set ^ reserved_set
+    available_set = free_block_space(target_block, net_list)
 
     next_cidr = None
 
     if req.cidr is not None:
         try:
             next_cidr = IPNetwork(req.cidr)
-        except:
+        except Exception:
             raise HTTPException(status_code=400, detail="Invalid network CIDR format.")
+
+        if str(next_cidr.cidr) != req.cidr:
+            raise HTTPException(status_code=400, detail=f"Reservation CIDR invalid, should be {next_cidr.cidr}")
 
         if IPNetwork(req.cidr) not in available_set:
             raise HTTPException(status_code=409, detail="Requested CIDR overlaps existing network(s).")
     else:
-        available_slicer = slice(None, None, -1) if req.reverse_search else slice(None)
-        next_selector = -1 if req.reverse_search else 0
+        next_cidr = next_available_cidr(sorted_cidrs(available_set), req.size, reverse=req.reverseSearch, smallest=req.smallestCidr)
 
-        if req.smallest_cidr:
-            cidr_list = list(filter(lambda x: x.prefixlen <= req.size, available_set.iter_cidrs()[available_slicer]))
-            min_mask = max(map(lambda x: x.prefixlen, cidr_list))
-            available_block = next((net for net in list(filter(lambda network: network.prefixlen == min_mask, cidr_list))), None)
-        else:
-            available_block = next((net for net in list(available_set.iter_cidrs())[available_slicer] if net.prefixlen <= req.size), None)
+        if not next_cidr:
+            raise HTTPException(status_code=409, detail="Network of requested size unavailable in target block.")
 
-        if not available_block:
-            raise HTTPException(status_code=500, detail="Network of requested size unavailable in target block.")
-
-        next_cidr = list(available_block.subnet(req.size))[next_selector]
-
-    if "preferred_username" in decoded:
-        creator_id = decoded["preferred_username"]
-    else:
-        creator_id = f"spn:{decoded['oid']}"
+    creator_id = get_username_from_jwt(token)
 
     new_cidr = {
         "id": shortuuid.uuid(),
         "cidr": str(next_cidr),
         "desc": req.desc,
-        "createdOn": time.time(),
+        "createdAt": timestamp_now(),
         "createdBy": creator_id,
-        "settledOn": None,
+        "settledAt": None,
         "settledBy": None,
         "status": "wait"
     }
 
     target_block['resv'].append(new_cidr)
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     new_cidr['space'] = target_space['name']
     new_cidr['block'] = target_block['name']
@@ -3075,9 +2611,9 @@ async def delete_block_reservations(
     req: DeleteResvReq,
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    grants: Grants = Depends(get_grants)
 ):
     """
     Remove one or more CIDR Reservations for the target Block.
@@ -3085,20 +2621,13 @@ async def delete_block_reservations(
     - **[&lt;str&gt;]**: Array of CIDR Reservation ID's
     """
 
-    user_assertion = authorization.split(' ')[1]
-    user_name = get_username_from_jwt(user_assertion)
+    user_name = get_username_from_jwt(token)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = named_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
+    target_block = named_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
     unique_ids = len(set(req)) == len(req)
 
@@ -3111,28 +2640,28 @@ async def delete_block_reservations(
     if not ids_exist:
         raise HTTPException(status_code=400, detail="List contains one or more invalid id's.")
 
-    # settled_reservations = list(o['id'] for o in target_block['resv'] if o['settledOn'])
+    # settled_reservations = list(o['id'] for o in target_block['resv'] if o['settledAt'])
     # contains_settled = all(elem in settled_reservations for elem in req)
 
     # if contains_settled:
     #     raise HTTPException(status_code=400, detail="List contains one or more settled reservations.")
 
-    if not is_admin:
+    if not grants.can(Permission.RESERVATIONS_DELETE_ALL):
         not_owned = list(filter(lambda x: x['id'] in req and x['createdBy'] != user_name, target_block['resv']))
 
         if not_owned:
             raise HTTPException(status_code=403, detail="Users can only delete their own reservations.")
 
-    filtered_req = [r['id'] for r in target_block['resv'] if not r['settledOn'] if r['id'] in req]
+    filtered_req = [r['id'] for r in target_block['resv'] if not r['settledAt'] if r['id'] in req]
 
     for id in filtered_req:
         index = next((i for i, item in enumerate(target_block['resv']) if item['id'] == id), None)
         # del target_block['resv'][index]
-        target_block['resv'][index]['settledOn'] = time.time()
+        target_block['resv'][index]['settledAt'] = timestamp_now()
         target_block['resv'][index]['settledBy'] = user_name
-        target_block['resv'][index]['status'] = "cancelledByUser"
+        target_block['resv'][index]['status'] = "canceledByUser"
 
-    await cosmos_replace(space_query[0], target_space)
+    await cosmos_replace(stored_space, target_space)
 
     return PlainTextResponse(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -3142,31 +2671,24 @@ async def delete_block_reservations(
     response_model = ReservationExpand,
     status_code = 200
 )
-async def get_block_reservations(
+async def get_block_reservation(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     reservation: str = Path(..., description="ID of the target Reservation"),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    grants: Grants = Depends(get_grants)
 ):
     """
     Get the details of a specific CIDR Reservation.
     """
 
-    user_assertion = authorization.split(' ')[1]
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
     target_reservation = next((x for x in target_block['resv'] if x['id'] == reservation), None)
 
@@ -3176,8 +2698,8 @@ async def get_block_reservations(
     target_reservation['space'] = target_space['name']
     target_reservation['block'] = target_block['name']
 
-    if not is_admin:
-        user_name = get_username_from_jwt(user_assertion)
+    if not grants.can(Permission.RESERVATIONS_READ_ALL):
+        user_name = get_username_from_jwt(token)
 
         if target_reservation['createdBy'] == user_name:
             return target_reservation
@@ -3195,47 +2717,40 @@ async def get_block_reservations(
     max_retry = 5,
     error_msg = "Error removing reservation, please try again."
 )
-async def delete_block_reservations(
+async def delete_block_reservation(
     space: str = Path(..., description="Name of the target Space"),
     block: str = Path(..., description="Name of the target Block"),
     reservation: str = Path(..., description="ID of the target Reservation"),
-    authorization: str = Header(None, description="Azure Bearer token"),
+    token: str = Depends(get_token_auth_header),
     tenant_id: str = Depends(get_tenant_id),
-    is_admin: str = Depends(get_admin)
+    grants: Grants = Depends(get_grants)
 ):
     """
     Remove a specific CIDR Reservation.
     """
 
-    user_assertion = authorization.split(' ')[1]
-    user_name = get_username_from_jwt(user_assertion)
+    user_name = get_username_from_jwt(token)
 
-    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER('{}')".format(space), tenant_id)
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = named_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-    try:
-        target_space = copy.deepcopy(space_query[0])
-    except:
-        raise HTTPException(status_code=400, detail="Invalid space name.")
-
-    target_block = next((x for x in target_space['blocks'] if x['name'].lower() == block.lower()), None)
-
-    if not target_block:
-        raise HTTPException(status_code=400, detail="Invalid block name.")
+    target_block = named_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
     target_reservation = next((x for x in target_block['resv'] if x['id'] == reservation), None)
 
     if not target_reservation:
         raise HTTPException(status_code=400, detail="Invalid reservation ID.")
 
-    if not is_admin:
+    if not grants.can(Permission.RESERVATIONS_DELETE_ALL):
         if target_reservation['createdBy'] != user_name:
             raise HTTPException(status_code=403, detail="Users can only delete their own reservations.")
 
-    if not target_reservation['settledOn']:
-        target_reservation['settledOn'] = time.time()
+    if not target_reservation['settledAt']:
+        target_reservation['settledAt'] = timestamp_now()
         target_reservation['settledBy'] = user_name
-        target_reservation['status'] = "cancelledByUser"
+        target_reservation['status'] = "canceledByUser"
 
-        await cosmos_replace(space_query[0], target_space)
+        await cosmos_replace(stored_space, target_space)
 
     return PlainTextResponse(status_code=status.HTTP_204_NO_CONTENT)

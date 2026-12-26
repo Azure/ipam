@@ -47,6 +47,14 @@ param privateAcr bool = false
 @description('IPAM Resources')
 param resourceDetails resourceObject
 
+@description('Which resources to send logs and metrics to the workspace. migrate.ps1 turns off any that already sends them through another diagnostic setting, which Azure Monitor won\'t allow twice.')
+param diagnostics object = {
+  site: true
+  plan: true
+  cosmos: true
+  keyVault: true
+}
+
 // Log Analytics Workspace
 module logAnalyticsWorkspace './modules/logAnalyticsWorkspace.bicep' ={
   name: 'logAnalyticsWorkspaceModule'
@@ -58,21 +66,37 @@ module logAnalyticsWorkspace './modules/logAnalyticsWorkspace.bicep' ={
 }
 
 // Managed Identity
-resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2018-11-30' existing = {
+resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' existing = {
   name: resourceDetails.managedIdentity.managedIdentityName
   scope: resourceGroup(resourceDetails.managedIdentity.managedIdentityRG)
 }
 
-// Key Vault
+// Key Vault secret and role for the managed identity, given before the Key Vault switches to Azure RBAC
 module keyVault './modules/keyVault.bicep' = {
   name: 'keyVaultModule'
   scope: resourceGroup(resourceDetails.keyVault.keyVaultRG)
   params: {
-    location: location
     keyVaultName: resourceDetails.keyVault.keyVaultName
     identityPrincipalId:  managedIdentity.properties.principalId
     identityClientId:  managedIdentity.properties.clientId
     workspaceId: logAnalyticsWorkspace.outputs.workspaceId
+    deployDiagnostics: diagnostics.keyVault
+  }
+}
+
+// Key Vault switched from access policies to Azure RBAC, keeping every other setting. It waits for Cosmos DB too,
+// as access policies stop applying once it's done, so they stay in effect if either role can't be given.
+module keyVaultRbac './modules/keyVaultRbac.bicep' = {
+  name: 'keyVaultRbacModule'
+  scope: resourceGroup(resourceDetails.keyVault.keyVaultRG)
+  dependsOn: [
+    cosmos
+  ]
+  params: {
+    keyVaultName: keyVault.outputs.keyVaultName
+    location: keyVault.outputs.location
+    tags: keyVault.outputs.tags
+    properties: keyVault.outputs.properties
   }
 }
 
@@ -84,19 +108,29 @@ module cosmos './modules/cosmos.bicep' = {
     cosmosAccountName: resourceDetails.cosmosAccount.cosmosAccountName
     workspaceId: logAnalyticsWorkspace.outputs.workspaceId
     principalId: managedIdentity.properties.principalId
+    deployDiagnostics: diagnostics.cosmos
   }
 }
 
 // Container Registry
-resource containerRegistry 'Microsoft.ContainerRegistry/registries@2022-12-01' existing = if (privateAcr) {
+resource containerRegistry 'Microsoft.ContainerRegistry/registries@2025-04-01' existing = if (privateAcr) {
   name: resourceDetails.containerRegistry.containerRegistryName!
   scope: resourceGroup(resourceDetails.containerRegistry.containerRegistryRG!)
 }
 
-// App Service
+// The App Service as it stands, whose tags, identities and app settings the migration keeps
+resource existingAppService 'Microsoft.Web/sites@2025-03-01' existing = {
+  name: resourceDetails.appService.appServiceName
+  scope: resourceGroup(resourceDetails.appService.appServiceRG)
+}
+
+// App Service (its Key Vault references are resolved once the Key Vault uses Azure RBAC)
 module appService './modules/appService.bicep' = {
   scope: resourceGroup(resourceDetails.appService.appServiceRG)
   name: 'appServiceModule'
+  dependsOn: [
+    keyVaultRbac
+  ]
   params: {
     location: location
     azureCloud: azureCloud
@@ -111,6 +145,13 @@ module appService './modules/appService.bicep' = {
     workspaceId: logAnalyticsWorkspace.outputs.workspaceId
     privateAcr: privateAcr
     privateAcrUri: privateAcr ? containerRegistry!.properties.loginServer : ''
+    existingTags: existingAppService.?tags ?? {}
+    existingIdentity: existingAppService.?identity ?? {}
+    existingAppSettings: list('${existingAppService.id}/config/appsettings', '2025-03-01').properties
+    diagnostics: {
+      site: diagnostics.site
+      plan: diagnostics.plan
+    }
   }
 }
 

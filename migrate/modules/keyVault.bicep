@@ -1,44 +1,29 @@
 @description('KeyVault Name')
 param keyVaultName string
 
-@description('Deployment Location')
-param location string = resourceGroup().location
-
 @description('Managed Identity PrincipalId')
 param identityPrincipalId string
 
 @description('Managed Identity ClientId')
 param identityClientId string
 
-@description('AzureAD TenantId')
-param tenantId string = subscription().tenantId
-
 @description('Log Analytics Worskpace ID')
 param workspaceId string
+
+@description('Whether to send the Key Vault\'s logs and metrics to the workspace. Off when another diagnostic setting already does, which Azure Monitor won\'t allow twice.')
+param deployDiagnostics bool = true
 
 var keyVaultUser = '4633458b-17de-408a-b874-0445c86b69e6'
 var keyVaultUserId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultUser)
 var keyVaultUserRoleAssignmentId = guid(keyVaultUser, identityPrincipalId, keyVault.id)
 
-resource keyVault 'Microsoft.KeyVault/vaults@2021-11-01-preview' = {
+// The existing Key Vault is left as it is here. keyVaultRbac.bicep switches it to Azure RBAC once the
+// identity has its secret and role, carrying every other setting forward.
+resource keyVault 'Microsoft.KeyVault/vaults@2025-05-01' existing = {
   name: keyVaultName
-  location: location
-  properties: {
-    enablePurgeProtection: true
-    enableRbacAuthorization: true
-    tenantId: tenantId
-    sku: {
-      name: 'standard'
-      family: 'A'
-    }
-    networkAcls: {
-      defaultAction: 'Allow'
-      bypass: 'AzureServices'
-    }
-  }
 }
 
-resource identityId 'Microsoft.KeyVault/vaults/secrets@2021-11-01-preview' = {
+resource identityId 'Microsoft.KeyVault/vaults/secrets@2025-05-01' = {
   parent: keyVault
   name: 'IDENTITY-ID'
   properties: {
@@ -46,7 +31,7 @@ resource identityId 'Microsoft.KeyVault/vaults/secrets@2021-11-01-preview' = {
   }
 }
 
-resource diagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+resource diagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = if (deployDiagnostics) {
   name: 'diagSettings'
   scope: keyVault
   properties: {
@@ -74,7 +59,7 @@ resource diagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-pr
   }
 }
 
-resource keyVaultUserAssignment 'Microsoft.Authorization/roleAssignments@2020-04-01-preview' = {
+resource keyVaultUserAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: keyVaultUserRoleAssignmentId
   scope: keyVault
   properties: {
@@ -86,3 +71,8 @@ resource keyVaultUserAssignment 'Microsoft.Authorization/roleAssignments@2020-04
 
 output keyVaultName string = keyVault.name
 output keyVaultUri string = keyVault.properties.vaultUri
+
+// The Key Vault as it stands, which keyVaultRbac.bicep redeploys once the identity has its access
+output location string = keyVault.location
+output tags object = keyVault.tags ?? {}
+output properties object = keyVault.properties

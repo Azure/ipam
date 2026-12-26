@@ -11,7 +11,7 @@ var acrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 var acrPullId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', acrPull)
 var acrPullRoleAssignmentId = guid(subscription().id, acrPull, principalId)
 
-resource containerRegistry 'Microsoft.ContainerRegistry/registries@2022-12-01' = {
+resource containerRegistry 'Microsoft.ContainerRegistry/registries@2025-04-01' = {
   name: containerRegistryName
   location: location
   sku: {
