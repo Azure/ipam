@@ -22,6 +22,10 @@ export const msalConfig = {
   },
   system: {
     allowRedirectInIframe: false,
+    // MSAL 5.32.0 and later get tokens from the Windows or Mac account broker by default. Keep to the web
+    // flow until tokenService.js handles the broker's errors, some of which would otherwise leave requests
+    // failing without asking the user to sign in again.
+    allowPlatformBroker: false,
     // Renew tokens within 10 minutes of expiry (MSAL's default is 5), so a token copied from the UI
     // for use with the API always has time left on it.
     tokenRenewalOffsetSeconds: 600,
