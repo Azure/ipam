@@ -1,6 +1,9 @@
 @description('Managed Identity PrincipalId')
 param principalId string
 
+// Named from the principal ID, so a recreated identity gets new assignments rather than colliding with the old
+// one's. Running deploy.ps1 again with -ResourceNames on a deployment from before v4.0.0 reports
+// RoleAssignmentExists until the two assignments it already has are removed.
 var contributor = 'b24988ac-6180-42a0-ab88-20f7382dd24c'
 var contributorId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', contributor)
 var contributorRoleAssignmentId = guid(resourceGroup().id, principalId, contributor)
