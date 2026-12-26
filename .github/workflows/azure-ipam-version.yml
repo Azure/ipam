@@ -41,18 +41,40 @@ jobs:
         with:
           node-version: 22
 
-      - name: "Extract Pull Request Details"
+      - name: "Extract Version Tag From Pull Request"
         id: getPullRequestData
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
+          # Finds the version tag here rather than passing on the description, as a long one exceeds the 128 KB Linux
+          # allows for an environment variable. Only a tag alone on its line counts, and the last one is used, so
+          # links and mentions in the text are ignored.
           script: |
-            return (
+            const pullRequest = (
               await github.rest.repos.listPullRequestsAssociatedWithCommit({
                 commit_sha: context.sha,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
               })
             ).data[0];
+
+            const tagPattern = /^[ \t]*\[[ \t]*(major|minor|build|version[ \t]*:[^\]\r\n]*)[ \t]*\][ \t]*$/gim;
+            const lastTag = [...(pullRequest.body ?? '').matchAll(tagPattern)].at(-1)?.[1].trim().toLowerCase();
+
+            let versionTag = lastTag ?? 'build';
+
+            if (versionTag.startsWith('version')) {
+              const version = versionTag.match(/^version[ \t]*:[ \t]*v?(\d+\.\d+\.\d+)$/)?.[1];
+
+              if (!version) {
+                throw new Error(`Invalid version tag [${lastTag}], expected [version:x.y.z]`);
+              }
+
+              versionTag = version;
+            }
+
+            core.info(lastTag ? `Version tag: [${lastTag}]` : 'No version tag found, defaulting to [build]');
+
+            return { number: pullRequest.number, versionTag };
 
       - name: "Create GitHub App Token"
         id: appToken
@@ -89,29 +111,14 @@ jobs:
         id: updateVersion
         working-directory: tools
         env:
-          prBody: ${{ fromJson(steps.getPullRequestData.outputs.result).body }}
+          versionTag: ${{ fromJson(steps.getPullRequestData.outputs.result).versionTag }}
         shell: pwsh
         run: |
-          $version = [regex]::matches($env:prBody, '(?<=\[version:).*(?=])').value
-          $major = $env:prBody -match '(?<=\[)major(?=])'
-          $minor = $env:prBody -match '(?<=\[)minor(?=])'
-          $build = $env:prBody -match '(?<=\[)build(?=])'
-
-          try {
-            $version = [System.Version]$version
-            $newVersion = "{0}.{1}.{2}" -f $version.Major, $version.Minor, $version.Build
-          } catch {
-            $version = $null
-          }
-
-          if ($version) {
-            ./version.ps1 -Version $newVersion
-          } elseif ($major) {
-            ./version.ps1 -BumpMajor
-          } elseif ($minor) {
-            ./version.ps1 -BumpMinor
-          } else {
-            ./version.ps1 -BumpBuild
+          switch ($env:versionTag) {
+            'major' { ./version.ps1 -BumpMajor }
+            'minor' { ./version.ps1 -BumpMinor }
+            'build' { ./version.ps1 -BumpBuild }
+            default { ./version.ps1 -Version $env:versionTag }
           }
 
       - name: Install PIP Packages
