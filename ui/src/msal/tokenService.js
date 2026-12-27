@@ -29,17 +29,20 @@ let handlers = {};
  *
  * Deciding which account to use is the application's responsibility, as MSAL's documentation describes. The
  * page keeps its account even if another tab makes a different account active in the storage tabs share,
- * and the tab keeps it across reloads, so a page never requests tokens as an account the user didn't choose.
+ * and the tab keeps it across reloads, so another tab can't change which account the page uses.
  * A tab that was signed out stays signed out until the user signs in from it, even if another tab signs in.
  *
  * Signing out ends only that account's Microsoft Entra ID session, so after a sign-out from Azure IPAM (see
- * signOutRecord.js), only accounts the user has picked since then are used without asking:
+ * signOutRecord.js), the next sign-in asks the user to pick one. Once they have, Microsoft Entra ID decides
+ * whether a fresh sign-in asks, as when there hasn't been a sign-out. The account it returns is accepted even if the
+ * user hasn't picked it since, as the response doesn't say whether they picked it on Microsoft Entra ID's own
+ * account picker. So:
  *
  * - A sign-in that started before the latest sign-out, or that didn't ask the user to pick while a sign-out
  *   was waiting for that, signs the tab out instead. Signing in again for the tab's own account must return
  *   that account.
- * - A tab that hasn't signed in continues with the only account cached, if the user picked it since the
- *   latest sign-out or there hasn't been one. With several, the user picks: MSAL documents that its list of
+ * - A tab that hasn't signed in continues with the only account cached, if the user picked it when asked since
+ *   the latest sign-out, or there hasn't been one. With several, the user picks: MSAL documents that its list of
  *   accounts has no order, and the active account is only the one another tab chose last.
  */
 export function resolvePageAccount(result) {

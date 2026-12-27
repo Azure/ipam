@@ -5,7 +5,7 @@
 // - latest: an ID for the most recent sign-out from Azure IPAM in this browser, or null if there hasn't been
 //   one. Signing out ends only that account's Microsoft Entra ID session, so another one, such as an elevated
 //   account, may remain and would otherwise sign straight back in.
-// - chosen: the accounts the user has picked on Microsoft Entra ID's account picker since that sign-out.
+// - chosen: the accounts the user has picked since that sign-out, when Azure IPAM asked them to pick one.
 //
 // Each sign-out gets a new ID rather than being cleared, so a sign-in that started before it, or a write from
 // a tab that hasn't seen it yet, can't be mistaken for one that came after it.
