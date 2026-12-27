@@ -1607,9 +1607,6 @@ function Build-ContainerImage {
       Write-LogFile -Message "ACR build completed successfully" -Level "SUCCESS"
     }
 
-    # Generate new image reference
-    $newImageReference = "$targetAcrName.azurecr.io/ipam:latest"
-
     # Restart the WebApp to pick up the new image (non-fatal: the image is already pushed)
     try {
       $webAppDetails = Get-ResourceDetailsFromId -ResourceId $WebAppResourceId
@@ -1622,9 +1619,6 @@ function Build-ContainerImage {
     Write-Host "=====================================================" -ForegroundColor Blue
     Write-Host "✅ Container image build and push completed successfully!" -ForegroundColor Green
     Write-Host
-
-    # Return only the image reference string
-    return $newImageReference
   }
   catch {
     # Write-Host
@@ -1897,9 +1891,9 @@ try {
     else {
       Write-LogFile -Message "Building and pushing container image to ACR: $targetAcrResourceId" -Level "INFO"
       # Build custom container image and push to private ACR, then restart WebApp
-      $newImageReference = Build-ContainerImage -ContainerType $effectiveContainerType -TargetAcrResourceId $targetAcrResourceId -WebAppResourceId $details.WebAppResourceId
+      Build-ContainerImage -ContainerType $effectiveContainerType -TargetAcrResourceId $targetAcrResourceId -WebAppResourceId $details.WebAppResourceId
       Write-Host "🎉 Migration complete!" -ForegroundColor Green
-      Write-LogFile -Message "Migration completed successfully with private ACR. New image reference: $newImageReference" -Level "SUCCESS"
+      Write-LogFile -Message "Migration completed successfully with private ACR" -Level "SUCCESS"
     }
   }
   else {
