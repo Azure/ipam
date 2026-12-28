@@ -61,6 +61,7 @@ function ServiceModeGate({ children }) {
   const matchedRef = useRef(false);
   const troubleSinceRef = useRef(null);
   const checkingRef = useRef(false);
+  const mountedRef = useRef(false);
   const timerRef = useRef(null);
 
   // The latest check, for the timer that schedules the next one.
@@ -119,8 +120,9 @@ function ServiceModeGate({ children }) {
       checkingRef.current = false;
     }
 
-    // A restart that began while this check was waiting has taken over.
-    if (restartOwnsRecovery()) {
+    // The gate has been taken down, such as by signing out, or a restart that began while this check
+    // was waiting has taken over.
+    if (!mountedRef.current || restartOwnsRecovery()) {
       return;
     }
 
@@ -179,9 +181,13 @@ function ServiceModeGate({ children }) {
 
   // The first load.
   useEffect(() => {
+    mountedRef.current = true;
     check();
 
-    return () => clearTimeout(timerRef.current);
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(timerRef.current);
+    };
   }, [check]);
 
   // A failed request during a session prompts a check, unless one is under way or a restart is expected.
