@@ -61,7 +61,7 @@ const ALL_OCTETS = Array.from({ length: 256 }, (_, i) => i);
  * @param {number} ipInt - Address as an integer from 0 to 4294967295
  * @returns {string} - Address such as "10.0.0.1"
  */
-function int2ip(ipInt) {
+export function int2ip(ipInt) {
   return ((ipInt >>> 24) + '.' + ((ipInt >> 16) & 255) + '.' + ((ipInt >> 8) & 255) + '.' + (ipInt & 255));
 }
 
@@ -85,7 +85,7 @@ function ip2int(ip) {
  * @param {string} cidr - CIDR such as "10.0.0.0/16"
  * @returns {{prefix: number, network: number, broadcast: number}} - Mask length, first address and last address
  */
-function parseCidr(cidr) {
+export function parseCidr(cidr) {
   const [address, mask] = cidr.split('/');
   const prefix = parseInt(mask, 10);
 

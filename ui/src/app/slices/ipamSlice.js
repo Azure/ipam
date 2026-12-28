@@ -827,10 +827,11 @@ export const ipamSlice = createSlice({
         delete newResv['block'];
         delete newResv['tag'];
 
-        const blockIndex = state.spaces[spaceIndex].blocks.findIndex((block) => block.name === blockName);
+        const block = state.spaces[spaceIndex]?.blocks.find((block) => block.name === blockName);
 
-        if(blockIndex > -1) {
-          state.spaces[spaceIndex].blocks[blockIndex].resv.push(newResv);
+        // A refresh that finishes first already has the new Reservation, or may have removed its Space or Block
+        if(block && !block.resv.some((resv) => resv.id === newResv.id)) {
+          block.resv.push(newResv);
         }
       })
       .addCase(createBlockResvAsync.rejected, (state, action) => {

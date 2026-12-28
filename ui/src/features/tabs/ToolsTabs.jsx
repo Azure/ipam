@@ -7,6 +7,7 @@ import Box from '@mui/material/Box';
 
 import Planner from '@/features/tools/planner/Planner';
 import Generator from '@/features/tools/generator/Generator';
+import AddressMap from '@/features/tools/addressMap/AddressMap';
 
 function TabPanel(props) {
   const { children, value, index, ...other } = props;
@@ -36,7 +37,7 @@ function a11yProps(index) {
 }
 
 export default function ToolsTabs() {
-  const allTabs = ['/tools/planner', '/tools/generator', '/tools/vnet'];
+  const allTabs = ['/tools/planner', '/tools/generator', '/tools/map'];
 
   let location = useLocation();
 
@@ -47,10 +48,12 @@ export default function ToolsTabs() {
           <Tabs value={allTabs.indexOf(location.pathname)}>
             <Tab label="Planner" component={Link} to={allTabs[0]} {...a11yProps(0)} />
             <Tab label="Generator" component={Link} to={allTabs[1]} {...a11yProps(1)} />
+            <Tab label="Address Map" component={Link} to={allTabs[2]} {...a11yProps(2)} />
           </Tabs>
         </Box>
         <TabPanel value={allTabs.indexOf(location.pathname)} index={0}><Planner /></TabPanel>
         <TabPanel value={allTabs.indexOf(location.pathname)} index={1}><Generator /></TabPanel>
+        <TabPanel value={allTabs.indexOf(location.pathname)} index={2}><AddressMap /></TabPanel>
       </Fragment>
     </Box>
   );

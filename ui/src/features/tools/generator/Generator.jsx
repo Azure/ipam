@@ -1,8 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 
-import { useNavigate } from "react-router";
-
 import { useSnackbar } from "notistack";
 
 import { isEqual, sortBy, pick } from "lodash-es";
@@ -55,10 +53,17 @@ import {
   getCidrMask
 } from "@/utils/ip";
 
+import useReserve from "../useReserve";
+
 const Generator = () => {
   const { enqueueSnackbar } = useSnackbar();
 
-  const [blocks, setBlocks] = useState(null);
+  const { kept, reserve } = useReserve();
+
+  const subscriptions = useSelector(selectSubscriptions);
+  const spaces = useSelector(selectSpaces);
+  const vNets = useSelector(selectUpdatedVNets);
+
   const [networks, setNetworks] = useState(null);
 
   const [spaceInput, setSpaceInput] = useState('');
@@ -69,19 +74,19 @@ const Generator = () => {
 
   const [maskInput, setMaskInput] = useState('');
 
-  const [selectedSpace, setSelectedSpace] = useState(null);
-  const [selectedBlock, setSelectedBlock] = useState(null);
+  // Only the choice of Space, Block and mask is state, so they follow each refresh of the data. For the mask,
+  // undefined means the user hasn't chosen one, while null means they cleared it.
+  const [spaceName, setSpaceName] = useState(kept?.space ?? null);
+  const [blockId, setBlockId] = useState(kept?.block ?? null);
+  const [chosenMask, setChosenMask] = useState(kept?.mask);
 
   const [selectedSubscription, setSelectedSubscription] = useState(null);
   const [selectedNetwork, setSelectedNetwork] = useState(null);
 
-  const [selectedMask, setSelectedMask] = useState(null);
-  const [maskOptions, setMaskOptions] = useState(null);
+  const [reverseSearch, setReverseSearch] = useState(kept?.reverseSearch ?? false);
+  const [smallestCIDR, setSmallestCIDR] = useState(kept?.smallestCIDR ?? false);
 
-  const [reverseSearch, setReverseSearch] = useState(false);
-  const [smallestCIDR, setSmallestCIDR] = useState(false);
-
-  const [nextAvailable, setNextAvailable] = useState(null);
+  const [found, setFound] = useState(null);
 
   const [showSubnets, setShowSubnets] = useState(false);
 
@@ -89,94 +94,34 @@ const Generator = () => {
 
   const [anchorEl, setAnchorEl] = useState(null);
 
-  const subscriptions = useSelector(selectSubscriptions);
-  const spaces = useSelector(selectSpaces);
-  const vNets = useSelector(selectUpdatedVNets);
+  const selectedSpace = spaces?.find((x) => x.name === spaceName) ?? null;
+  const blocks = selectedSpace?.blocks ?? null;
+  const selectedBlock = blocks?.find((x) => x.id === blockId) ?? null;
 
-  const navigate = useNavigate();
+  // From the size of the Block, or of the network's largest prefix, down to the smallest subnet Azure supports
+  const cidrs = (showSubnets ? selectedNetwork?.prefixes : (selectedBlock && [selectedBlock.cidr])) ?? [];
+  const largest = Math.min(...cidrs.map((cidr) => getCidrMask(cidr)));
+  const maskOptions = cidrMasks.filter((opt) => opt.value >= largest && opt.value <= 29);
+
+  const selectedMask = chosenMask === null
+    ? null
+    : (maskOptions.find((opt) => opt.value === chosenMask) ?? maskOptions[0] ?? null);
+
+  // Identifies what a range was found for, so it's never shown for anything else, even if it arrives late
+  const search = JSON.stringify([
+    showSubnets ? [selectedNetwork?.id, selectedNetwork?.prefixes] : [selectedBlock?.id, selectedBlock?.cidr],
+    selectedMask?.value,
+    reverseSearch,
+    smallestCIDR
+  ]);
+  const nextAvailable = found?.search === search ? found.cidr : null;
+
+  // Closed for good, rather than hidden, or the menu would come back with the next range
+  if (anchorEl && !nextAvailable) {
+    setAnchorEl(null);
+  }
 
   const open = Boolean(anchorEl);
-
-  useEffect(() => {
-    setSelectedSpace(null);
-    setSelectedSubscription(null);
-    setNextAvailable(null);
-    setReverseSearch(false);
-    setSmallestCIDR(false);
-  }, [showSubnets]);
-
-  useEffect(() => {
-    if (!spaces) {
-      setSelectedSpace(null);
-    }
-  }, [spaces]);
-
-  useEffect(() => {
-    if (spaces) {
-      if (selectedSpace) {
-        const spaceIndex = spaces.findIndex((x) => x.name === selectedSpace.name);
-
-        if (spaceIndex > -1) {
-          if (!isEqual(spaces[spaceIndex], selectedSpace)) {
-            setSelectedSpace(spaces[spaceIndex]);
-          }
-        } else {
-          setSelectedSpace(null);
-          setSelectedBlock(null);
-        }
-      } else {
-        setSelectedBlock(null);
-      }
-    } else {
-      setSelectedSpace(null);
-    }
-  }, [spaces, selectedSpace]);
-
-  useEffect(() => {
-    if (blocks) {
-      if (selectedBlock) {
-        const blockIndex = blocks.findIndex((x) => x.id === selectedBlock.id);
-
-        if (blockIndex > -1) {
-          if (!isEqual(blocks[blockIndex], selectedBlock)) {
-            setSelectedBlock(blocks[blockIndex]);
-          }
-        } else {
-          setSelectedBlock(null);
-        }
-      }
-    } else {
-      setSelectedBlock(null);
-    }
-  }, [blocks, selectedBlock]);
-
-  useEffect(() => {
-    if (selectedSpace) {
-      setBlocks(selectedSpace.blocks);
-    }
-  }, [selectedSpace]);
-
-  useEffect(() => {
-    if (selectedSpace && selectedBlock) {
-      if (selectedBlock.parentSpace !== selectedSpace.name) {
-        setSelectedBlock(null);
-      }
-    }
-  }, [selectedSpace, selectedBlock]);
-
-  useEffect(() => {
-    if (selectedBlock) {
-      let currentMask = getCidrMask(selectedBlock.cidr);
-      let availableMasks = cidrMasks.filter((opt) => opt.value >= currentMask && opt.value <= 29);
-
-      setMaskOptions(availableMasks);
-      setSelectedMask(availableMasks[0]);
-    } else {
-      setSelectedMask(null);
-      setMaskInput("");
-      setMaskOptions(null);
-    }
-  }, [selectedBlock]);
 
   useEffect(() => {
     if (!subscriptions) {
@@ -221,24 +166,47 @@ const Generator = () => {
     }
   }, [selectedSubscription, vNets]);
 
-  useEffect(() => {
-    if (selectedNetwork) {
-      const maskList = selectedNetwork.prefixes.map((prefix) => getCidrMask(prefix));
+  const handleViewChange = () => {
+    setShowSubnets((prev) => !prev);
+    setSpaceName(null);
+    setBlockId(null);
+    setSelectedSubscription(null);
+    setChosenMask(undefined);
+    setReverseSearch(false);
+    setSmallestCIDR(false);
+  };
 
-      let availableMasks = cidrMasks.filter((opt) => opt.value >= Math.min(...maskList) && opt.value <= 29);
-
-      setMaskOptions(availableMasks);
-      setSelectedMask(availableMasks[0]);
+  // Each choice starts the ones that depend on it from their defaults
+  const handleParentChange = (event, newValue) => {
+    if (showSubnets) {
+      setSelectedSubscription(newValue);
     } else {
-      setSelectedMask(null);
-      setMaskInput("");
-      setMaskOptions(null);
+      setSpaceName(newValue?.name ?? null);
+      setBlockId(null);
     }
-  }, [selectedNetwork]);
 
-  useEffect(() => {
-    setNextAvailable(null);
-  }, [selectedMask, reverseSearch, smallestCIDR]);
+    setChosenMask(undefined);
+  };
+
+  const handleTargetChange = (event, newValue) => {
+    if (showSubnets) {
+      setSelectedNetwork(newValue);
+    } else {
+      setBlockId(newValue?.id ?? null);
+    }
+
+    setChosenMask(undefined);
+  };
+
+  const handleReserve = () => {
+    reserve(selectedBlock, nextAvailable, {
+      space: spaceName,
+      block: blockId,
+      mask: chosenMask,
+      reverseSearch,
+      smallestCIDR
+    });
+  };
 
   const handleClick = (event) => {
     setAnchorEl(event.target);
@@ -259,6 +227,7 @@ const Generator = () => {
     (async () => {
       try {
         setSending(true);
+        setFound(null);
 
         const nextAvailable = showSubnets ?
           {
@@ -276,7 +245,7 @@ const Generator = () => {
           }
 
         const data = showSubnets ? (await fetchNextAvailableSubnet(nextAvailable)) : (await fetchNextAvailableVNet(nextAvailable));
-        setNextAvailable(data.cidr);
+        setFound({ search, cidr: data.cidr });
       } catch (e) {
         console.log("ERROR");
         console.log("------------------");
@@ -301,7 +270,7 @@ const Generator = () => {
             inputValue={ showSubnets ? subscriptionInput : spaceInput }
             onInputChange={ (event, newInputValue) => showSubnets ? setSubscriptionInput(newInputValue) : setSpaceInput(newInputValue) }
             value={ showSubnets ? selectedSubscription : selectedSpace }
-            onChange={ (event, newValue) => showSubnets ? setSelectedSubscription(newValue) : setSelectedSpace(newValue) }
+            onChange={handleParentChange}
             isOptionEqualToValue={
               (option, value) => {
                 const newOption = showSubnets ? pick(option, ['id']) : pick(option, ['name']);
@@ -355,7 +324,7 @@ const Generator = () => {
             inputValue={ showSubnets ? networkInput : blockInput }
             onInputChange={(event, newInputValue) => showSubnets ? setNetworkInput(newInputValue) : setBlockInput(newInputValue)}
             value={ showSubnets ? selectedNetwork : selectedBlock }
-            onChange={(event, newValue) => showSubnets ? setSelectedNetwork(newValue) : setSelectedBlock(newValue)}
+            onChange={handleTargetChange}
             isOptionEqualToValue={
               (option, value) => {
                 const newOption = showSubnets ? pick(option, ['id']) : pick(option, ['id', 'name']);
@@ -435,7 +404,7 @@ const Generator = () => {
             color="primary"
             value={showSubnets}
             exclusive
-            onChange={() => setShowSubnets(prev => !prev)}
+            onChange={handleViewChange}
           >
             <ToggleButton value={false} aria-label="list">
               <Tooltip title="Virtual Network">
@@ -524,12 +493,12 @@ const Generator = () => {
                   disabled={ showSubnets ? (selectedNetwork === null) : (selectedBlock === null) }
                   id="cidr-mask-max"
                   size="small"
-                  options={maskOptions || []}
+                  options={maskOptions}
                   getOptionLabel={(option) => option.name}
                   inputValue={maskInput}
                   onInputChange={(event, newInputValue) => setMaskInput(newInputValue)}
                   value={selectedMask}
-                  onChange={(event, newValue) => setSelectedMask(newValue)}
+                  onChange={(event, newValue) => setChosenMask(newValue?.value ?? null)}
                   sx={{ width: '5ch' }}
                   renderInput={(params) => (
                     <TextField
@@ -634,7 +603,7 @@ const Generator = () => {
                   </MenuItem>
                   {
                     !showSubnets &&
-                    <MenuItem onClick={() =>navigate('/configure/reservations', {state: { space: selectedSpace, block: selectedBlock, cidr: nextAvailable }})}>
+                    <MenuItem onClick={handleReserve}>
                       <ListItemIcon>
                         <PieChartOutlined fontSize="small" />
                       </ListItemIcon>

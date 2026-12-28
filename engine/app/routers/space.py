@@ -1273,11 +1273,13 @@ async def get_block_nets(
 
     if expand:
         # Only networks associated with the Block are returned, and those are shared with every user,
-        # so they are resolved with the full view rather than the caller's own.
-        net_list = await fetch_networks(token, tenant_id, scope=AzureScope.TENANT)
+        # so they are resolved with the full view rather than the caller's own. NetworkExpand carries only
+        # the fields the lightweight query returns, so subnets and hub peerings aren't fetched for it.
+        net_list = await fetch_network_prefixes(token, scope=AzureScope.TENANT)
+        nets_by_id = {x['id'].lower(): x for x in net_list}
 
         for block_net in target_block['vnets']:
-            target_vnet = next((x for x in net_list if x['id'].lower() == block_net['id'].lower()), None)
+            target_vnet = nets_by_id.get(block_net['id'].lower())
             target_vnet and block_nets.append(target_vnet)
 
         return block_nets

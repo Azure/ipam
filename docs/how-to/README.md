@@ -329,7 +329,7 @@ Block Utilization = (Associated Virtual Network Prefixes + External Network CIDR
 
 For example, a Block of `10.0.0.0/16` (65,536 addresses) with two associated virtual networks of `10.0.1.0/24` (256 addresses) and `10.0.2.0/24` (256 addresses) shows a utilization of 512 / 65,536, or about 0.8%.
 
-> **NOTE:** Unsettled Reservations aren't included in the utilization percentage, but they're still taken into account when finding available space for new allocations.
+> **NOTE:** Unsettled Reservations aren't included in the utilization percentage, but they're still taken into account when finding available space for new allocations. The [Address Map](#address-map) includes them in its **Allocated** total.
 
 #### Virtual Network Utilization
 
@@ -736,6 +736,50 @@ To keep External Networks up to date automatically, see [Automation](/automation
 - **Use automatic assignment:** When adding endpoints, use automatic IP assignment (`ip: null` in the API, or `<auto>` in the UI) to let Azure IPAM pick the next available address.
 - **Add them before you allocate:** Add External Networks *before* creating Azure virtual networks in the same Block, so Azure IPAM can prevent overlaps with them.
 - **Use Force Delete carefully:** **Force Delete** on External Networks and subnets removes everything in them. Take care, especially in production.
+
+## Address Map
+
+The Address Map shows where a Block's address space is used and where the gaps are, so you can choose a range by its position rather than taking the next one available. Anyone can use it, and everyone sees the same map, including networks they can't read in Azure.
+
+### Viewing a Block
+
+Select **Tools** → **Address Map**, then choose a **Space** and **Block**. The map divides the Block into rows of equal size, with the first address of each row on the left. The offset above a column is what to add to that address, so `+4.0` in the row for `10.0.16.0` is `10.0.20.0`.
+
+Each virtual network, virtual hub, External Network and pending Reservation is a colored rectangle, and everything else is free. Point to a rectangle to see its name, CIDR range and other details, which is useful when it's too small to show them.
+
+To see more detail, choose smaller rows in **Each Row**. A smaller row gives each network more width, and the map scrolls when the rows don't fit. **Auto** picks the smallest rows that fit your window.
+
+The totals above the map describe the whole Block:
+
+- **Allocated:** The share of the Block that can't be reserved
+- **Free Addresses:** The number of addresses that aren't allocated
+- **Largest Free Range:** The largest CIDR range you could still reserve
+- **Separate Gaps:** The number of free areas, which shows how fragmented the Block is
+
+> **NOTE:** **Allocated** can be higher than the [Block utilization](#block-utilization) shown elsewhere, because it includes pending Reservations. Utilization doesn't.
+
+Address space is free when nothing in Azure IPAM uses it. A virtual network that isn't [associated](#virtual-network-associations) with the Block doesn't appear, even if its address range is inside it.
+
+If anything in the Block overlaps, each part of the overlap has a red outline, and the key shows how many there are. Point to one to see everything that uses that address space.
+
+### Reserving a Range
+
+To reserve a range from the map:
+
+1. Choose the size you need in **Target Size**. The toolbar shows how many ranges of that size are free.
+2. Point to free space to preview the range there, then select it. A card shows the addresses in the range, the free gap it's in and what's on either side of that gap. Select another range to compare it.
+3. Select **Create Reservation**. The Reservations page opens with the CIDR range already filled in.
+4. Add a description and select **Create**, then copy the [Reservation ID](#copying-a-reservation-id).
+
+To use a range somewhere else, such as in a template, select **Copy** on its card instead.
+
+To return to the same map from the Reservations page, use your browser's Back button. Opening the Address Map any other way starts with no Block selected.
+
+**Target Size** goes down to `/29`, the [smallest subnet Azure supports](https://learn.microsoft.com/azure/virtual-network/virtual-networks-faq#how-small-and-how-large-can-virtual-networks-and-subnets-be). A Block smaller than that still has a map, but you can't reserve ranges from it.
+
+You can also use the keyboard. Press Tab until a free range is highlighted, then use the arrow keys to move to another. Enter opens its card and Escape closes it. Page Up and Page Down move between gaps, and Home and End go to the first and last free range.
+
+> **NOTE:** If the map can't be updated, it shows a warning and ranges can't be selected until it's loaded again. Azure IPAM also checks that the range is still free when you create the Reservation.
 
 ## Notifications
 

@@ -562,7 +562,7 @@ async def fetch_network_prefixes(token, *, scope):
 
     Cheap counterpart to `fetch_networks` for overlap checks: one ARG query with no subnet expansion,
     no peering joins, no per-hub ARM calls and no Cosmos enrichment. Results are just as current, only
-    smaller, so callers that read anything beyond `id` and `prefixes` must use `fetch_networks`.
+    smaller, so callers that need more than the fields `NetworkExpand` has must use `fetch_networks`.
     """
 
     net_list = await arg_query(token, argquery.NET_BASIC, scope=scope)

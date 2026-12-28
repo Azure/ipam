@@ -138,6 +138,24 @@ export function fetchBlockAvailable(space, block) {
   return api.get(url);
 }
 
+export function fetchBlock(space, block, options) {
+  const url = new URL(`${ENGINE_URL}/api/spaces/${space}/blocks/${block}`);
+
+  return api.get(url, options);
+}
+
+/**
+ * Lists the networks associated with a Block, each with all of its prefixes. Every user gets the whole list,
+ * including networks they can't read in Azure, so it can be used to tell which address space is taken.
+ */
+export function fetchBlockNetworks(space, block, options) {
+  const url = new URL(`${ENGINE_URL}/api/spaces/${space}/blocks/${block}/networks`);
+
+  url.searchParams.append('expand', true);
+
+  return api.get(url, options);
+}
+
 export function replaceBlockNetworks(space, block, body) {
   const url = new URL(`${ENGINE_URL}/api/spaces/${space}/blocks/${block}/networks`);
 

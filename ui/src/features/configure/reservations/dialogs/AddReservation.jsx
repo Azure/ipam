@@ -92,7 +92,7 @@ export default function AddReservation(props) {
     (async () => {
       try {
         setSending(true);
-        await dispatch(createBlockResvAsync({ space: selectedSpace.name, block: selectedBlock.name, body: body }));
+        await dispatch(createBlockResvAsync({ space: selectedSpace.name, block: selectedBlock.name, body: body })).unwrap();
         enqueueSnackbar("Successfully created new Reservation", { variant: "success" });
         onCancel();
       } catch (e) {
@@ -161,7 +161,8 @@ export default function AddReservation(props) {
   return (
     <Dialog
       open={open}
-      onClose={onCancel}
+      // Escape and a click outside the dialog get here even while Cancel is disabled
+      onClose={sending ? undefined : onCancel}
       PaperComponent={DraggablePaper}
       maxWidth="xs"
       fullWidth
@@ -309,7 +310,7 @@ export default function AddReservation(props) {
         <Button
           onClick={onSubmit}
           loading={sending}
-          disabled={invalidForm}
+          disabled={invalidForm || !selectedSpace || !selectedBlock}
         >
           Create
         </Button>

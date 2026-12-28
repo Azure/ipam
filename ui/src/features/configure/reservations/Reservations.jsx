@@ -1,6 +1,6 @@
 import { createContext, Fragment, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import { isEmpty, isEqual, sortBy, pick } from "lodash-es";
 
@@ -214,6 +214,7 @@ const Reservations = () => {
   const { enqueueSnackbar } = useSnackbar();
 
   const location = useLocation();
+  const navigate = useNavigate();
 
   const [spaceInput, setSpaceInput] = useState('');
   const [blockInput, setBlockInput] = useState('');
@@ -312,6 +313,16 @@ const Reservations = () => {
   const onRowSelectionChanged = useCallback((rows) => {
     setSelectedRows(rows);
   }, []);
+
+  // The browser keeps this page's state in its history, so the CIDR another page asked for is dropped now the
+  // dialog has it. Otherwise a reload, or Back and Forward, opens the dialog for it again.
+  useEffect(() => {
+    const { cidr, ...state } = location.state ?? {};
+
+    if (cidr) {
+      navigate(location.pathname, { replace: true, state });
+    }
+  }, [location, navigate]);
 
   // Derive filtered grid data synchronously to prevent a flash of
   // the no-rows overlay when reservations or filter state changes.
