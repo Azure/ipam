@@ -46,7 +46,7 @@ if ! response=$(curl -sS --fail-with-body -X POST \
     -H "Accept: application/json" \
     -H "Content-Type: application/json" \
     -d "{\"size\": ${SIZE}}"); then
-    detail=$(jq -r '.detail // empty | if type == "string" then . else tojson end' <<< "${response}" 2>/dev/null || true)
+    detail=$(jq -r '.error // .detail // empty | if type == "string" then . else tojson end' <<< "${response}" 2>/dev/null || true)
     echo "ERROR: Unable to create the reservation. ${detail:-${response}}" >&2
     exit 1
 fi

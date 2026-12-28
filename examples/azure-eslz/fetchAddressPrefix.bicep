@@ -4,9 +4,6 @@ param location string = resourceGroup().location
 @description('Managed Identity Resource Id')
 param managedIdentityId string
 
-@description('Managed Identity Principal Id')
-param managedIdentityPrincipalId string
-
 @description('API Scope for Access Token')
 param ipamApiScope string
 
@@ -24,23 +21,9 @@ param reservationSize int
 
 var ipamUrl = '${ipamEndpoint}/api/spaces/${ipamSpace}/blocks/${ipamBlock}/reservations'
 
-// The deployment script service requires the identity to have Contributor
-// on the resource group where the script runs (for storage and container instance management).
-// See: https://learn.microsoft.com/azure/azure-resource-manager/bicep/deployment-script-bicep
-var contributorRoleId = subscriptionResourceId(
-  'Microsoft.Authorization/roleDefinitions',
-  'b24988ac-6180-42a0-ab88-20f7382dd24c'
-)
-
-resource contributorAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(resourceGroup().id, managedIdentityPrincipalId, contributorRoleId)
-  properties: {
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: contributorRoleId
-    principalId: managedIdentityPrincipalId
-  }
-}
-
+// The script only gets a token for the Azure IPAM API, so its identity needs no Azure roles. The account running
+// the deployment creates the script's storage account and container instance.
+// See: https://learn.microsoft.com/azure/azure-resource-manager/bicep/deployment-script-bicep#configure-the-minimum-permissions
 resource fetchNetworkPrefix 'Microsoft.Resources/deploymentScripts@2023-08-01' = {
   name: 'fetchNetworkPrefix'
   location: location
@@ -51,9 +34,6 @@ resource fetchNetworkPrefix 'Microsoft.Resources/deploymentScripts@2023-08-01' =
       '${managedIdentityId}': {}
     }
   }
-  dependsOn: [
-    contributorAssignment
-  ]
   properties: {
     azPowerShellVersion: '15.0'
     timeout: 'PT1H'
@@ -93,7 +73,14 @@ resource fetchNetworkPrefix 'Microsoft.Resources/deploymentScripts@2023-08-01' =
         -Authentication 'Bearer' `
         -Token $accessToken `
         -Headers $headers `
-        -Body $body
+        -Body $body `
+        -SkipHttpErrorCheck `
+        -StatusCodeVariable 'statusCode'
+
+      # Azure reports only the status code of a failed request, so include Azure IPAM's explanation
+      if ($statusCode -ge 400) {
+        throw "Azure IPAM couldn't create the reservation ($statusCode): $($response.error ?? ($response | ConvertTo-Json -Depth 5 -Compress))"
+      }
 
       $DeploymentScriptOutputs = @{}
       $DeploymentScriptOutputs['cidr'] = $response.cidr

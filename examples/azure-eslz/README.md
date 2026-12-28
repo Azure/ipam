@@ -15,7 +15,9 @@ The deployment creates two resource groups and the following resources:
 | `{prefix}-SharedSvcs-rg` | User-Assigned Managed Identity, Log Analytics Workspace, Key Vault |
 | `{prefix}-NetworkSvcs-rg` | Deployment Script (IPAM reservation), Virtual Network |
 
-The managed identity is used by the deployment script to authenticate against the Azure IPAM API. It requires `Contributor` on the network services resource group (a [documented requirement](https://learn.microsoft.com/azure/azure-resource-manager/bicep/deployment-script-bicep) for Bicep deployment scripts).
+The deployment script uses the managed identity only to get a token for the Azure IPAM API. The identity needs no Azure roles and doesn't need to be an Azure IPAM administrator to create a Reservation. The account you deploy with creates the storage account and container instance that run the script (see [Configure the minimum permissions](https://learn.microsoft.com/azure/azure-resource-manager/bicep/deployment-script-bicep#configure-the-minimum-permissions)).
+
+> **NOTE:** Earlier versions of this example gave the managed identity the **Contributor** role on one of the resource groups they created. Deploying again doesn't remove it. If you've used an earlier version, open **Access control (IAM)** on both of those resource groups and delete the identity's role assignment. You need a role that can delete role assignments, such as **Owner**.
 
 ## Prerequisites
 
@@ -23,7 +25,7 @@ The managed identity is used by the deployment script to authenticate against th
 - [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) v0.40.2 or later
   - Azure PowerShell runs the Bicep CLI on your `PATH`, but Azure CLI keeps its own copy. If you deploy with Azure CLI, check its version with `az bicep version` and update it with `az bicep upgrade`.
 - A running Azure IPAM instance with at least one Space and Block configured
-- The managed identity must be granted access to the Azure IPAM Engine API (see [Authentication](../../docs/api/README.md))
+- **Contributor** on the subscription for the account you deploy with
 
 ## Parameters
 

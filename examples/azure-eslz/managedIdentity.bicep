@@ -9,6 +9,5 @@ resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-
   location: location
 }
 
-output principalId string = managedIdentity.properties.principalId
 output clientId string = managedIdentity.properties.clientId
 output id string = managedIdentity.id

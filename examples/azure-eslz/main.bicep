@@ -83,7 +83,6 @@ module fetchAddressPrefix 'fetchAddressPrefix.bicep' = {
     reservationSize: reservationSize
     location: location
     managedIdentityId: managedIdentity.outputs.id
-    managedIdentityPrincipalId: managedIdentity.outputs.principalId
   }
 }
 
