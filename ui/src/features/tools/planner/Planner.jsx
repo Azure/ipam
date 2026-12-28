@@ -33,7 +33,7 @@ import {
 
 import {
   availableSubnets,
-  isSubnetOverlap,
+  isSubnetOf,
   cidrMasks,
   getCidrMask
 } from "@/utils/ip";
@@ -171,8 +171,9 @@ const Planner = () => {
             return;
           }
 
+          // As the engine does, only count address space that lies wholly inside the Block
           const blockPrefixes = vCurr.prefixes.reduce((bAcc, bCurr) => {
-            if (isSubnetOverlap(bCurr, [block.cidr])) {
+            if (isSubnetOf(bCurr, block.cidr)) {
               bAcc.push(bCurr);
             }
 
@@ -222,9 +223,9 @@ const Planner = () => {
   const prefix = prefixOptions?.includes(selectedPrefix) ? selectedPrefix : (prefixOptions?.[0] ?? '');
 
   const maskOptions = useMemo(() => (prefix ? masksBelow(prefix) : []), [prefix]);
-  const mask = selectedMask === undefined
-    ? (maskOptions[0] ?? null)
-    : (maskOptions.find((opt) => opt.value === selectedMask) ?? null);
+  const mask = selectedMask === null
+    ? null
+    : (maskOptions.find((opt) => opt.value === selectedMask) ?? maskOptions[0] ?? null);
 
   const exclusions = useMemo(() => (
     prefixOptions ? selectedVNet.subnets.map((sub) => sub.prefix) : []
