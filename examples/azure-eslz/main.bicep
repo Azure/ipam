@@ -1,6 +1,8 @@
 targetScope = 'subscription'
 
+// The Key Vault's name adds 17 characters to the prefix, and Azure limits it to 24
 @description('Landing Zone Prefix')
+@maxLength(7)
 param landingZonePrefix string
 
 @description('Deployment Location')
