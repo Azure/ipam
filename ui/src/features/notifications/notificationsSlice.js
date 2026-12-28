@@ -9,6 +9,7 @@ const initialState = {
   dismissed: [], // archived notification ids (non-destructive; retrievable later)
   readIds: [],   // notification ids the user has seen/acknowledged
   refreshing: false, // true while a user-initiated manual refresh is in flight
+  loaded: false, // true once a fetch has succeeded, so an empty list means there's nothing to show
 };
 
 // Execute a notification action. A 'resolve' action invokes the notification's
@@ -87,15 +88,17 @@ export const notificationsSlice = createSlice({
       })
       .addCase(fetchNotificationsAsync.fulfilled, (state, action) => {
         state.items = action.payload ?? [];
+        state.loaded = true;
 
         if (action.meta.arg?.manual) {
           state.dismissed = [];
+          state.refreshing = false;
         }
-
-        state.refreshing = false;
       })
-      .addCase(fetchNotificationsAsync.rejected, (state) => {
-        state.refreshing = false;
+      .addCase(fetchNotificationsAsync.rejected, (state, action) => {
+        if (action.meta.arg?.manual) {
+          state.refreshing = false;
+        }
       });
   },
 });
@@ -114,6 +117,8 @@ const selectReadIds = (state) => state.notifications.readIds;
 
 // True while a user-initiated manual refresh is in flight (drives the spinner).
 export const getNotificationsRefreshing = (state) => state.notifications.refreshing;
+
+export const getNotificationsLoaded = (state) => state.notifications.loaded;
 
 export const getIsRead = (state, id) => state.notifications.readIds.includes(id);
 

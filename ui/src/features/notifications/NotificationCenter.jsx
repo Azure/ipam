@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
+import { useSnackbar } from 'notistack';
 
 import IconButton from '@mui/material/IconButton';
 import Badge from '@mui/material/Badge';
@@ -25,6 +26,7 @@ import {
   getUnreadCount,
   getWorstNotificationSeverity,
   getNotificationsRefreshing,
+  getNotificationsLoaded,
   dismissNotification,
   markAllRead,
   markRead,
@@ -46,6 +48,7 @@ const pulse = keyframes`
 // sheet on mobile). Selecting a row opens its detail dialog.
 function NotificationCenter() {
   const dispatch = useDispatch();
+  const { enqueueSnackbar } = useSnackbar();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
@@ -54,6 +57,7 @@ function NotificationCenter() {
   const unread = useSelector(getUnreadCount);
   const worstSeverity = useSelector(getWorstNotificationSeverity);
   const refreshing = useSelector(getNotificationsRefreshing);
+  const loaded = useSelector(getNotificationsLoaded);
 
   const [anchorEl, setAnchorEl] = useState(null);
   const open = Boolean(anchorEl);
@@ -88,6 +92,15 @@ function NotificationCenter() {
   const handleClose = () => setAnchorEl(null);
   const handleDismiss = (notification) => dispatch(dismissNotification(notification.id));
 
+  // Only a refresh the user asked for reports a failure. The background ones try again on their own.
+  const handleRefresh = async () => {
+    try {
+      await dispatch(fetchNotificationsAsync({ manual: true })).unwrap();
+    } catch (e) {
+      enqueueSnackbar(e.message, { variant: 'error' });
+    }
+  };
+
   const handleOpenItem = (notification) => {
     setSelectedId(notification.id);
     dispatch(markRead(notification.id));
@@ -114,7 +127,7 @@ function NotificationCenter() {
             size="small"
             aria-label="refresh notifications"
             disabled={refreshing}
-            onClick={() => dispatch(fetchNotificationsAsync({ manual: true }))}
+            onClick={handleRefresh}
           >
             <RefreshIcon fontSize="small" />
           </IconButton>
@@ -148,7 +161,7 @@ function NotificationCenter() {
       <Box sx={{ px: 2, py: 4, textAlign: 'center' }}>
         <NotificationsNoneIcon sx={{ fontSize: 28, color: 'text.disabled', mb: 0.5 }} />
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-          You&apos;re all caught up.
+          {loaded ? "You're all caught up." : "Notifications aren't available yet."}
         </Typography>
       </Box>
     ) : (
