@@ -1,4 +1,4 @@
-# Conventions & Guardrails
+# Conventions and Guardrails
 
 ## Overview
 
@@ -36,7 +36,7 @@ When you write or change an endpoint:
 
 Together, these keep allocation and overlap answers accurate for everyone, while the details each user sees match their Azure permissions and stay consistent across every endpoint.
 
-For the principles behind these rules, see the [Roles & Permissions](/roles-permissions/README.md#guiding-principles) documentation.
+For the principles behind these rules, see the [Roles and Permissions](/roles-permissions/README.md#guiding-principles) documentation.
 
 ## Declaring Permissions
 

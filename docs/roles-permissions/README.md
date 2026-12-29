@@ -1,4 +1,4 @@
-# Roles & Permissions
+# Roles and Permissions
 
 ## Overview
 

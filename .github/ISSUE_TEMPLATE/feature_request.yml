@@ -32,7 +32,7 @@ body:
     id: audience
     attributes:
       label: Who is this for?
-      description: Who would use this feature? Select all that apply. See [Roles & Permissions](https://azure.github.io/ipam/#/roles-permissions/README) for what each role can do today.
+      description: Who would use this feature? Select all that apply. See [Roles and Permissions](https://azure.github.io/ipam/#/roles-permissions/README) for what each role can do today.
       multiple: true
       options:
         - IPAM administrators

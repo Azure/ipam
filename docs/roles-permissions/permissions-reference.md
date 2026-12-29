@@ -2,7 +2,7 @@
 
 ## Overview
 
-Every action that Azure IPAM restricts is controlled by a named **permission**. A **role** is a set of permissions, and what you can do depends on the roles you hold. For the principles behind these decisions, see [Roles & Permissions](/roles-permissions/README.md).
+Every action that Azure IPAM restricts is controlled by a named **permission**. A **role** is a set of permissions, and what you can do depends on the roles you hold. For the principles behind these decisions, see [Roles and Permissions](/roles-permissions/README.md).
 
 There are currently two fixed roles:
 

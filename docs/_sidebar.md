@@ -4,7 +4,7 @@
 - [Welcome](/README.md)
 - [Deployment](/deployment/README.md)
 - [How-To](/how-to/README.md)
-- [Roles & Permissions](/roles-permissions/README.md)
+- [Roles and Permissions](/roles-permissions/README.md)
 - [Update](/update/README.md)
 - [Maintenance](/maintenance/README.md)
 - [Migration](/migration/README.md)

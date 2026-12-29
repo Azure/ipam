@@ -1072,7 +1072,7 @@ The answers don't depend on who is asking. `nextAvailableVnet` takes into accoun
 What differs is how much a caller who isn't an administrator is told about networks that aren't associated with a Block:
 
 - `cidrCheck` returns such a network with its `name`, `id`, `resourceGroup`, `subscriptionId` and `tenantId` set to `null`. The overlapping `prefixes` are still returned, so you know the range is in use.
-- `nextAvailableSubnet` accepts such a virtual network only if you can read it in Azure. Otherwise it returns `400 Bad Request` with `Virtual Network not found.`, exactly as it does for a virtual network that doesn't exist. A service principal that isn't an administrator can only target virtual networks associated with a Block, as explained in [Roles & Permissions](/roles-permissions/README.md#service-principals-and-automation).
+- `nextAvailableSubnet` accepts such a virtual network only if you can read it in Azure. Otherwise it returns `400 Bad Request` with `Virtual Network not found.`, exactly as it does for a virtual network that doesn't exist. A service principal that isn't an administrator can only target virtual networks associated with a Block, as explained in [Roles and Permissions](/roles-permissions/README.md#service-principals-and-automation).
 
 > **NOTE:** `cidrCheck` reports existing Azure networks only. It doesn't check Reservations or External Networks, so use `nextAvailableVnet` or a Reservation to find space that is free within a Block.
 
@@ -1399,7 +1399,7 @@ detail : <a description of what happens next>
 
 ## Users and Roles
 
-Every signed-in user has a set of preferences in Azure IPAM, such as dark mode and the tables whose layouts they've saved, and holds one or more roles that decide what they can do. For what each role allows, see [Roles & Permissions](/roles-permissions/README.md).
+Every signed-in user has a set of preferences in Azure IPAM, such as dark mode and the tables whose layouts they've saved, and holds one or more roles that decide what they can do. For what each role allows, see [Roles and Permissions](/roles-permissions/README.md).
 
 The API base paths for the Users and Roles endpoints are:
 
