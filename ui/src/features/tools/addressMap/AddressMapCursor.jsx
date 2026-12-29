@@ -1,47 +1,25 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import { alpha, styled } from "@mui/material/styles";
 import { visuallyHidden } from "@mui/utils";
 
-import { Box, ClickAwayListener, Paper, Popper, Tooltip, tooltipClasses } from "@mui/material";
+import { Box, Button, Tooltip } from "@mui/material";
 
-import RangeCard from "./RangeCard";
-import {
-  addressAt,
-  allocationsDrawnAt,
-  gapAround,
-  maskSize,
-  nextFit,
-  previousFit,
-  rangeBox,
-  targetAt
-} from "./utils/addressMap";
-import { KIND_LABELS } from "./utils/allocationStyles";
+import RangeCard, { RangeCardArea } from "../RangeCard";
+import { KIND_LABELS, selectionStyles } from "../utils/allocationStyles";
+import { FIXED_POPPER, TOOLTIP_WITHOUT_MARGIN } from "../utils/poppers";
+import { gapAround, maskSize, rangeBox } from "../utils/ranges";
+import FreeRangeDetails from "./FreeRangeDetails";
+import { addressAt, allocationsDrawnAt, nextFit, previousFit, targetAt } from "./utils/addressMap";
 import { HEADER_HEIGHT, insetBox, MIN_RANGE_WIDTH } from "./utils/mapSizes";
 
 // How wide, in px, the preview has to be to show its CIDR
 const PREVIEW_CIDR_WIDTH = 90;
 
-// Out of the page's flow, so a tooltip or card that doesn't fit in the window can't make the page scroll
-const POPPER_OPTIONS = { strategy: "fixed" };
-
 // Defined once, as a popper is positioned from scratch whenever its modifiers are a new object
 const TOOLTIP_MODIFIERS = [{ name: "offset", options: { offset: [12, 26] } }];
 
-// Keeps the card clear of the range, and inside the window rather than just the map
-const CARD_MODIFIERS = [
-  { name: "offset", options: { offset: [-30, 8] } },
-  { name: "flip", options: { altBoundary: false, padding: 8 } },
-  { name: "preventOverflow", options: { altBoundary: false, altAxis: true, tether: false, padding: 8 } }
-];
-
-// The offset above replaces the default margin. That's only added once the tooltip has a position, so near the
-// edge of the window the tooltip would grow past it.
-const TOOLTIP_SX = {
-  pointerEvents: "none",
-  [`&.${tooltipClasses.popper} .${tooltipClasses.tooltip}, &.${tooltipClasses.popper}[data-popper-placement] .${tooltipClasses.tooltip}`]: {
-    margin: 0
-  }
-};
+// How far, in px, the card starts to the left of where its range was selected
+const CARD_SKID = 30;
 
 const Outline = styled("div")(({ theme }) => ({
   position: "absolute",
@@ -52,11 +30,7 @@ const Outline = styled("div")(({ theme }) => ({
     border: `2px dashed ${theme.palette.error.main}`,
     backgroundColor: alpha(theme.palette.error.main, 0.12)
   },
-  '&[data-type="picked"]': {
-    border: `2px solid ${theme.palette.success.main}`,
-    backgroundColor: `color-mix(in srgb, ${theme.palette.success.main} 34%, ${theme.palette.background.default})`,
-    boxShadow: `0 0 0 3px ${alpha(theme.palette.success.main, 0.28)}`
-  }
+  '&[data-type="picked"]': selectionStyles(theme)
 }));
 
 // Ignores the pointer, as the map works out which range the pointer is over. A button all the same, so the
@@ -147,7 +121,6 @@ export default function AddressMapCursor(props) {
   const buttonRef = useRef(null);
   const pointerRef = useRef({ x: 0, y: 0 });
   const popperRef = useRef(null);
-  const cardRef = useRef(null);
   const anchoredToButtonRef = useRef(false);
 
   // Kept for as long as the map is, for the same reason as TOOLTIP_MODIFIERS. It's also called once more as the
@@ -160,7 +133,6 @@ export default function AddressMapCursor(props) {
   }));
 
   const helpId = useId();
-  const cardTitleId = useId();
 
   const under = pointed === null ? [] : allocationsDrawnAt(geometry, allocations, pointed, MIN_RANGE_WIDTH);
   const pointedTarget = pointed !== null && !under.length && targetMask !== null ? targetAt(free, targetMask, pointed) : null;
@@ -193,23 +165,6 @@ export default function AddressMapCursor(props) {
       buttonRef.current.scrollIntoView({ block: "nearest" });
     }
   }, [cursorStart, geometry]);
-
-  // Moves focus into the card, and back to the map once the card has gone, unless it has since moved elsewhere
-  useEffect(() => {
-    if (!cardAnchor || !picked) {
-      return;
-    }
-
-    const button = buttonRef.current;
-
-    cardRef.current?.focus({ preventScroll: true });
-
-    return () => {
-      if (document.activeElement === document.body) {
-        button?.focus({ preventScroll: true });
-      }
-    };
-  }, [cardAnchor, picked]);
 
   const eventAddress = (event) => {
     const { left, top } = event.currentTarget.getBoundingClientRect();
@@ -262,14 +217,6 @@ export default function AddressMapCursor(props) {
     pick(buttonTarget.start, (left + width / 2) / geometry.width);
   };
 
-  // Only the card closes, not anything else that listens for Escape
-  const handleEscape = (event) => {
-    if (picked && event.key === "Escape") {
-      event.stopPropagation();
-      closeCard();
-    }
-  };
-
   const handleKeyDown = (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
@@ -315,103 +262,90 @@ export default function AddressMapCursor(props) {
   const outlined = under.at(-1) ?? (pointedTarget && !pointedTarget.fits ? pointedTarget : null);
 
   return (
-    <ClickAwayListener mouseEvent="onMouseDown" onClickAway={closeCard}>
-      <div onKeyDown={handleEscape}>
-        <Tooltip
-          describeChild
-          disableFocusListener
-          disableHoverListener
-          disableTouchListener
-          open={showTooltip}
-          // Only Escape gets here, as the listeners above are off
-          onClose={() => setDismissed(true)}
-          placement="bottom-start"
-          title={details}
-          slotProps={{
-            // Closes at once, as there's nothing left to describe while it fades
-            transition: { timeout: 0 },
-            popper: {
-              popperRef,
-              sx: TOOLTIP_SX,
-              anchorEl,
-              modifiers: TOOLTIP_MODIFIERS,
-              popperOptions: POPPER_OPTIONS
-            }
-          }}
+    <RangeCardArea open={Boolean(picked)} onClose={closeCard}>
+      <Tooltip
+        describeChild
+        disableFocusListener
+        disableHoverListener
+        disableTouchListener
+        open={showTooltip}
+        // Only Escape gets here, as the listeners above are off
+        onClose={() => setDismissed(true)}
+        placement="bottom-start"
+        title={details}
+        slotProps={{
+          // Closes at once, as there's nothing left to describe while it fades
+          transition: { timeout: 0 },
+          popper: {
+            popperRef,
+            sx: TOOLTIP_WITHOUT_MARGIN,
+            anchorEl,
+            modifiers: TOOLTIP_MODIFIERS,
+            popperOptions: FIXED_POPPER
+          }
+        }}
+      >
+        <div
+          onMouseMove={handleMouseMove}
+          onMouseLeave={handleMouseLeave}
+          onClick={handleClick}
+          style={{ position: "absolute", inset: 0, cursor: hovering ? "pointer" : "default" }}
         >
-          <div
-            onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
-            onClick={handleClick}
-            style={{ position: "absolute", inset: 0, cursor: hovering ? "pointer" : "default" }}
-          >
-            {outlined && (
-              <Outline
-                data-type={under.length ? "allocation" : "blocked"}
-                style={insetBox(rangeBox(geometry, outlined))}
-              />
-            )}
-            {buttonTarget && (
-              <TargetButton
-                ref={buttonRef}
-                type="button"
-                aria-label={`Details of ${buttonTarget.cidr}`}
-                aria-haspopup="dialog"
-                aria-describedby={helpId}
-                data-hovered={hovering || undefined}
-                style={insetBox(rangeBox(geometry, buttonTarget))}
-                onClick={handleButtonClick}
-                onKeyDown={handleKeyDown}
-                onFocus={(event) => setFocused(event.currentTarget.matches(":focus-visible"))}
-                onBlur={() => setFocused(false)}
-              >
-                {rangeBox(geometry, buttonTarget).width > PREVIEW_CIDR_WIDTH ? buttonTarget.cidr : null}
-              </TargetButton>
-            )}
-            <span id={helpId} style={visuallyHidden}>
-              Use the arrow keys to move to another free range, Page Up and Page Down to move between gaps, and Home
-              and End to go to the first or last.
-            </span>
-            <span aria-live="polite" style={visuallyHidden}>
-              {focused && buttonTarget ? buttonTarget.cidr : ""}
-            </span>
-          </div>
-        </Tooltip>
-        {pickedTarget?.fits && (
-          <Fragment>
-            <Outline data-type="picked" style={insetBox(rangeBox(geometry, pickedTarget))} />
-            <div
-              ref={setCardAnchor}
-              style={{ ...insetBox(rangeBox(geometry, pickedTarget)), position: "absolute", left: picked.along * geometry.width, width: 0, pointerEvents: "none" }}
+          {outlined && (
+            <Outline
+              data-type={under.length ? "allocation" : "blocked"}
+              style={insetBox(rangeBox(geometry, outlined))}
             />
-            <Popper
-              // Next in the tab order after the range, rather than at the end of the page
-              disablePortal
-              open={Boolean(cardAnchor)}
-              ref={cardRef}
-              role="dialog"
-              aria-labelledby={cardTitleId}
-              tabIndex={-1}
-              anchorEl={cardAnchor}
-              placement="bottom-start"
-              modifiers={CARD_MODIFIERS}
-              popperOptions={POPPER_OPTIONS}
-              sx={{ zIndex: "modal", outline: "none" }}
+          )}
+          {buttonTarget && (
+            <TargetButton
+              ref={buttonRef}
+              type="button"
+              aria-label={`Details of ${buttonTarget.cidr}`}
+              aria-haspopup="dialog"
+              aria-describedby={helpId}
+              data-hovered={hovering || undefined}
+              style={insetBox(rangeBox(geometry, buttonTarget))}
+              onClick={handleButtonClick}
+              onKeyDown={handleKeyDown}
+              onFocus={(event) => setFocused(event.currentTarget.matches(":focus-visible"))}
+              onBlur={() => setFocused(false)}
             >
-              <Paper elevation={8} sx={{ width: 372, maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100vh - 16px)", overflow: "auto" }}>
-                <RangeCard
-                  key={pickedTarget.cidr}
-                  target={pickedTarget}
-                  gap={gapAround(free, allocations, pickedTarget)}
-                  titleId={cardTitleId}
-                  onCancel={closeCard}
-                  onReserve={onReserve}
-                />
-              </Paper>
-            </Popper>
-          </Fragment>
-        )}
-      </div>
-    </ClickAwayListener>
+              {rangeBox(geometry, buttonTarget).width > PREVIEW_CIDR_WIDTH ? buttonTarget.cidr : null}
+            </TargetButton>
+          )}
+          <span id={helpId} style={visuallyHidden}>
+            Use the arrow keys to move to another free range, Page Up and Page Down to move between gaps, and Home
+            and End to go to the first or last.
+          </span>
+          <span aria-live="polite" style={visuallyHidden}>
+            {focused && buttonTarget ? buttonTarget.cidr : ""}
+          </span>
+        </div>
+      </Tooltip>
+      {pickedTarget?.fits && (
+        <Fragment>
+          <Outline data-type="picked" style={insetBox(rangeBox(geometry, pickedTarget))} />
+          <div
+            ref={setCardAnchor}
+            style={{ ...insetBox(rangeBox(geometry, pickedTarget)), position: "absolute", left: picked.along * geometry.width - CARD_SKID, width: 0, pointerEvents: "none" }}
+          />
+          <RangeCard
+            copyable
+            cidr={pickedTarget.cidr}
+            anchorEl={cardAnchor}
+            returnFocusRef={buttonRef}
+            actions={
+              <Fragment>
+                <Button size="small" onClick={closeCard}>Cancel</Button>
+                <Button size="small" onClick={() => onReserve(pickedTarget.cidr)}>Create Reservation</Button>
+              </Fragment>
+            }
+          >
+            <FreeRangeDetails target={pickedTarget} gap={gapAround(free, allocations, pickedTarget)} />
+          </RangeCard>
+        </Fragment>
+      )}
+    </RangeCardArea>
   );
 }

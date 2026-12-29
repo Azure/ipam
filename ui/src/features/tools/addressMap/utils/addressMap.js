@@ -1,38 +1,18 @@
 /**
- * Address space calculations for the Address Map
- *
- * Every range here is half-open, from `start` up to but not including `end`, with both as plain numbers.
- * The end of 255.255.255.255/32 is 4294967296, which doesn't fit in 32 bits, so ranges are only added,
- * compared and divided, never shifted or masked.
+ * Address space calculations for the Address Map. Its ranges work as those in ranges.js do.
  *
  * Which space counts as used matches the Engine's used_block_space(), which finds the space for new
  * Reservations. Change one and the other has to match, or the map shows free space that can't be reserved.
  */
 
-import { int2ip, parseCidr } from "@/utils/ip";
+import { int2ip } from "@/utils/ip";
+
+import { maskSize, toCidr, toRange } from "../../utils/ranges";
 
 const VHUB_PATTERN = "/microsoft.network/virtualhubs/";
 
 // The most rows a Block can be split into, as a power of two
 const MAX_ROW_BITS = 8;
-
-const MAX_COLUMNS = 16;
-
-/** Returns how many addresses a CIDR of the given mask holds. */
-export function maskSize(mask) {
-  return 2 ** (32 - mask);
-}
-
-/** Returns the range of addresses a CIDR covers. Any host bits are ignored. */
-export function toRange(cidr) {
-  const { prefix, network, broadcast } = parseCidr(cidr);
-
-  return { start: network, end: broadcast + 1, mask: prefix };
-}
-
-function toCidr(start, mask) {
-  return `${int2ip(start)}/${mask}`;
-}
 
 /**
  * Lists everything that takes up address space in a Block, in address order, with a larger range before any
@@ -111,32 +91,6 @@ export function listAllocations(block, networks) {
   return allocations;
 }
 
-/**
- * Finds the free ranges of a Block, in address order. The space between two allocations is one range, however
- * many CIDRs it would take to describe.
- */
-export function listFreeRanges(block, allocations) {
-  const limits = toRange(block.cidr);
-  const free = [];
-
-  let position = limits.start;
-
-  for (const { start, end } of allocations) {
-    if (start > position) {
-      free.push({ start: position, end: start });
-    }
-
-    // An allocation inside a larger one ends before it does
-    position = Math.max(position, end);
-  }
-
-  if (position < limits.end) {
-    free.push({ start: position, end: limits.end });
-  }
-
-  return free;
-}
-
 /** Counts the CIDRs of a mask that fit in the free ranges. */
 export function countFits(free, mask) {
   const size = maskSize(mask);
@@ -207,24 +161,6 @@ export function targetAt(free, mask, address) {
   };
 }
 
-/**
- * Finds the free range that holds a CIDR, and the allocations on either side of it. Without one, that side is
- * the edge of the Block.
- *
- * @returns {{start: number, end: number, before: Object|undefined, after: Object|undefined}}
- */
-export function gapAround(free, allocations, target) {
-  const { start, end } = free.find((range) => range.start <= target.start && range.end >= target.end);
-
-  // The largest of any that overlap, as they're listed first
-  return {
-    start,
-    end,
-    before: allocations.find((allocation) => allocation.end === start),
-    after: allocations.find((allocation) => allocation.start === end)
-  };
-}
-
 /** Lists the allocations that contain an address, largest first. */
 export function allocationsAt(allocations, address) {
   return allocations.filter(({ start, end }) => start <= address && address < end);
@@ -265,50 +201,6 @@ export function autoRowMask(blockMask, height, minRowHeight) {
   const masks = rowMasks(blockMask);
 
   return masks.findLast((mask) => 2 ** (mask - blockMask) * minRowHeight <= height) ?? masks[0];
-}
-
-/**
- * Works out the rows and columns of the map.
- *
- * @returns {{start: number, rowMask: number, rowSize: number, rows: number, columns: number, rowHeight: number, width: number, height: number}}
- */
-export function mapGeometry(block, rowMask, width, height, minRowHeight, maxRowHeight) {
-  const { start, mask } = toRange(block.cidr);
-  const rowSize = maskSize(rowMask);
-  const rows = 2 ** (rowMask - mask);
-  const rowHeight = Math.min(maxRowHeight, Math.max(minRowHeight, Math.floor(height / rows)));
-
-  return {
-    start,
-    rowMask,
-    rowSize,
-    rows,
-    columns: Math.min(MAX_COLUMNS, rowSize),
-    rowHeight,
-    width,
-    height: rows * rowHeight
-  };
-}
-
-/**
- * Positions a range on the map. A CIDR starts at a multiple of its own size, as does a row, so it either sits
- * inside one row or fills whole rows. Either way, it's a single rectangle.
- */
-export function rangeBox(geometry, { start, end }) {
-  const { rowSize, rowHeight, width } = geometry;
-  const offset = start - geometry.start;
-  const row = Math.floor(offset / rowSize);
-
-  if (end - start >= rowSize) {
-    return { left: 0, top: row * rowHeight, width, height: (end - start) / rowSize * rowHeight };
-  }
-
-  return {
-    left: (offset - row * rowSize) / rowSize * width,
-    top: row * rowHeight,
-    width: (end - start) / rowSize * width,
-    height: rowHeight
-  };
 }
 
 /** Finds the address at a point on the map. A point past an edge gives the nearest address. */

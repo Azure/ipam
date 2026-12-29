@@ -114,6 +114,12 @@ const Generator = () => {
     reverseSearch,
     smallestCIDR
   ]);
+
+  // Cleared, rather than hidden, or choosing the same options again would show a range that may since be taken
+  if (found && found.search !== search) {
+    setFound(null);
+  }
+
   const nextAvailable = found?.search === search ? found.cidr : null;
 
   // Closed for good, rather than hidden, or the menu would come back with the next range

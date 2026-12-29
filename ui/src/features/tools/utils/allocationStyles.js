@@ -1,4 +1,5 @@
 import { blue, orange, purple, teal } from "@mui/material/colors";
+import { alpha } from "@mui/material/styles";
 
 /** The kinds of allocation on the map, in the order the key lists them */
 export const ALLOCATION_KINDS = [
@@ -45,5 +46,14 @@ export function allocationStyles(theme) {
       borderColor: mix(75, surface),
       color: mix(dark ? 55 : 50, dark ? "#fff" : "#000")
     }
+  };
+}
+
+/** Styles the outline around a free range that's selected */
+export function selectionStyles(theme) {
+  return {
+    border: `2px solid ${theme.palette.success.main}`,
+    backgroundColor: `color-mix(in srgb, ${theme.palette.success.main} 34%, ${theme.palette.background.default})`,
+    boxShadow: `0 0 0 3px ${alpha(theme.palette.success.main, 0.28)}`
   };
 }

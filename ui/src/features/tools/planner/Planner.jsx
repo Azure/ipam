@@ -1,6 +1,5 @@
-import { Fragment, memo, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
-import { alpha, getOverlayAlpha, styled } from "@mui/material/styles";
 
 import { orderBy } from "lodash-es";
 
@@ -15,7 +14,6 @@ import {
   Autocomplete,
   ToggleButton,
   ToggleButtonGroup,
-  Typography,
   CircularProgress
 } from "@mui/material";
 
@@ -32,90 +30,12 @@ import {
 } from "@/app/slices/ipamSlice";
 
 import {
-  availableSubnets,
   isSubnetOf,
   cidrMasks,
   getCidrMask
 } from "@/utils/ip";
 
-// Wide enough to fit the longest possible CIDR (255.255.255.255/32) plus padding.
-// Kept in px to stay in sync with the px-based font clamp on each tile, which does not
-// scale with the browser's root font size.
-const TILE_MIN_WIDTH = '160px';
-
-// A split can show 2,047 tiles, so each is a plain div styled from here rather than its own
-// styled Paper. The tiles keep the look of an elevation 1 Paper, including its dark mode overlay.
-const TileGrid = styled(Box)(({ theme }) => ({
-  display: 'grid',
-  gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${TILE_MIN_WIDTH}), 1fr))`,
-  gap: theme.spacing(2),
-  '& > div': {
-    padding: theme.spacing(1, 1.5),
-    textAlign: 'center',
-    color: theme.palette.text.secondary,
-    fontSize: 'clamp(12px, 0.9vw, 14px)',
-    whiteSpace: 'nowrap',
-    textOverflow: 'ellipsis',
-    overflow: 'hidden',
-    borderRadius: theme.shape.borderRadius,
-    boxShadow: theme.shadows[1],
-    backgroundColor: 'lawngreen',
-    ...theme.applyStyles('dark', {
-      backgroundColor: 'darkgreen',
-      backgroundImage: `linear-gradient(${alpha('#fff', getOverlayAlpha(1))}, ${alpha('#fff', getOverlayAlpha(1))})`
-    })
-  },
-  '& > div[data-overlap]': {
-    backgroundColor: 'orangered',
-    ...theme.applyStyles('dark', {
-      backgroundColor: 'darkred'
-    })
-  }
-}));
-
-const Separator = (props) => {
-  return (
-    <Box sx={{ display: "flex", flexDirection: "row", pt: 2, pb: 2 }}>
-      <div style={{ flexGrow: 0.1 }}>
-        <hr />
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', margin: '0px 8px' }}>
-        <Typography>
-          MASK: {props.name} | ({props.used}/{props.total} Used)
-        </Typography>
-      </div>
-      <div style={{ flexGrow: 2 }}>
-        <hr />
-      </div>
-    </Box>
-  );
-};
-
-// Only re-renders when the subnets change, so typing in the fields above doesn't redraw every tile
-const SubnetTiles = memo(function SubnetTiles({ subnets }) {
-  const groups = new Map();
-
-  for (const subnet of subnets) {
-    if (!groups.has(subnet.mask)) {
-      groups.set(subnet.mask, []);
-    }
-
-    groups.get(subnet.mask).push(subnet);
-  }
-
-  return [...groups].map(([mask, items]) => (
-    <Fragment key={`fragment-${mask}`}>
-      <Separator name={mask} total={items.length} used={items.filter((x) => x.overlap).length} />
-      <TileGrid>
-        {items.map((item) => (
-          <div key={item.cidr} data-overlap={item.overlap || undefined}>
-            {item.cidr}
-          </div>
-        ))}
-      </TileGrid>
-    </Fragment>
-  ));
-});
+import SubnetPlan from "./SubnetPlan";
 
 // Identifies a network in the list, which names alone can't, as they repeat across subscriptions. In the
 // Space and Block view, a network associated with several Blocks is listed once for each, so the Space and
@@ -222,18 +142,10 @@ const Planner = () => {
   const prefixOptions = selectedVNet?.prefixes?.length ? selectedVNet.prefixes : null;
   const prefix = prefixOptions?.includes(selectedPrefix) ? selectedPrefix : (prefixOptions?.[0] ?? '');
 
-  const maskOptions = useMemo(() => (prefix ? masksBelow(prefix) : []), [prefix]);
+  const maskOptions = prefix ? masksBelow(prefix) : [];
   const mask = selectedMask === null
     ? null
     : (maskOptions.find((opt) => opt.value === selectedMask) ?? maskOptions[0] ?? null);
-
-  const exclusions = useMemo(() => (
-    prefixOptions ? selectedVNet.subnets.map((sub) => sub.prefix) : []
-  ), [selectedVNet, prefixOptions]);
-
-  const subnetData = useMemo(() => (
-    (prefix && mask) ? availableSubnets(prefix, mask.value, exclusions) : null
-  ), [prefix, mask, exclusions]);
 
   // Choosing a network, or a prefix, starts the choices that depend on it from their defaults
   const handleVNetChange = (event, newKey) => {
@@ -382,7 +294,15 @@ const Planner = () => {
         </Box>
       </Box>
       <Box sx={{ flexGrow: 1, pb: 3, pr: 3, pl: 3, overflowY: 'auto', overflowX: 'hidden' }}>
-        {subnetData && <SubnetTiles subnets={subnetData} />}
+        {prefix && mask && (
+          <SubnetPlan
+            key={`${selectedKey}|${prefix}`}
+            network={selectedVNet.name}
+            prefix={prefix}
+            mask={mask.value}
+            subnets={selectedVNet.subnets}
+          />
+        )}
       </Box>
     </Box>
   );

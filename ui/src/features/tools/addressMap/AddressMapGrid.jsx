@@ -6,9 +6,10 @@ import { Box } from "@mui/material";
 
 import { int2ip } from "@/utils/ip";
 
+import { allocationStyles, KIND_LABELS } from "../utils/allocationStyles";
+import { rangeBox } from "../utils/ranges";
 import AddressMapCursor from "./AddressMapCursor";
-import { formatOffset, rangeBox } from "./utils/addressMap";
-import { allocationStyles, KIND_LABELS } from "./utils/allocationStyles";
+import { formatOffset } from "./utils/addressMap";
 import { HEADER_HEIGHT, insetBox, LABEL_WIDTH, ROW_GAP } from "./utils/mapSizes";
 
 // How wide, in px, an allocation has to be to show its name, and its CIDR beside it

@@ -33,6 +33,8 @@ import {
 import { cidrMasks } from "@/utils/ip";
 
 import useReserve from "../useReserve";
+import { ALLOCATION_KINDS, allocationStyles } from "../utils/allocationStyles";
+import { listFreeRanges, mapGeometry, SMALLEST_SUBNET_MASK, toRange } from "../utils/ranges";
 import AddressMapGrid from "./AddressMapGrid";
 import useBlockData from "./useBlockData";
 import {
@@ -41,17 +43,9 @@ import {
   formatShare,
   largestFreeCidr,
   listAllocations,
-  listFreeRanges,
-  mapGeometry,
-  rowMasks,
-  toRange
+  rowMasks
 } from "./utils/addressMap";
-import { ALLOCATION_KINDS, allocationStyles } from "./utils/allocationStyles";
 import { HEADER_HEIGHT, LABEL_WIDTH, MAX_ROW_HEIGHT, MIN_MAP_WIDTH, MIN_ROW_HEIGHT } from "./utils/mapSizes";
-
-// The smallest IPv4 subnet Azure supports:
-// https://learn.microsoft.com/azure/virtual-network/virtual-networks-faq#how-small-and-how-large-can-virtual-networks-and-subnets-be
-const SMALLEST_TARGET = 29;
 
 const DEFAULT_TARGET = 24;
 
@@ -138,7 +132,7 @@ const AddressMap = () => {
   const row = rowOptions.includes(chosenRow) ? chosenRow : "auto";
   const autoRow = size ? autoRowMask(blockMask, size.height - HEADER_HEIGHT, MIN_ROW_HEIGHT) : null;
 
-  const targetOptions = cidrMasks.filter((opt) => opt.value >= blockMask && opt.value <= SMALLEST_TARGET);
+  const targetOptions = cidrMasks.filter((opt) => opt.value >= blockMask && opt.value <= SMALLEST_SUBNET_MASK);
   const target = targetOptions.some((opt) => opt.value === chosenTarget) ? chosenTarget : (targetOptions[0]?.value ?? null);
 
   const geometry = useMemo(() => (
@@ -210,6 +204,7 @@ const AddressMap = () => {
   const handleReserve = useCallback((cidr) => {
     reserve(block, cidr, { space: spaceName, block: chosenBlock, row: chosenRow, target: chosenTarget });
   }, [reserve, block, spaceName, chosenBlock, chosenRow, chosenTarget]);
+
   return (
     <Box sx={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
       <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: "8px", pt: 2, pb: 2, pr: 3, pl: 3, alignItems: "center", borderBottom: 1, borderColor: "divider" }}>

@@ -102,24 +102,26 @@ export default function useBlockData(selected) {
 
   const retry = useCallback(() => setAttempt((previous) => previous + 1), []);
 
+  const current = key !== null && result.key === key;
+  const settled = current && result.version === version;
+
+  // Timed from when the last attempt finished, so it never cuts a slow one short
   useEffect(() => {
-    if (!refreshInterval) {
+    if (!refreshInterval || !settled) {
       return;
     }
 
-    const interval = setInterval(retry, refreshInterval * 60 * 1000);
+    const timeout = setTimeout(retry, refreshInterval * 60 * 1000);
 
     return () => {
-      clearInterval(interval);
+      clearTimeout(timeout);
     };
-  }, [refreshInterval, retry]);
-
-  const current = key !== null && result.key === key;
+  }, [refreshInterval, settled, retry]);
 
   return {
     block: current ? result.block : null,
     networks: current ? result.networks : null,
-    loading: key !== null && (!current || result.version !== version),
+    loading: key !== null && !settled,
     error: current ? result.error : null,
     retry
   };

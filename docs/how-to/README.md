@@ -737,6 +737,23 @@ To keep External Networks up to date automatically, see [Automation](/automation
 - **Add them before you allocate:** Add External Networks *before* creating Azure virtual networks in the same Block, so Azure IPAM can prevent overlaps with them.
 - **Use Force Delete carefully:** **Force Delete** on External Networks and subnets removes everything in them. Take care, especially in production.
 
+## Planner
+
+The Planner splits the address space of a virtual network into ranges of each size and shows which are free, so you can choose one for a new subnet. It lists the virtual networks you can read in Azure.
+
+Select **Tools** → **Planner**, then choose a **Virtual Network**. The list shows networks associated with a Block. To choose from every network, select **All Networks** in the upper-right corner.
+
+If the network has more than one address range, choose one in **Address Space**. The Planner shows every range from that size down to the one in **Mask**, so choose a larger mask to see smaller ranges. Free ranges are green, and ranges that a subnet uses all or part of are red.
+
+Select a range to open a card about it. The card shows the addresses in the range and a small map of the address space it's in, with the range outlined:
+
+- **For a free range:** The card shows how many addresses Azure leaves you to use, as it [keeps five in every subnet](https://learn.microsoft.com/azure/virtual-network/virtual-networks-faq#are-there-any-restrictions-on-using-ip-addresses-within-these-subnets), and the free gap the range is in. Select **Copy** to use the range somewhere else, such as in a template.
+- **For a used range:** The card shows how many of its addresses are free and names the subnet using it, or says how many there are if there's more than one. Point to a subnet on the map to see its name and CIDR range, or select a smaller range that only that subnet uses.
+
+You can also use the keyboard. Press Tab until a range is highlighted, then use the arrow keys to move to another. Enter opens its card and Escape closes it. Home and End go to the first and last range.
+
+> **NOTE:** You can't reserve a range from the Planner, because its address space already belongs to a virtual network. To reserve space for a new network, use the [Address Map](#address-map).
+
 ## Address Map
 
 The Address Map shows where a Block's address space is used and where the gaps are, so you can choose a range by its position rather than taking the next one available. Anyone can use it, and everyone sees the same map, including networks they can't read in Azure.

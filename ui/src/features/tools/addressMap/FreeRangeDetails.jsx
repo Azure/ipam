@@ -1,14 +1,9 @@
-import { useState } from "react";
 import { styled } from "@mui/material/styles";
 import { visuallyHidden } from "@mui/utils";
 
-import { useSnackbar } from "notistack";
+import { Box, Typography } from "@mui/material";
 
-import { Box, Button, IconButton, Tooltip, Typography } from "@mui/material";
-
-import { Check, ContentCopy } from "@mui/icons-material";
-
-import { int2ip } from "@/utils/ip";
+import { formatRange } from "../utils/ranges";
 
 // The narrowest, as a percentage of the gap, that the range is drawn
 const MIN_SHARE = 1.5;
@@ -46,17 +41,9 @@ const Bar = styled("div")(({ theme }) => ({
   }
 }));
 
-const formatRange = ({ start, end }) => `${int2ip(start)} \u2013 ${int2ip(end - 1)}`;
-
-/**
- * Describes a free range and where it sits in the gap around it, before the user leaves the map to reserve it.
- */
-export default function RangeCard({ target, gap, titleId, onCancel, onReserve }) {
-  const { cidr, start, end } = target;
-
-  const { enqueueSnackbar } = useSnackbar();
-
-  const [copied, setCopied] = useState(false);
+/** Describes a free range and where it sits in the gap around it, before the user leaves the map to reserve it. */
+export default function FreeRangeDetails({ target, gap }) {
+  const { start, end } = target;
 
   const gapSize = gap.end - gap.start;
   const width = Math.max(MIN_SHARE, (end - start) / gapSize * 100);
@@ -65,28 +52,8 @@ export default function RangeCard({ target, gap, titleId, onCancel, onReserve })
   const before = gap.before?.name ?? "Start of Block";
   const after = gap.after?.name ?? "End of Block";
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(cidr);
-      setCopied(true);
-    } catch (e) {
-      console.log("ERROR COPYING RANGE");
-      console.log(e);
-      enqueueSnackbar("Unable to copy the range to the clipboard", { variant: "error" });
-    }
-  };
-
   return (
-    <Box sx={{ p: 2, pb: 1 }}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minHeight: 30 }}>
-        <Typography id={titleId} component="h2" sx={{ fontSize: "1.0625rem", fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>{cidr}</Typography>
-        <Tooltip title={copied ? "" : "Copy"}>
-          <IconButton size="small" aria-label={`Copy ${cidr}`} onClick={handleCopy}>
-            {copied ? <Check color="success" sx={{ fontSize: 18 }} /> : <ContentCopy sx={{ fontSize: 16 }} />}
-          </IconButton>
-        </Tooltip>
-        <span role="status" style={visuallyHidden}>{copied ? "Copied" : ""}</span>
-      </Box>
+    <>
       <Typography variant="body2" sx={{ color: "text.secondary", fontVariantNumeric: "tabular-nums" }}>
         {formatRange(target)} &middot; {(end - start).toLocaleString()} addresses
       </Typography>
@@ -106,10 +73,6 @@ export default function RangeCard({ target, gap, titleId, onCancel, onReserve })
       <Typography variant="caption" component="p" sx={{ mt: 1, color: "text.secondary", fontVariantNumeric: "tabular-nums" }}>
         Free gap: {formatRange(gap)} ({gapSize.toLocaleString()})
       </Typography>
-      <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1, mt: 1.5, mr: -1 }}>
-        <Button size="small" onClick={onCancel}>Cancel</Button>
-        <Button size="small" onClick={() => onReserve(cidr)}>Create Reservation</Button>
-      </Box>
-    </Box>
+    </>
   );
 }
