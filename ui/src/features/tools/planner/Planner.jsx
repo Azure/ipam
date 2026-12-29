@@ -280,12 +280,12 @@ const Planner = () => {
             exclusive
             onChange={handleShowAll}
           >
-            <ToggleButton value={false} aria-label="list">
+            <ToggleButton value={false} aria-label="Filter Networks">
               <Tooltip title="Filter Networks">
                 <FilterListIcon />
               </Tooltip>
             </ToggleButton>
-            <ToggleButton value={true} aria-label="module">
+            <ToggleButton value={true} aria-label="All Networks">
               <Tooltip title="All Networks">
                 <FilterListOffIcon />
               </Tooltip>

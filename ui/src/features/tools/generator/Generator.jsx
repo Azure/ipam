@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useId, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 
 import { useSnackbar } from "notistack";
 
-import { isEqual, sortBy, pick } from "lodash-es";
+import { sortBy } from "lodash-es";
 
 import {
   Box,
@@ -37,7 +37,7 @@ import AutocompleteWidePopper from "@/components/AutocompleteWidePopper";
 import {
   selectSubscriptions,
   selectSpaces,
-  selectUpdatedVNets
+  selectVNets
 } from "@/app/slices/ipamSlice";
 
 import {
@@ -55,6 +55,16 @@ import {
 
 import useReserve from "../useReserve";
 
+const optionId = (option) => option.id;
+const optionName = (option) => option.name;
+const optionValue = (option) => option.value;
+const optionSubscriptionId = (option) => option.subscriptionId;
+
+// Names can repeat across subscriptions, so each is listed with its ID
+const renderSubscription = ({ key, ...props }, option) => (
+  <li key={key} {...props}>{option.name} ({option.subscriptionId})</li>
+);
+
 const Generator = () => {
   const { enqueueSnackbar } = useSnackbar();
 
@@ -62,58 +72,53 @@ const Generator = () => {
 
   const subscriptions = useSelector(selectSubscriptions);
   const spaces = useSelector(selectSpaces);
-  const vNets = useSelector(selectUpdatedVNets);
+  const vNets = useSelector(selectVNets);
 
-  const [networks, setNetworks] = useState(null);
+  // Whether to find a subnet in a virtual network, rather than a virtual network in a Block
+  const [showSubnets, setShowSubnets] = useState(false);
 
-  const [spaceInput, setSpaceInput] = useState('');
-  const [blockInput, setBlockInput] = useState('');
-
-  const [subscriptionInput, setSubscriptionInput] = useState('');
-  const [networkInput, setNetworkInput] = useState('');
-
-  const [maskInput, setMaskInput] = useState('');
-
-  // Only the choice of Space, Block and mask is state, so they follow each refresh of the data. For the mask,
-  // undefined means the user hasn't chosen one, while null means they cleared it.
-  const [spaceName, setSpaceName] = useState(kept?.space ?? null);
-  const [blockId, setBlockId] = useState(kept?.block ?? null);
+  // Only the user's choices are state, and everything else is derived from them and the data. The parent is a
+  // Space or a subscription, and the target is a Block or a virtual network in it. For the mask, undefined means
+  // the user hasn't chosen one, while null means they cleared it.
+  const [parentKey, setParentKey] = useState(kept?.space ?? null);
+  const [targetId, setTargetId] = useState(kept?.block ?? null);
   const [chosenMask, setChosenMask] = useState(kept?.mask);
-
-  const [selectedSubscription, setSelectedSubscription] = useState(null);
-  const [selectedNetwork, setSelectedNetwork] = useState(null);
-
   const [reverseSearch, setReverseSearch] = useState(kept?.reverseSearch ?? false);
   const [smallestCIDR, setSmallestCIDR] = useState(kept?.smallestCIDR ?? false);
 
   const [found, setFound] = useState(null);
-
-  const [showSubnets, setShowSubnets] = useState(false);
-
   const [sending, setSending] = useState(false);
-
   const [anchorEl, setAnchorEl] = useState(null);
 
-  const selectedSpace = spaces?.find((x) => x.name === spaceName) ?? null;
-  const blocks = selectedSpace?.blocks ?? null;
-  const selectedBlock = blocks?.find((x) => x.id === blockId) ?? null;
+  const menuButtonId = useId();
+  const menuId = useId();
+
+  const parents = showSubnets ? subscriptions : spaces;
+  const getParentKey = showSubnets ? optionSubscriptionId : optionName;
+  const parentOptions = useMemo(() => sortBy(parents, 'name'), [parents]);
+  const parent = parentOptions.find((x) => getParentKey(x) === parentKey) ?? null;
+
+  const targetOptions = useMemo(() => {
+    if (!parent) {
+      return [];
+    }
+
+    return sortBy(showSubnets ? vNets?.filter((x) => x.subscriptionId === parent.subscriptionId) : parent.blocks, 'name');
+  }, [showSubnets, parent, vNets]);
+  const target = targetOptions.find((x) => x.id === targetId) ?? null;
+
+  const cidrs = target ? (showSubnets ? target.prefixes : [target.cidr]) : [];
 
   // From the size of the Block, or of the network's largest prefix, down to the smallest subnet Azure supports
-  const cidrs = (showSubnets ? selectedNetwork?.prefixes : (selectedBlock && [selectedBlock.cidr])) ?? [];
   const largest = Math.min(...cidrs.map((cidr) => getCidrMask(cidr)));
   const maskOptions = cidrMasks.filter((opt) => opt.value >= largest && opt.value <= 29);
 
-  const selectedMask = chosenMask === null
+  const mask = chosenMask === null
     ? null
-    : (maskOptions.find((opt) => opt.value === chosenMask) ?? maskOptions[0] ?? null);
+    : (maskOptions.find((opt) => opt.value === chosenMask) ?? maskOptions[0])?.value ?? null;
 
   // Identifies what a range was found for, so it's never shown for anything else, even if it arrives late
-  const search = JSON.stringify([
-    showSubnets ? [selectedNetwork?.id, selectedNetwork?.prefixes] : [selectedBlock?.id, selectedBlock?.cidr],
-    selectedMask?.value,
-    reverseSearch,
-    smallestCIDR
-  ]);
+  const search = JSON.stringify([target?.id, cidrs, mask, reverseSearch, smallestCIDR]);
 
   // Cleared, rather than hidden, or choosing the same options again would show a range that may since be taken
   if (found && found.search !== search) {
@@ -129,163 +134,93 @@ const Generator = () => {
 
   const open = Boolean(anchorEl);
 
-  useEffect(() => {
-    if (!subscriptions) {
-      setSelectedSubscription(null);
-    }
-  }, [subscriptions]);
-
-  useEffect(() => {
-    if (subscriptions && selectedSubscription) {
-      const subscriptionIndex = subscriptions.findIndex((x) => x.subscriptionId === selectedSubscription.subscriptionId);
-
-      if (subscriptionIndex > -1) {
-        if (!isEqual(subscriptions[subscriptionIndex], selectedSubscription)) {
-          setSelectedSubscription(subscriptions[subscriptionIndex]);
-        }
-      } else {
-        setSelectedSubscription(null);
-      }
-    } else if (!selectedSubscription) {
-      setSelectedNetwork(null);
-      setNetworks(null);
-    }
-  }, [subscriptions, selectedSubscription]);
-
-  useEffect(() => {
-    if (networks && selectedNetwork) {
-      const networkIndex = networks.findIndex((x) => x.id === selectedNetwork.id);
-
-      if (networkIndex > -1) {
-        if (!isEqual(networks[networkIndex], selectedNetwork)) {
-          setSelectedNetwork(networks[networkIndex]);
-        }
-      } else {
-        setSelectedNetwork(null);
-      }
-    }
-  }, [networks, selectedNetwork]);
-
-  useEffect(() => {
-    if (vNets && selectedSubscription) {
-      setNetworks(vNets.filter((x) => x.subscriptionId === selectedSubscription.subscriptionId));
-    }
-  }, [selectedSubscription, vNets]);
-
-  const handleViewChange = () => {
-    setShowSubnets((prev) => !prev);
-    setSpaceName(null);
-    setBlockId(null);
-    setSelectedSubscription(null);
-    setChosenMask(undefined);
-    setReverseSearch(false);
-    setSmallestCIDR(false);
-  };
-
   // Each choice starts the ones that depend on it from their defaults
-  const handleParentChange = (event, newValue) => {
-    if (showSubnets) {
-      setSelectedSubscription(newValue);
-    } else {
-      setSpaceName(newValue?.name ?? null);
-      setBlockId(null);
-    }
-
+  const handleTargetChange = (event, newId) => {
+    setTargetId(newId);
     setChosenMask(undefined);
   };
 
-  const handleTargetChange = (event, newValue) => {
-    if (showSubnets) {
-      setSelectedNetwork(newValue);
-    } else {
-      setBlockId(newValue?.id ?? null);
-    }
+  const handleParentChange = (event, newKey) => {
+    setParentKey(newKey);
+    handleTargetChange(event, null);
+  };
 
-    setChosenMask(undefined);
+  const handleViewChange = (event, newView) => {
+    // Null when the view that's already showing is selected
+    if (newView !== null) {
+      setShowSubnets(newView);
+      handleParentChange(event, null);
+      setReverseSearch(false);
+      setSmallestCIDR(false);
+    }
   };
 
   const handleReserve = () => {
-    reserve(selectedBlock, nextAvailable, {
-      space: spaceName,
-      block: blockId,
+    reserve(target, nextAvailable, {
+      space: parentKey,
+      block: targetId,
       mask: chosenMask,
       reverseSearch,
       smallestCIDR
     });
   };
 
-  const handleClick = (event) => {
-    setAnchorEl(event.target);
-  };
-
   const handleClose = () => {
     setAnchorEl(null);
   };
 
-  const handleCopy = (e) => {
-    e.stopPropagation();
-    navigator.clipboard.writeText(nextAvailable);
+  const handleCopy = async () => {
     handleClose();
-    enqueueSnackbar("Network copied to clipboard!", { variant: "success" });
+
+    try {
+      await navigator.clipboard.writeText(nextAvailable);
+      enqueueSnackbar("Network copied to clipboard!", { variant: "success" });
+    } catch (e) {
+      console.log("ERROR COPYING RANGE");
+      console.log(e);
+      enqueueSnackbar("Unable to copy the range to the clipboard", { variant: "error" });
+    }
   };
 
-  function onSubmit() {
-    (async () => {
-      try {
-        setSending(true);
-        setFound(null);
+  const handleGenerate = async () => {
+    setSending(true);
+    setFound(null);
 
-        const nextAvailable = showSubnets ?
-          {
-            vnetId: selectedNetwork.id,
-            size: selectedMask.value,
-            reverseSearch: reverseSearch,
-            smallestCidr: smallestCIDR
-          } :
-          {
-            space: selectedSpace.name,
-            blocks: [selectedBlock.name],
-            size: selectedMask.value,
-            reverseSearch: reverseSearch,
-            smallestCidr: smallestCIDR
-          }
+    const options = { size: mask, reverseSearch, smallestCidr: smallestCIDR };
 
-        const data = showSubnets ? (await fetchNextAvailableSubnet(nextAvailable)) : (await fetchNextAvailableVNet(nextAvailable));
-        setFound({ search, cidr: data.cidr });
-      } catch (e) {
-        console.log("ERROR");
-        console.log("------------------");
-        console.log(e);
-        console.log("------------------");
-        enqueueSnackbar(e.message, { variant: "error" });
-      } finally {
-        setSending(false);
-      }
-    })();
-  }
+    try {
+      const { cidr } = showSubnets ?
+        await fetchNextAvailableSubnet({ vnetId: target.id, ...options }) :
+        await fetchNextAvailableVNet({ space: parent.name, blocks: [target.name], ...options });
+
+      setFound({ search, cidr });
+    } catch (e) {
+      console.log("ERROR");
+      console.log("------------------");
+      console.log(e);
+      console.log("------------------");
+      enqueueSnackbar(e.message, { variant: "error" });
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%'}}>
       <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px', pt: 2, pb: 2, pr: 3, pl: 3, alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px' }}>
           <Autocomplete
+            // Keyed by view, here and below, so text typed in one isn't left in the other
+            key={showSubnets ? "subscription" : "space"}
             forcePopupIcon={false}
             size="small"
-            options={ showSubnets ? sortBy(subscriptions, 'name') : sortBy(spaces, 'name') }
-            getOptionLabel={(option) => option.name}
-            inputValue={ showSubnets ? subscriptionInput : spaceInput }
-            onInputChange={ (event, newInputValue) => showSubnets ? setSubscriptionInput(newInputValue) : setSpaceInput(newInputValue) }
-            value={ showSubnets ? selectedSubscription : selectedSpace }
+            options={parentOptions}
+            getOptionLabel={optionName}
+            getOptionKey={getParentKey}
+            getOptionValue={getParentKey}
+            value={parent ? parentKey : null}
             onChange={handleParentChange}
-            isOptionEqualToValue={
-              (option, value) => {
-                const newOption = showSubnets ? pick(option, ['id']) : pick(option, ['name']);
-                const newValue = showSubnets ? pick(value, ['id']) : pick(value, ['name']);
-
-                return isEqual(newOption, newValue);
-              }
-            }
-            noOptionsText={ showSubnets ? (!subscriptions ? "Loading..." : "No Subscriptions") : (!spaces ? "Loading..." : "No Spaces") }
+            noOptionsText={ !parents ? "Loading..." : (showSubnets ? "No Subscriptions" : "No Spaces") }
             sx={{ width: 300 }}
             renderInput={(params) => (
               <TextField
@@ -299,7 +234,7 @@ const Generator = () => {
                     ...params.slotProps.input,
                     endAdornment: (
                       <Fragment>
-                        {(showSubnets ? !subscriptions : !spaces) ? <CircularProgress color="inherit" size={20} /> : null}
+                        {!parents ? <CircularProgress color="inherit" size={20} /> : null}
                         {params.slotProps.input.endAdornment}
                       </Fragment>
                     ),
@@ -307,101 +242,50 @@ const Generator = () => {
                 }}
               />
             )}
-            renderOption={(props, option) => {
-              // MUI passes a key built from the option's label, which would override our own once spread
-              const { key, ...optionProps } = props;
-
-              return (
-                <li key={ showSubnets ? option.id: option.name } {...optionProps}>
-                  { showSubnets ? `${option.name} (${option.subscriptionId})` : option.name }
-                </li>
-              );
-            }}
+            renderOption={showSubnets ? renderSubscription : undefined}
             slots={{
               popper: AutocompleteWidePopper
             }}
           />
           <Autocomplete
-            disabled={ showSubnets ? (selectedSubscription === null) : (selectedSpace === null) }
+            key={showSubnets ? "network" : "block"}
+            disabled={!parent}
             forcePopupIcon={false}
             size="small"
-            options={ showSubnets ? (networks ? sortBy(networks, 'name') : []) : (blocks ? sortBy(blocks, 'name') : []) }
-            getOptionLabel={(option) => option.name}
-            inputValue={ showSubnets ? networkInput : blockInput }
-            onInputChange={(event, newInputValue) => showSubnets ? setNetworkInput(newInputValue) : setBlockInput(newInputValue)}
-            value={ showSubnets ? selectedNetwork : selectedBlock }
+            options={targetOptions}
+            getOptionLabel={optionName}
+            getOptionKey={optionId}
+            getOptionValue={optionId}
+            value={target ? targetId : null}
             onChange={handleTargetChange}
-            isOptionEqualToValue={
-              (option, value) => {
-                const newOption = showSubnets ? pick(option, ['id']) : pick(option, ['id', 'name']);
-                const newValue = showSubnets ? pick(value, ['id']) : pick(value, ['id', 'name']);
-
-                return isEqual(newOption, newValue);
-              }
-            }
             sx={{ width: 300 }}
             renderInput={(params) => (
               <TextField
                 {...params}
                 label={ showSubnets ? "Network" : "Block" }
                 placeholder={ `Please Select ${showSubnets ? "Network" : "Block"}...` }
-                slotProps={{
-                  ...params.slotProps,
-
-                  input: {
-                    ...params.slotProps.input
-                  }
-                }}
               />
             )}
-            renderOption={(props, option) => {
-              // MUI passes a key built from the option's label, which would override our own once spread
-              const { key, ...optionProps } = props;
-
-              return (
-                <li key={option.id} {...optionProps}>
-                  {option.name}
-                </li>
-              );
-            }}
             slots={{
               popper: AutocompleteWidePopper
             }}
           />
-          <Tooltip
-            title={
-              showSubnets ?
-              (
-                selectedNetwork ?
-                <>
-                  {
-                    selectedNetwork.prefixes.map((prefix) => (
-                      <Fragment key={prefix}>
-                        {prefix}<br />
-                      </Fragment>
-                    ))
-                  }
-                </> :
-                ""
-              ) :
-              ( selectedBlock ? selectedBlock.cidr : "" )
-            }
-          >
-          <TextField
-            disabled
-            size="small"
-            id="block-cidr-read-only"
-            label={ showSubnets ? "Prefix" : "Network" }
-            value={ showSubnets ? (selectedNetwork ? selectedNetwork.prefixes.join(", ") : "") : (selectedBlock ? selectedBlock.cidr : "") }
-            variant="outlined"
-            sx={{
-              width: '11ch',
-              '& .MuiInputBase-input': {
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-              }
-            }}
-          />
+          <Tooltip title={cidrs.length ? cidrs.map((cidr) => <div key={cidr}>{cidr}</div>) : ""}>
+            <TextField
+              disabled
+              size="small"
+              id="block-cidr-read-only"
+              label={ showSubnets ? "Prefix" : "Network" }
+              value={cidrs.join(", ")}
+              variant="outlined"
+              sx={{
+                width: '11ch',
+                '& .MuiInputBase-input': {
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis'
+                }
+              }}
+            />
           </Tooltip>
         </Box>
         <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px', marginLeft: 'auto' }}>
@@ -412,14 +296,14 @@ const Generator = () => {
             exclusive
             onChange={handleViewChange}
           >
-            <ToggleButton value={false} aria-label="list">
+            <ToggleButton value={false} aria-label="Virtual Network">
               <Tooltip title="Virtual Network">
                 <SvgIcon>
                   <VNet />
                 </SvgIcon>
               </Tooltip>
             </ToggleButton>
-            <ToggleButton value={true} aria-label="module">
+            <ToggleButton value={true} aria-label="Subnet">
               <Tooltip title="Subnet">
                 <SvgIcon>
                   <Subnet />
@@ -496,15 +380,14 @@ const Generator = () => {
               >
                 <Autocomplete
                   forcePopupIcon={false}
-                  disabled={ showSubnets ? (selectedNetwork === null) : (selectedBlock === null) }
+                  disabled={!target}
                   id="cidr-mask-max"
                   size="small"
                   options={maskOptions}
-                  getOptionLabel={(option) => option.name}
-                  inputValue={maskInput}
-                  onInputChange={(event, newInputValue) => setMaskInput(newInputValue)}
-                  value={selectedMask}
-                  onChange={(event, newValue) => setChosenMask(newValue?.value ?? null)}
+                  getOptionLabel={optionName}
+                  getOptionValue={optionValue}
+                  value={mask}
+                  onChange={(event, newMask) => setChosenMask(newMask)}
                   sx={{ width: '5ch' }}
                   renderInput={(params) => (
                     <TextField
@@ -517,8 +400,7 @@ const Generator = () => {
                     listbox: {
                       style: {
                         maxHeight: "15rem"
-                      },
-                      position: "bottom-start"
+                      }
                     }
                   }}
                 />
@@ -583,7 +465,6 @@ const Generator = () => {
                 }}
               >
                 <Menu
-                  id="context-menu"
                   anchorEl={anchorEl}
                   open={open}
                   onClose={handleClose}
@@ -597,7 +478,8 @@ const Generator = () => {
                   }}
                   slotProps={{
                     list: {
-                      'aria-labelledby': 'basic-button',
+                      id: menuId,
+                      'aria-labelledby': menuButtonId,
                     }
                   }}
                 >
@@ -634,9 +516,14 @@ const Generator = () => {
                     input: {
                       endAdornment:
                         <IconButton
+                          id={menuButtonId}
+                          aria-label="Actions"
+                          aria-haspopup="menu"
+                          aria-expanded={open}
+                          aria-controls={open ? menuId : undefined}
                           disabled={ !nextAvailable }
                           disableRipple
-                          onClick={handleClick}
+                          onClick={(event) => setAnchorEl(event.currentTarget)}
                         >
                           <MenuOpenOutlined />
                         </IconButton>
@@ -644,10 +531,10 @@ const Generator = () => {
                   }}
                 />
                 <Button
-                  disabled={ showSubnets ? (!selectedSubscription || !selectedNetwork || !selectedMask) : (!selectedSpace || !selectedBlock || !selectedMask) }
+                  disabled={!target || mask === null}
                   variant="contained"
                   loading={sending}
-                  onClick={onSubmit}
+                  onClick={handleGenerate}
                 >
                   Generate
                 </Button>
