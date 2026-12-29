@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useDispatch } from "react-redux";
 import { useLocation } from "react-router";
 
@@ -45,21 +45,26 @@ export default function AddReservation(props) {
   const location = useLocation();
 
   const [description, setDescription] = useState({ value: "", error: false });
-  const [mask, setMask] = useState(null);
+  const [chosenMask, setChosenMask] = useState(null);
   const [cidr, setCidr] = useState(location.state?.cidr ? { value: location.state.cidr, error: false } : { value: "", error: true });
   const [sending, setSending] = useState(false);
 
-  const [maskOptions, setMaskOptions] = useState(null);
   const [maskInput, setMaskInput] = useState('');
 
   const [reverseSearch, setReverseSearch] = useState(false);
   const [smallestCIDR, setSmallestCIDR] = useState(false);
 
-  const [invalidForm, setInvalidForm] = useState(false);
-
   const [mode, setMode] = useState(location.state?.cidr ? "manual" : "auto");
 
   const checked = mode === "auto";
+
+  // Worked out while rendering, so a refresh that changes the Block keeps the mask the user chose
+  const maskOptions = selectedBlock
+    ? cidrMasks.filter((opt) => opt.value >= getCidrMask(selectedBlock.cidr) && opt.value <= 29)
+    : [];
+  const mask = maskOptions.find((opt) => opt.value === chosenMask) ?? maskOptions[0] ?? null;
+
+  const invalidForm = description.error || (checked ? maskInput !== mask?.name : cidr.error);
 
   const dispatch = useDispatch();
 
@@ -74,7 +79,7 @@ export default function AddReservation(props) {
 
     setMode("auto");
     setDescription({ value: "", error: false });
-    setMask(maskOptions?.[0] ?? null);
+    setChosenMask(null);
     setReverseSearch(false);
     setSmallestCIDR(false);
     setCidr({ value: "", error: true });
@@ -136,27 +141,6 @@ export default function AddReservation(props) {
 
     return cidr ? !regex.test(cidr) : true;
   }
-
-  useEffect(() => {
-    const descError = description.error;
-    const maskError = checked ? (!mask || maskInput !== mask.name) : false;
-    const cidrError = !checked ? cidr.error : false;
-
-    setInvalidForm(descError || maskError || cidrError);
-  }, [checked, description, mask, maskInput, cidr]);
-
-  useEffect(() => {
-    if (selectedBlock) {
-      let currentMask = getCidrMask(selectedBlock.cidr);
-      let availableMasks = cidrMasks.filter((opt) => opt.value >= currentMask && opt.value <= 29);
-
-      setMaskOptions(availableMasks);
-      setMask(availableMasks[0]);
-    } else {
-      setMask(null);
-      setMaskOptions(null);
-    }
-  }, [selectedBlock]);
 
   return (
     <Dialog
@@ -235,9 +219,9 @@ export default function AddReservation(props) {
               <MaskPicker
                 id="cidr-mask-max"
                 label="Mask"
-                options={maskOptions || []}
+                options={maskOptions}
                 value={mask}
-                onChange={setMask}
+                onChange={(option) => setChosenMask(option.value)}
                 inputValue={maskInput}
                 onInputChange={setMaskInput}
                 sx={{ width: '7ch', flexShrink: 0 }}
