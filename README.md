@@ -46,12 +46,6 @@ The IPAM team welcomes questions and contributions from the community. We have s
 **Why should I use IPAM?**
 You realize that you do not have a clear picture as to what is deployed into your Azure environment and connected to your private IP address space. Or, you would like a way to easily manage, assign, and track your private IP address space usage!
 
-**What does the roadmap for IPAM look like?**
-
-- We are assessing leveraging Azure Container Apps for hosting the two containers that make up the IPAM application
-- We are assessing support for multiple Tenants, as today the tool is designed with a single Tenant in mind
-- We are working on capturing IP address information for resources that support hybrid connectivity (ie Gateways)
-
 **Who built this solution?**
 
 Azure IPAM was created by Matt and Harvey, Cloud Solution Architects at Microsoft.
