@@ -51,7 +51,7 @@ Reservations suit self-service workflows, where application teams request addres
 3. The pipeline deploys the virtual network with the reserved CIDR range and the Reservation's tag.
 4. Azure IPAM settles the Reservation once it finds the tagged virtual network.
 
-Because users who aren't administrators can create and cancel their own Reservations, this works without making the pipeline an administrator. This applies to service principals and managed identities as well, with some limits on what a non-admin service principal can see, described in [Service Principals and Automation](/roles-permissions/README.md#service-principals-and-automation).
+Because users who aren't administrators can create and cancel their own Reservations, this works without making the pipeline an administrator. This applies to service principals and managed identities as well, with some limits on what a service principal that isn't an administrator can see, described in [Service Principals and Automation](/roles-permissions/README.md#service-principals-and-automation).
 
 ### Reservation Lifecycle Management
 
@@ -84,7 +84,7 @@ The `POST` call requires an Azure IPAM administrator. A pipeline that isn't an a
 
 ### Drift Detection and Reconciliation
 
-Over time, associations can drift if virtual networks are created, deleted, or moved outside of your automated pipelines. A scheduled reconciliation job can detect and correct this:
+Over time, associations can drift if virtual networks are created, deleted or moved outside of your automated pipelines. A scheduled reconciliation job can detect and correct this:
 
 1. **Query** the networks that can be associated with the Block, with `GET /api/spaces/{space}/blocks/{block}/available`. This list includes networks that are already associated.
 2. **Query** the Block's current associations, with `GET /api/spaces/{space}/blocks/{block}/networks`. An association with `active` set to `false` points to a network that no longer exists or no longer has address space in the Block.
@@ -150,7 +150,7 @@ The provider is a good fit when:
 - You want your Spaces, Blocks, Reservations, associations and External Networks reconciled with `terraform plan` and `terraform apply`, rather than API calls in a pipeline step.
 - You want Terraform's drift detection to catch changes made to Azure IPAM outside Terraform.
 
-Calling the REST API directly, with the [PowerShell and Bash scripts](https://github.com/Azure/ipam/tree/main/examples/scripts) or your own tooling, is still the better choice for one-off tasks, pipelines that don't use Terraform, or environments where a community provider isn't allowed.
+Calling the REST API directly, with the [PowerShell and Bash scripts](https://github.com/Azure/ipam/tree/main/examples/scripts) or your own tooling, is still the better choice for one-off tasks, pipelines that don't use Terraform or environments where a community provider isn't allowed.
 
 ### Provider Configuration
 
@@ -209,4 +209,4 @@ A complete, runnable version of this example, with variables, outputs and provid
 
 ### Beyond Reservations
 
-The provider also has resources and data sources for Spaces, Blocks, virtual network associations and External Networks. Because these change with the provider rather than with this guide, the [provider's Terraform Registry page](https://registry.terraform.io/providers/XtratusCloud/azureipam/latest/docs) is the authoritative reference for the full schema, available data sources, and version compatibility notes.
+The provider also has resources and data sources for Spaces, Blocks, virtual network associations and External Networks. Because these change with the provider rather than with this guide, the [provider's Terraform Registry page](https://registry.terraform.io/providers/XtratusCloud/azureipam/latest/docs) is the authoritative reference for the full schema, available data sources and version compatibility notes.

@@ -18,14 +18,14 @@ Diagnostic logging is controlled by the `IPAM_DIAGNOSTIC_LOGGING` app setting. S
 
 #### Azure Portal
 
-1. Navigate to your Azure IPAM **App Service** or **Function App** → **Settings** → **Environment variables** → **App settings**
-2. To turn diagnostic logging on, select **Add**, enter `IPAM_DIAGNOSTIC_LOGGING` as the **Name** and `true` as the **Value**, then select **Apply**
+1. Navigate to your Azure IPAM **App Service** or **Function App** → **Settings** → **Environment variables** → **App settings**.
+2. To turn diagnostic logging on, select **Add**, enter `IPAM_DIAGNOSTIC_LOGGING` as the **Name** and `true` as the **Value**, then select **Apply**.
 
    ![Diagnostic Logging App Setting](./images/diagnostic_logging_app_setting_add.png)
    ![Diagnostic Logging App Setting](./images/diagnostic_logging_app_setting.png)
 
-3. To turn diagnostic logging off, select the delete icon next to `IPAM_DIAGNOSTIC_LOGGING`
-4. Select **Apply**, then confirm the restart
+3. To turn diagnostic logging off, select the delete icon next to `IPAM_DIAGNOSTIC_LOGGING`.
+4. Select **Apply**, then confirm the restart.
 
 #### Azure PowerShell
 
@@ -70,7 +70,7 @@ Turn diagnostic logging on:
 az webapp config appsettings set --resource-group "<your-ipam-rg>" --name "<your-ipam-app>" --settings IPAM_DIAGNOSTIC_LOGGING=true --output none
 
 # Function App
-az functionapp config appsettings set --resource-group "<your-ipam-rg>" --name "<your-ipam-function>" --settings IPAM_DIAGNOSTIC_LOGGING=true --output none
+az functionapp config appsettings set --resource-group "<your-ipam-rg>" --name "<your-ipam-app>" --settings IPAM_DIAGNOSTIC_LOGGING=true --output none
 ```
 
 Turn diagnostic logging off:
@@ -80,7 +80,7 @@ Turn diagnostic logging off:
 az webapp config appsettings delete --resource-group "<your-ipam-rg>" --name "<your-ipam-app>" --setting-names IPAM_DIAGNOSTIC_LOGGING --output none
 
 # Function App
-az functionapp config appsettings delete --resource-group "<your-ipam-rg>" --name "<your-ipam-function>" --setting-names IPAM_DIAGNOSTIC_LOGGING --output none
+az functionapp config appsettings delete --resource-group "<your-ipam-rg>" --name "<your-ipam-app>" --setting-names IPAM_DIAGNOSTIC_LOGGING --output none
 ```
 
 ## New-AzRoleAssignment (Failed)
@@ -210,7 +210,7 @@ az cosmosdb update --resource-group "<your-ipam-rg>" --name "<your-ipam-cosmos>"
 
 An [Azure Policy](https://learn.microsoft.com/azure/governance/policy/overview) may have set it. See *Azure Cosmos DB key based metadata write access should be disabled* in the [Azure Policy built-in definitions for Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/policy-reference#azure-cosmos-db). You may need to ask your policy administrator for an exemption for Azure IPAM.
 
-Azure IPAM v3.0.0 and later use Cosmos DB [role-based access control](https://learn.microsoft.com/azure/cosmos-db/how-to-setup-rbac) instead of account keys, so this setting doesn't affect them.
+Azure IPAM v3.0.0 and later use Cosmos DB [role-based access control](https://learn.microsoft.com/azure/cosmos-db/how-to-connect-role-based-access-control) instead of account keys, so this setting doesn't affect them.
 
 ## Update Not Applied (ZIP Deploy)
 
@@ -225,7 +225,7 @@ Azure IPAM v3.0.0 and later use Cosmos DB [role-based access control](https://le
 
 This applies to internet-restricted cloud deployments, which run the application directly from a ZIP package instead of building it on the server. The `WEBSITE_RUN_FROM_PACKAGE` app setting is set to `1`, uploaded packages are stored in `/home/data/SitePackages`, and a file named `packagename.txt` records which one is mounted as `/home/site/wwwroot`.
 
-If `packagename.txt` is not updated during a deployment, the App Service continues to mount the package it names, no matter how many times you redeploy.
+If `packagename.txt` isn't updated during a deployment, the App Service continues to mount the package it names, no matter how many times you redeploy.
 
 Connect to the App Service over SSH and inspect the package directory:
 
@@ -253,7 +253,7 @@ drwxrwxrwx 2 nobody nogroup        0 Aug  4 18:25 ..
 -rwxrwxrwx 1 nobody nogroup       18 Sep 18 21:36 packagename.txt
 ```
 
-Packages are named for the time they were uploaded, in the form `yyyyMMddHHmmss.zip`. If the name recorded in `packagename.txt` predates your most recent deployment, that deployment did not take effect. In the example above, `packagename.txt` names the most recent upload, so the latest deployment is the one running.
+Packages are named for the time they were uploaded, in the form `yyyyMMddHHmmss.zip`. If the name recorded in `packagename.txt` predates your most recent deployment, that deployment didn't take effect. In the example above, `packagename.txt` names the most recent upload, so the latest deployment is the one running.
 
 If `/home/data/SitePackages` doesn't exist, the App Service doesn't run from a package and this issue doesn't apply. When it does, the SSH welcome banner shows `WEBSITE_RUN_FROM_PACKAGE : set`.
 
@@ -308,9 +308,9 @@ To return to an earlier build, redeploy that archive the same way.
 
 The five most recently deployed packages are retained as a cache. You can change this with the `SCM_MAX_ZIP_PACKAGE_COUNT` app setting. See the [Environment variables and app settings reference](https://learn.microsoft.com/azure/app-service/reference-app-settings#deployment) for details.
 
-Running directly from a package is only used for internet-restricted clouds, where the App Service cannot reach a package index to install the Python dependencies. Deployments in all other clouds build the application on the server and are unaffected by this issue.
+Running directly from a package is only used for internet-restricted clouds, where the App Service can't reach a package index to install the Python dependencies. Deployments in all other clouds build the application on the server and are unaffected by this issue.
 
-Microsoft does not support running from a package for Python apps on App Service, because the platform expects its build automation to create the virtual environment. Azure IPAM ships its dependencies inside the archive and adds them to `PYTHONPATH` at startup instead. As a result, `Could not find virtual environment directory /home/site/wwwroot/antenv` appears in the Application Log on every start. This is expected and is not an error.
+Microsoft doesn't support running from a package for Python apps on App Service, because the platform expects its build automation to create the virtual environment. Azure IPAM ships its dependencies inside the archive and adds them to `PYTHONPATH` at startup instead. As a result, `Could not find virtual environment directory /home/site/wwwroot/antenv` appears in the Application Log on every start. This is expected and isn't an error.
 
 ## Database Preparation Failed (Update)
 
@@ -319,7 +319,7 @@ Microsoft does not support running from a package for Python apps on App Service
 - After an update, Azure IPAM shows *Database preparation failed* instead of loading
 - The API returns `503` with *Azure IPAM couldn't prepare its database. An administrator can identify the cause in /api/health and the Application Log.*
 - `/api/status` reports `mode` as `upgradeFailed`
-- The `schema` check returned by `/api/health` is not `ok`, stating that the database update failed, with the time, the step and the type of error
+- The `schema` check returned by `/api/health` isn't `ok`, stating that the database update failed, with the time, the step and the type of error
 - An error in the Application Log stating *Schema convergence to v… failed in step …*, followed by the error and where it occurred
 
 ![Database Preparation Failed](./images/database_preparation_failed.png)
@@ -409,7 +409,7 @@ Deleting IPv6 address space doesn't change anything in Azure. A virtual network 
 
 ### Symptoms
 
-Azure IPAM is deployed as a container, and opening an SSH session to it fails. For example, selecting **SSH** under **Development Tools** for the App Service in the Azure portal reports that the connection was closed, or `az webapp ssh` cannot connect.
+Azure IPAM is deployed as a container, and opening an SSH session to it fails. For example, selecting **SSH** under **Development Tools** for the App Service in the Azure portal reports that the connection was closed, or `az webapp ssh` can't connect.
 
 ![App Service SSH](./images/app_service_ssh.png)
 
@@ -417,7 +417,7 @@ Azure IPAM is deployed as a container, and opening an SSH session to it fails. F
 
 ### Verify
 
-The Azure IPAM container images run as a non-root user (UID `1001`, GID `0`), and an SSH server cannot run under a non-root user. Tools that depend on an SSH server inside the container cannot connect:
+The Azure IPAM container images run as a non-root user (UID `1001`, GID `0`), and an SSH server can't run under a non-root user. Tools that depend on an SSH server inside the container can't connect:
 
 - **Debian** images (the default) run as a non-root user and no longer include an SSH server starting with v4.0.0
 - **RHEL** images have always run as a non-root user, so SSH has never been available in any version, even though earlier versions included an SSH server
@@ -436,7 +436,7 @@ Confirm that the App Service is running a container:
 az webapp config show --resource-group "<your-ipam-rg>" --name "<your-ipam-app>" --query linuxFxVersion --output tsv
 ```
 
-A value beginning with `DOCKER|` indicates a container deployment. Function App container deployments also report `DOCKER|` but are not affected (see the notes below).
+A value beginning with `DOCKER|` indicates a container deployment. Function App container deployments also report `DOCKER|` but aren't affected (see the notes below).
 
 ### Resolve
 
@@ -466,7 +466,7 @@ Useful locations inside the container:
 | Path                 | Contents                                                                                           |
 | -------------------- | -------------------------------------------------------------------------------------------------- |
 | `/ipam/app`          | Engine application code                                                                            |
-| `/ipam/dist/env.js`  | UI configuration written at startup (`/tmp/dist/env.js` when `/ipam/dist` is not writable)          |
+| `/ipam/dist/env.js`  | UI configuration written at startup (`/tmp/dist/env.js` when `/ipam/dist` isn't writable)          |
 | `/tmp/logs/ipam.log` | Engine log file, unless overridden with the `IPAM_LOGFILE_LOCATION` environment variable           |
 
 ### Notes
@@ -475,7 +475,7 @@ Running without root privileges or an SSH server limits what can be reached if t
 
 This only applies to App Service (web app) container deployments. Code deployments (a `linuxFxVersion` beginning with `PYTHON|`) run on the App Service built-in Python image, which provides its own SSH server, so SSH continues to work as before.
 
-Function App container deployments use Microsoft's Azure Functions base image, which runs as root and includes its own SSH server, so SSH continues to work as before. `az webapp exec` does not support Function Apps.
+Function App container deployments use Microsoft's Azure Functions base image, which runs as root and includes its own SSH server, so SSH continues to work as before. `az webapp exec` doesn't support Function Apps.
 
 The commands above are maintained by each platform. Refer to the linked documentation for current options and requirements.
 
@@ -496,7 +496,7 @@ Each time Azure IPAM starts, before it connects to Cosmos DB, it logs an error t
 2026-11-27 22:34:34.941 | ERROR    | app.config_check:log_config_check:113 - Azure IPAM's configuration check failed: Unresolved Key Vault references: MANAGED_IDENTITY_ID.
 ```
 
-If Azure IPAM is running and you can sign in, the `config` check returned by `/api/health` is not `ok`, and names each app setting whose Key Vault reference couldn't be resolved.
+If Azure IPAM is running and you can sign in, the `config` check returned by `/api/health` isn't `ok`, and names each app setting whose Key Vault reference couldn't be resolved.
 
 On the App Service or Function App's **Environment variables** page, an app setting whose **Source** is **Key vault** shows an error.
 
@@ -555,7 +555,7 @@ The deployment configures the App Service or Function App to use the Azure IPAM 
 - Actions that check address space against Azure, such as creating a Reservation or associating virtual networks with a Block, fail with the same error
 - Reservations stay waiting even after a matching virtual network has been created and tagged
 - Errors in the Application Log for the App Service stating *Azure IPAM can't reach Azure as itself*, and *Azure Resource Graph query failed*, followed by *Access is denied to the requested resource. The user might not have enough permission*
-- The `arm` check returned by `/api/health` is not `ok`, reporting the same error
+- The `arm` check returned by `/api/health` isn't `ok`, reporting the same error
 
 ### Verify
 
@@ -578,7 +578,7 @@ If the Engine was given **Reader** on a Management Group other than the Root Man
 - Azure IPAM shows *Database unavailable* instead of loading
 - The API returns `503` with *Azure IPAM can't access its database. An administrator can identify the cause in /api/health and the Application Log.*
 - `/api/status` reports `mode` as `databaseUnavailable`
-- The `cosmos` check returned by `/api/health` is not `ok`, stating *Unable to read from Cosmos DB*, with the HTTP status code when Cosmos DB returned one
+- The `cosmos` check returned by `/api/health` isn't `ok`, stating *Unable to read from Cosmos DB*, with the HTTP status code when Cosmos DB returned one
 - An error in the Application Log stating *Azure IPAM can't access its database, so its API is unavailable. It tries again every minute.*, followed by the cause, logged again each time Azure IPAM tries
 
 ![Database Unavailable](./images/database_unavailable.png)
@@ -708,7 +708,7 @@ Deployments created before v3.0.0 connect to Cosmos DB with the account key, so 
 - Actions that read from Azure, such as creating a Reservation or associating virtual networks with a Block, fail with the same error
 - If the problem lasts for more than a few minutes, a notification titled *Azure IPAM can't reach Azure* appears in the notification center
 - Errors in the Application Log for the App Service stating *Error communicating with Azure*, followed by details of the failed connection to Microsoft Entra ID or Azure Resource Manager
-- The `arm` check returned by `/api/health` is not `ok`, reporting that it timed out or the same error
+- The `arm` check returned by `/api/health` isn't `ok`, reporting that it timed out or the same error
 
 ### Verify
 
@@ -738,7 +738,7 @@ If the App Service or Function App uses virtual network integration with custom 
 
 ### Notes
 
-This happens most often in deployments that route all outbound traffic through a virtual network. See [vNet Integration on the Staging Slot](/update/README.md#vnet-integration-on-the-staging-slot) in the update guide.
+This happens most often in deployments that route all outbound traffic through a virtual network. See [Virtual Network Integration on the Staging Slot](/update/README.md#virtual-network-integration-on-the-staging-slot) in the update guide.
 
 ## AADSTS53003 (Engine Blocked by Conditional Access)
 
@@ -748,7 +748,7 @@ This happens most often in deployments that route all outbound traffic through a
 - When Azure IPAM is opened, Spaces and Blocks appear empty for every user, with an error stating *Conditional Access blocked Azure IPAM from signing in to Azure (AADSTS53003).* Administrators' views of virtual networks, subnets and endpoints are empty too. Depending on how the policy is configured, other users' views of Azure resources may also be affected
 - Actions that read from Azure, such as creating a Reservation or associating virtual networks with a Block, fail with the same error
 - Errors in the Application Log for the App Service stating *Azure IPAM can't reach Azure as itself*, and *Azure authentication failed*, followed by `AADSTS53003` and *Access has been blocked by Conditional Access policies. The access policy does not allow token issuance*
-- The `arm` check returned by `/api/health` is not `ok`, reporting the same error
+- The `arm` check returned by `/api/health` isn't `ok`, reporting the same error
 
 ### Verify
 
@@ -1026,7 +1026,7 @@ Re-enabling sign-in and reactivating an app registration both require [Cloud App
 - When Azure IPAM is opened, Spaces, Blocks, virtual networks, subnets and endpoints all appear empty for every user, with an error stating *Azure IPAM's client secret isn't valid (AADSTS7000215). An administrator needs to check the secret it's using.* Pages that were already open keep showing the data loaded before the problem started
 - Actions that read from Azure, such as creating a Reservation or associating virtual networks with a Block, fail with the same error
 - Errors in the Application Log for the App Service stating *Azure IPAM can't reach Azure as itself*, and *Azure authentication failed*, followed by `AADSTS7000215` and *Invalid client secret provided. Ensure the secret being sent in the request is the client secret value, not the client secret ID*
-- The `arm` check returned by `/api/health` is not `ok`, reporting the same error
+- The `arm` check returned by `/api/health` isn't `ok`, reporting the same error
 
 ### Verify
 
@@ -1053,7 +1053,7 @@ Removing the old secret is the last step of a rotation for this reason. Wait unt
 - When Azure IPAM is opened, Spaces, Blocks, virtual networks, subnets and endpoints all appear empty for every user, with an error stating *Azure IPAM's client secret has expired (AADSTS7000222). An administrator needs to rotate it.* Pages that were already open keep showing the data loaded before the problem started
 - Actions that read from Azure, such as creating a Reservation or associating virtual networks with a Block, fail with the same error
 - Errors in the Application Log for the App Service stating *Azure IPAM can't reach Azure as itself*, and *Azure authentication failed*, followed by `AADSTS7000222` and *The provided client secret keys for app '...' are expired*
-- The `arm` check returned by `/api/health` is not `ok`, reporting the same error
+- The `arm` check returned by `/api/health` isn't `ok`, reporting the same error
 
 In the Application Log, the first line below is written once when the problem starts, and the second each time a request to Azure fails:
 
@@ -1082,7 +1082,7 @@ To be warned ahead of time in the future, see [Get Notified Before the Secret Ex
 - A notification titled *Azure IPAM's service principal is missing* is returned by `GET /api/notifications`. Users can't sign in to see it, but Azure PowerShell and Azure CLI can still get access tokens for Azure IPAM, so API calls made with them still reach it
 - API calls that read from Azure fail. When Azure IPAM reads from Azure as itself, such as for Spaces and Blocks, the error states *Azure IPAM's service principal is missing (AADSTS7000229).* When it reads from Azure on behalf of a user who isn't an Azure IPAM administrator, the error is the one for [AADSTS65001 (Engine Consent Missing)](#aadsts65001-engine-consent-missing), because the Engine's admin consent was deleted with its service principal
 - Errors in the Application Log for the App Service stating *Azure IPAM can't reach Azure as itself*, and *Azure authentication failed*, followed by `AADSTS7000229` and *The client application ... is missing service principal in the tenant ...*
-- The `arm` check returned by `/api/health` is not `ok`, reporting the same error
+- The `arm` check returned by `/api/health` isn't `ok`, reporting the same error
 
 ![Unable to Sign In (Service Principal Missing)](./images/unable_to_sign_in_service_principal_missing.png)
 

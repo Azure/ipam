@@ -16,7 +16,7 @@ To check whether your deployment needs to migrate:
 
 1. In the Azure portal, open your Azure IPAM App Service.
 2. Select **Deployment** → **Deployment Center**.
-3. Find the **Container Type** field.
+3. Find the **Container type** field.
 4. If it shows **Docker Compose (Preview)**, you need to migrate.
 
 ![Docker Compose (Preview)](./images/verify_docker_compose.png)
@@ -46,7 +46,7 @@ You need the following to migrate Azure IPAM:
 - [PowerShell](https://learn.microsoft.com/powershell/scripting/install/install-powershell) 7.2.0 or later
 - [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell) 11.4.0 or later
 - [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.40.2 or later
-  - Azure PowerShell runs the Bicep CLI on your `PATH`, but Azure CLI keeps its own copy. If you deploy the templates with Azure CLI, check its version with `az bicep version` and update it with `az bicep upgrade`.
+  - Azure PowerShell runs the Bicep CLI on your `PATH`, not the copy Azure CLI keeps for itself
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later
   - Needed only if your deployment uses a private Azure Container Registry
 
@@ -78,7 +78,7 @@ First, check your App Service's backup configuration:
 
 Check the recent backup history, which includes both automatic and custom backups:
 
-1. On the **Backups** page, scroll down to **Backup History**.
+1. On the **Backups** page, find the list of backups.
 2. Review the recent backups:
    - **Status:** recent backups show *Succeeded*
    - **Date:** the backups are recent
@@ -95,14 +95,14 @@ To use your own storage account and schedule, set up custom backups before you m
 
 1. In the Azure portal, open your App Service.
 2. Select **Settings** → **Backups**.
-3. Select **Configure Custom Backups**.
+3. Select **Configure custom backups**.
 4. Enter the custom backup settings:
-   - **Storage Account:** select or create a storage account (required)
+   - **Storage account:** select or create a storage account (required)
    - **Container:** select or create a container, for example `app-backups`
-5. To back up on a schedule, select the **Set Schedule** check box:
-   - **Repeats Every:** how often to back up (at least daily is recommended)
-   - **Start Time:** when the schedule starts
-   - **Time Zone:** UTC or your local time zone
+5. To back up on a schedule, select the **Set schedule** check box:
+   - **Repeats every:** how often to back up (at least daily is recommended)
+   - **Start time:** when the schedule starts
+   - **Time zone:** UTC or your local time zone
    - **Retention:** how long to keep backups (at least 30 days is recommended)
 6. Select **Configure** to turn on custom backups.
 
@@ -187,7 +187,7 @@ az account set --subscription "28b502e2-323f-4e57-98db-743459176557"
 az account set --subscription "Contoso IPAM Subscription"
 ```
 
-> **IMPORTANT:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this when it starts.
+> **IMPORTANT:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this before it changes anything.
 
 For other ways to sign in, see [Sign in with Azure CLI](https://learn.microsoft.com/cli/azure/authenticate-azure-cli).
 
@@ -369,7 +369,7 @@ After the migration, check your Azure IPAM deployment:
 
 3. **Check the version:** Call the status API, as described in [Version Verification](/update/README.md#version-verification). `mode` shows `upgrading` while Azure IPAM prepares its database, and `production` once it's serving.
 
-4. **Check that Azure IPAM works:** Sign in to Azure IPAM, check that your existing Spaces and Blocks are there, and try some basic tasks, such as viewing networks and Reservations.
+4. **Check that Azure IPAM works:** Sign in to Azure IPAM, check that your existing Spaces and Blocks are there and try some basic tasks, such as viewing networks and Reservations.
 
 5. **Add the staging slot:** Run the update script, as described in the [Azure IPAM Update Guide](/update/README.md), to add the `staging` deployment slot current deployments have. Use the same script for future updates.
 
@@ -427,7 +427,7 @@ If something goes wrong with the migration, you can restore the App Service from
 2. Select **Settings** → **Backups**.
 3. Find a backup from **before** you ran the migration script.
 4. Select **Restore** for that backup.
-5. Select the **existing** deployment slot, and select **Restore Site Configuration**.
+5. Select the **existing** deployment slot, and select **Restore site configuration**.
 6. The restore can take *up to 30 minutes*, and stops and starts the App Service while it runs.
 
 ![Restore From Backup](./images/restore_from_backup.png)
@@ -484,13 +484,13 @@ The migration changes only what the single-container deployment needs:
 Everything else stays as it is, including:
 
 - Your other app settings, such as any you've added
-- The App Service Plan's pricing tier and instance count
+- The App Service plan's pricing tier and instance count
 - Tags and any other managed identities
 - Networking, access restrictions and TLS settings
 
 If your App Service has the `CLIENT_ID` and `CLIENT_SECRET` app settings, which current releases replace with `ENGINE_APP_ID` and `ENGINE_APP_SECRET`, the migration keeps them alongside the new settings. Azure IPAM keeps using them, since they take precedence. The update script, which you run afterwards to add the staging slot, removes them when they hold the same values as their replacements.
 
-The migration sends the App Service's, App Service Plan's, Cosmos DB account's and Key Vault's logs and metrics to the Log Analytics workspace. If a resource already sends them there through a diagnostic setting of your own, the migration keeps yours and says so in its output, as Azure Monitor doesn't allow two settings to send the same logs to the same workspace. On an App Service Plan below the Premium tier, the App Service's file change audit and antivirus scan logs are left out, as only Premium plans and above provide them.
+The migration sends the App Service's, App Service plan's, Cosmos DB account's and Key Vault's logs and metrics to the Log Analytics workspace. If a resource already sends them there through a diagnostic setting of your own, the migration keeps yours and says so in its output, as Azure Monitor doesn't allow two settings to send the same logs to the same workspace. On an App Service plan below the Premium tier, the App Service's file change audit and antivirus scan logs are left out, as only Premium plans and above provide them.
 
 The migration doesn't add the `staging` deployment slot current deployments have. To add it, run the update script afterwards, as described in the [Azure IPAM Update Guide](/update/README.md).
 

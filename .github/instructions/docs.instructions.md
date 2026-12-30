@@ -46,7 +46,7 @@ Use the term in the left column. Match labels shown in the UI exactly, even when
 | canceled, canceling | cancelled, cancelling | |
 | select | click, click on | For any UI element |
 | sign in | log in, login (verb) | "Signed-in user", not "logged in user" |
-| for example | e.g., eg | |
+| for example, such as | e.g., eg | Use whichever reads better in the sentence. Use neither in a diagram or label (see [Diagrams and Labels](#diagrams-and-labels)) |
 | that is | i.e. | |
 | parameter | flag | For PowerShell script and cmdlet parameters |
 | cmdlet | commandlet | |
@@ -149,8 +149,18 @@ For footnotes on a parameter table, mark the cell with `**<sup>1</sup>**` and ad
 - Parameter tables use the columns **Parameter**, **Type**, **Required** and **Description**.
 - Use em dashes sparingly, no more than one per paragraph, and type the `—` character (not `&mdash;` or `--`).
 
+## Diagrams and Labels
+
+Text diagrams, such as a tree showing how Spaces and Blocks fit together, and other short labels aren't sentences, so they follow their own rules:
+
+- Put an example value in parentheses straight after the name, with nothing to introduce it: `Block (10.0.0.0/16)`, not `Block (e.g. 10.0.0.0/16)` or `Block (such as 10.0.0.0/16)`. A specific value in a diagram already reads as an example.
+- Make the values agree with each other. In a hierarchy, each address range must fit inside the one above it.
+- If a reader could mistake an example value for a required one, say that it's an example in the sentence before the diagram, not in the label.
+- Put text diagrams in a `text` code block, so they line up.
+
 ## Page Structure
 
+- Make each page a `README.md` in its own folder directly under `docs/`, with its images in an `images` folder beside it. GitHub shows the page when someone opens the folder.
 - Open each page with one or two sentences saying what it covers and who it's for.
 - Troubleshooting entries use a `##` heading naming the error or symptom, followed by `###` **Symptoms**, **Verify**, **Resolve** and **Notes** sections, in that order.
 - Don't leave TODO comments or placeholder text in published pages.

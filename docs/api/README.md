@@ -4,7 +4,7 @@ Everything you can do in Azure IPAM is also available through its REST API, whic
 
 The API documentation is at the `/api/docs` path of your Azure IPAM site. It's the complete reference for every endpoint, including its parameters, request body and responses, and you can call the endpoints directly from that page (see [Using the Swagger UI](#using-the-swagger-ui)). This guide covers how to authenticate and how to perform the most common operations.
 
-![IPAM OpenAPI specification](./images/openapispec.png)
+![Azure IPAM OpenAPI specification](./images/openapispec.png)
 
 ## How to Call the API
 
@@ -31,9 +31,12 @@ A *Token copied to clipboard!* message confirms that the token is on your clipbo
 
 You can also copy your token from **Profile** in the same menu. Profile shows how long your current token has left, and links straight to the [Swagger UI](#using-the-swagger-ui) where you can use it. Either way, a copied token always has at least 10 minutes left, as Azure IPAM fetches a new one when the current token is about to expire.
 
+<!-- SCREENSHOT NEEDED: Avatar menu > Profile: the full dialog, including the API token row -->
+![Azure IPAM Profile](./images/profile.png)
+
 You can also get an access token with the Azure PowerShell [Get-AzAccessToken](https://learn.microsoft.com/powershell/module/az.accounts/get-azaccesstoken) cmdlet. Request it for the API exposed by the Engine app registration, whose application ID URI is the **ResourceUrl**.
 
-![IPAM API Resource URL](./images/ipam_api_resource_url.png)
+![Azure IPAM API Resource URL](./images/ipam_api_resource_url.png)
 
 ```powershell
 $accessToken = (Get-AzAccessToken -ResourceUrl "api://<engine-app-id>" -AsSecureString).Token
@@ -49,21 +52,21 @@ The API documentation at `/api/docs` is interactive. You can call any endpoint f
 
 2. Select **Authorize** near the upper right of the page.
 
-   ![IPAM Swagger Authorize button](./images/swagger_authorize_button.png)
+   ![Azure IPAM Swagger Authorize button](./images/swagger_authorize_button.png)
 
 3. Paste your token into the **Value** field and select **Authorize**. Enter only the token itself, since the `Bearer` prefix is added for you.
 
-   ![IPAM Swagger Authorize dialog](./images/swagger_authorize_dialog.png)
+   ![Azure IPAM Swagger Authorize dialog](./images/swagger_authorize_dialog.png)
 
 4. Select **Close**. The padlock next to each endpoint now shows as locked, meaning your token is sent with each request.
 
-   ![IPAM Swagger authorized endpoints](./images/swagger_authorized_endpoints.png)
+   ![Azure IPAM Swagger authorized endpoints](./images/swagger_authorized_endpoints.png)
 
 5. Expand any endpoint, select **Try it out**, fill in the required parameters, then select **Execute**.
 
-   ![IPAM Swagger Try it Out](./images/swagger_try_it_out.png)
-   ![IPAM Swagger Execute](./images/swagger_try_it_out_execute.png)
-   ![IPAM Swagger Response](./images/swagger_try_it_out_response.png)
+   ![Azure IPAM Swagger Try it Out](./images/swagger_try_it_out.png)
+   ![Azure IPAM Swagger Execute](./images/swagger_try_it_out_execute.png)
+   ![Azure IPAM Swagger Response](./images/swagger_try_it_out_response.png)
 
 The **Curl** box shown with each response contains the full equivalent command, including the `Authorization` header, which is useful for repeating a call outside the browser.
 
@@ -91,7 +94,7 @@ All Space management endpoints (create, update, delete) are restricted to Azure 
 | `PATCH` | `/spaces/{space}` | Update a Space (JSON Patch) |
 | `DELETE` | `/spaces/{space}` | Delete a Space |
 
-> **NOTE:** The `GET` endpoints accept optional `expand` (admin-only) and `utilization` query parameters. Setting `utilization=true` includes size and used address counts. Setting `expand=true` expands all nested network references. Until v5.0.0, expanded networks and Reservations also repeat some fields under deprecated names (see [Deprecated Names](#deprecated-names)).
+> **NOTE:** The `GET` endpoints accept optional `expand` (administrators only) and `utilization` query parameters. Setting `utilization=true` includes size and used address counts. Setting `expand=true` expands all nested network references. Until v5.0.0, expanded networks and Reservations also repeat some fields under deprecated names (see [Deprecated Names](#deprecated-names)).
 
 ### Example API Calls
 
@@ -209,7 +212,7 @@ Invoke-RestMethod `
 
 ## Blocks
 
-Blocks represent IPv4 CIDR ranges within a Space. Each Block can contain virtual network associations, CIDR reservations and external networks. For more on what Blocks are and how to manage them via the UI, see the [Blocks](/how-to/README.md#blocks) section of the How-To documentation.
+Blocks represent IPv4 CIDR ranges within a Space. Each Block can contain virtual network associations, CIDR Reservations and External Networks. For more on what Blocks are and how to manage them via the UI, see the [Blocks](/how-to/README.md#blocks) section of the How-To documentation.
 
 All Block management endpoints (create, update, delete) are restricted to Azure IPAM administrators.
 
@@ -224,7 +227,7 @@ All Block management endpoints (create, update, delete) are restricted to Azure 
 | `DELETE` | `/spaces/{space}/blocks/{block}` | Delete a Block |
 | `GET` | `/spaces/{space}/blocks/{block}/available` | List virtual networks eligible for association |
 
-> **NOTE:** The `GET` endpoints accept optional `expand` (admin-only) and `utilization` query parameters. Setting `utilization=true` includes size and used address counts. Setting `expand=true` expands virtual network references to full network objects. Non-admin users see every pending reservation, but those created by other users have their `id` and `desc` set to `null`, and settled reservations are only included if the caller created them. Until v5.0.0, expanded networks and Reservations also repeat some fields under deprecated names (see [Deprecated Names](#deprecated-names)).
+> **NOTE:** The `GET` endpoints accept optional `expand` (administrators only) and `utilization` query parameters. Setting `utilization=true` includes size and used address counts. Setting `expand=true` expands virtual network references to full network objects. Users who aren't administrators see every pending Reservation, but those created by other users have their `id` and `desc` set to `null`, and settled Reservations are only included if the caller created them. Until v5.0.0, expanded networks and Reservations also repeat some fields under deprecated names (see [Deprecated Names](#deprecated-names)).
 
 ### Example API Calls
 
@@ -295,7 +298,7 @@ $response = Invoke-RestMethod `
 
 #### Update a Block
 
-You can update a Block's name or CIDR using a JSON Patch. Only the `replace` operation is supported, and allowed paths are `/name` and `/cidr`. When updating the CIDR, the new range must still contain all currently associated virtual networks, reservations and external networks.
+You can update a Block's name or CIDR using a JSON Patch. Only the `replace` operation is supported, and allowed paths are `/name` and `/cidr`. When updating the CIDR, the new range must still contain all currently associated virtual networks, Reservations and External Networks.
 
 ```powershell
 $block = 'ProductionBlock'
@@ -361,7 +364,7 @@ $available = Invoke-RestMethod `
 
 Virtual Network Associations map Azure virtual networks (and virtual hubs) to Blocks within Azure IPAM. Associating a network tells Azure IPAM that its address space is allocated from the Block's CIDR range, which drives utilization tracking and overlap prevention. Any signed-in user can list a Block's associations, but adding, replacing and removing them is restricted to Azure IPAM administrators.
 
-For more information on what Virtual Network Associations are, how eligibility rules work, and how to manage them in the UI, see the [Virtual Network Associations](/how-to/README.md#virtual-network-associations) section of the How-To documentation.
+For more information on what Virtual Network Associations are, how eligibility rules work and how to manage them in the UI, see the [Virtual Network Associations](/how-to/README.md#virtual-network-associations) section of the How-To documentation.
 
 The API base path for Virtual Network Association operations is:
 
@@ -381,7 +384,7 @@ The API base path for Virtual Network Association operations is:
 
 > **NOTE:** Every signed-in user can call `GET /available` and `GET /networks`. The other association endpoints (`POST`, `PUT` and `DELETE`) are restricted to Azure IPAM administrators, and return `403 Forbidden` to anyone else.
 >
-> When an administrator calls `GET /available`, the Azure Resource Graph query runs with the application's service principal credentials, returning networks across the entire tenant. When a non-admin user calls the same endpoint, the query runs on behalf of the user (OBO), so only networks in Azure subscriptions the user has RBAC read access to are returned, along with every network already associated with the Block, which is part of the address plan. `GET /networks` only ever returns networks already associated with the Block, which are shared with every user, so with `expand=true` it returns full details for all of them, whoever calls it.
+> When an administrator calls `GET /available`, the Azure Resource Graph query runs with the application's service principal credentials, returning networks across the entire tenant. When any other user calls the same endpoint, the query runs on the user's behalf, so only networks in Azure subscriptions the user has RBAC read access to are returned, along with every network already associated with the Block, which is part of the address plan. `GET /networks` only ever returns networks already associated with the Block, which are shared with every user, so with `expand=true` it returns full details for all of them, whoever calls it.
 
 ### Query Parameters
 
@@ -393,7 +396,7 @@ The `GET /available` and `GET /networks` endpoints accept an optional `expand` q
 blockedBy : {@{type=external; name=DataCenterA; cidr=10.1.4.0/24; prefix=10.1.4.0/24}}
 ```
 
-Networks which can be associated are returned with an empty `blockedBy` array. A Reservation is named by its ID, so for non-admin users `name` is `null` on Reservations created by someone else. The parameter requires `expand`, as the unexpanded response is an array of resource IDs with nowhere to carry a reason; using it on its own returns `400 Bad Request`.
+Networks which can be associated are returned with an empty `blockedBy` array. A Reservation is named by its ID, so for users who aren't administrators `name` is `null` on Reservations created by someone else. The parameter requires `expand`, as the unexpanded response is an array of resource IDs with nowhere to carry a reason; using it on its own returns `400 Bad Request`.
 
 ### Example API Calls
 
@@ -415,7 +418,7 @@ $headers = @{
 
 #### List Available Virtual Networks
 
-Before associating virtual networks, you can query which networks are eligible for a given Block. This returns only networks whose address space falls within the Block's CIDR range and does not overlap unfulfilled Reservations or External Networks. For non-admin users, the results are further scoped to networks in Azure subscriptions the caller has RBAC read access to (see note above).
+Before associating virtual networks, you can query which networks are eligible for a given Block. This returns only networks whose address space falls within the Block's CIDR range and doesn't overlap unsettled Reservations or External Networks. For users who aren't administrators, the results are further scoped to networks in Azure subscriptions the caller has RBAC read access to (see note above).
 
 ```powershell
 # Get Available Networks (IDs Only)
@@ -441,11 +444,11 @@ The expanded response includes the following fields for each network:
 $availableExpanded[0]
 
 name           : my-vnet-01
-id             : /subscriptions/.../providers/Microsoft.Network/virtualNetworks/my-vnet-01
+id             : /subscriptions/<subscription-id>/resourceGroups/rg-networking/providers/Microsoft.Network/virtualNetworks/my-vnet-01
 prefixes       : {10.1.0.0/24}
 resourceGroup  : rg-networking
-subscriptionId : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-tenantId       : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+subscriptionId : <subscription-id>
+tenantId       : <tenant-id>
 ```
 
 #### List Current Associations
@@ -476,7 +479,7 @@ Associate a single virtual network with a Block by providing its Azure resource 
 
 ```powershell
 $body = @{
-    id = '/subscriptions/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/resourceGroups/rg-networking/providers/Microsoft.Network/virtualNetworks/my-vnet-01'
+    id = "/subscriptions/<subscription-id>/resourceGroups/<vnet-rg>/providers/Microsoft.Network/virtualNetworks/<vnet-name>"
 } | ConvertTo-Json
 
 $response = Invoke-RestMethod `
@@ -488,7 +491,7 @@ $response = Invoke-RestMethod `
     -Body $body
 ```
 
-The virtual network must meet all eligibility requirements: its address space must fall within the Block's CIDR, it must not overlap existing associations, Reservations, or External Networks, and it must not already be associated with the Block.
+The virtual network must meet all eligibility requirements: its address space must be within the Block's CIDR, and it can't overlap existing associations, Reservations or External Networks. It also can't already be associated with the Block.
 
 #### Replace All Associations
 
@@ -496,9 +499,9 @@ This is what the UI does when you select **Save**. It replaces the Block's entir
 
 ```powershell
 $body = @(
-    '/subscriptions/.../providers/Microsoft.Network/virtualNetworks/my-vnet-01',
-    '/subscriptions/.../providers/Microsoft.Network/virtualNetworks/my-vnet-02',
-    '/subscriptions/.../providers/Microsoft.Network/virtualHubs/my-vhub-01'
+    "/subscriptions/<subscription-id>/resourceGroups/<vnet-rg>/providers/Microsoft.Network/virtualNetworks/<vnet-name-1>",
+    "/subscriptions/<subscription-id>/resourceGroups/<vnet-rg>/providers/Microsoft.Network/virtualNetworks/<vnet-name-2>",
+    "/subscriptions/<subscription-id>/resourceGroups/<vnet-rg>/providers/Microsoft.Network/virtualHubs/<vhub-name>"
 ) | ConvertTo-Json -AsArray
 
 $response = Invoke-RestMethod `
@@ -526,7 +529,7 @@ Remove one or more virtual network associations by providing an array of resourc
 
 ```powershell
 $body = @(
-    '/subscriptions/.../providers/Microsoft.Network/virtualNetworks/my-vnet-01'
+    "/subscriptions/<subscription-id>/resourceGroups/<vnet-rg>/providers/Microsoft.Network/virtualNetworks/<vnet-name>"
 ) | ConvertTo-Json -AsArray
 
 Invoke-RestMethod `
@@ -550,15 +553,15 @@ You can create a Reservation in a specific Block, or from a list of Blocks, in w
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/spaces/{space}/reservations` | List reservations across all Blocks in a Space |
-| `POST` | `/spaces/{space}/reservations` | Create a reservation from a list of Blocks |
-| `GET` | `/spaces/{space}/blocks/{block}/reservations` | List reservations for a specific Block |
-| `POST` | `/spaces/{space}/blocks/{block}/reservations` | Create a reservation in a specific Block |
-| `GET` | `/spaces/{space}/blocks/{block}/reservations/{reservation}` | Get a specific reservation |
-| `DELETE` | `/spaces/{space}/blocks/{block}/reservations` | Delete (cancel) multiple reservations |
-| `DELETE` | `/spaces/{space}/blocks/{block}/reservations/{reservation}` | Delete (cancel) a single reservation |
+| `GET` | `/spaces/{space}/reservations` | List Reservations across all Blocks in a Space |
+| `POST` | `/spaces/{space}/reservations` | Create a Reservation from a list of Blocks |
+| `GET` | `/spaces/{space}/blocks/{block}/reservations` | List Reservations for a specific Block |
+| `POST` | `/spaces/{space}/blocks/{block}/reservations` | Create a Reservation in a specific Block |
+| `GET` | `/spaces/{space}/blocks/{block}/reservations/{reservation}` | Get a specific Reservation |
+| `DELETE` | `/spaces/{space}/blocks/{block}/reservations` | Delete (cancel) multiple Reservations |
+| `DELETE` | `/spaces/{space}/blocks/{block}/reservations/{reservation}` | Delete (cancel) a single Reservation |
 
-> **NOTE:** The `GET` endpoints accept a `settled` query parameter (default: `false`). Set it to `true` to include fulfilled and canceled Reservations in the results. Non-admin users see every pending reservation, but those created by other users have their `id`, `desc` and `tag` set to `null`, and settled reservations are only included if the caller created them. Getting another user's reservation by ID returns `403 Forbidden`. Until v5.0.0, these endpoints also accept and return some fields under deprecated names (see [Deprecated Names](#deprecated-names)).
+> **NOTE:** The `GET` endpoints accept a `settled` query parameter (default: `false`). Set it to `true` to include fulfilled and canceled Reservations in the results. Users who aren't administrators see every pending Reservation, but those created by other users have their `id`, `desc` and `tag` set to `null`, and settled Reservations are only included if the caller created them. Getting another user's Reservation by ID returns `403 Forbidden`. Until v5.0.0, these endpoints also accept and return some fields under deprecated names (see [Deprecated Names](#deprecated-names)).
 
 ### Example API Calls
 
@@ -776,9 +779,9 @@ For a real-world example of automating virtual network creation with Bicep and t
 
 ## External Networks
 
-External Networks allow you to track IP address space that lives outside of Azure (such as on-premises datacenters, co-location facilities, or other cloud providers) in Azure IPAM. External Networks sit within the Space and Block hierarchy. Any signed-in user can read them, but creating, changing and deleting them is restricted to Azure IPAM administrators.
+External Networks allow you to track IP address space that lives outside of Azure (such as on-premises datacenters, co-location facilities or other cloud providers) in Azure IPAM. External Networks sit within the Space and Block hierarchy. Any signed-in user can read them, but creating, changing and deleting them is restricted to Azure IPAM administrators.
 
-For more on what External Networks are, how they fit into the Azure IPAM hierarchy, and how to manage them in the UI, see the [External Networks](/how-to/README.md#external-networks) section of the How-To documentation.
+For more on what External Networks are, how they fit into the Azure IPAM hierarchy and how to manage them in the UI, see the [External Networks](/how-to/README.md#external-networks) section of the How-To documentation.
 
 The API base path for External Networks is:
 
@@ -1045,7 +1048,7 @@ Invoke-RestMethod `
 
 ## Tools
 
-The Tools endpoints answer planning questions: where the next virtual network of a given size fits, where the next subnet fits within a virtual network, and whether a CIDR range overlaps a network that already exists. They are available to every signed-in user, and none of them change anything in Azure IPAM.
+The Tools endpoints answer planning questions: where the next virtual network of a given size fits, where the next subnet fits within a virtual network and whether a CIDR range overlaps a network that already exists. They are available to every signed-in user, and none of them change anything in Azure IPAM.
 
 The API base path for the Tools endpoints is:
 
@@ -1128,7 +1131,7 @@ Provide the resource ID of the target virtual network and a mask size.
 
 ```powershell
 $body = @{
-    vnetId = '/subscriptions/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/resourceGroups/rg-networking/providers/Microsoft.Network/virtualNetworks/my-vnet-01'
+    vnetId = "/subscriptions/<subscription-id>/resourceGroups/<vnet-rg>/providers/Microsoft.Network/virtualNetworks/<vnet-name>"
     size   = 27
 } | ConvertTo-Json
 
@@ -1146,7 +1149,7 @@ $response
 
 vnetName       : my-vnet-01
 resourceGroup  : rg-networking
-subscriptionId : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+subscriptionId : <subscription-id>
 cidr           : 10.1.0.64/27
 ```
 
@@ -1176,10 +1179,10 @@ Each overlapping network lists the prefixes that overlap the CIDR and the Space 
 $response
 
 name           : my-vnet-01
-id             : /subscriptions/.../providers/Microsoft.Network/virtualNetworks/my-vnet-01
+id             : /subscriptions/<subscription-id>/resourceGroups/rg-networking/providers/Microsoft.Network/virtualNetworks/my-vnet-01
 resourceGroup  : rg-networking
-subscriptionId : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-tenantId       : xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+subscriptionId : <subscription-id>
+tenantId       : <tenant-id>
 prefixes       : {10.1.0.0/24}
 containers     : {@{space=TestSpace; block=TestBlock}}
 
@@ -1196,7 +1199,7 @@ containers     : {}
 
 Notifications let you know when something about your Azure IPAM deployment needs attention, such as a newer version being available or a problem with Azure IPAM's own access to Azure. For how notifications appear in the UI, see the [Notifications](/how-to/README.md#notifications) section of the How-To documentation.
 
-Every notification describes itself completely: how severe it is, what it means, and what you can do about it. New kinds of notification are added over time, and because each one carries everything needed to understand and act on it, your automation can handle them without knowing about them in advance.
+Every notification describes itself completely: how severe it is, what it means and what you can do about it. New kinds of notification are added over time, and because each one carries everything needed to understand and act on it, your automation can handle them without knowing about them in advance.
 
 The API base path for the Notifications endpoints is:
 
@@ -1370,7 +1373,7 @@ if ($critical) {
 Find the notification's `resolve` action, then make the request it describes. When the action has `confirm`, the example shows what the fix does and asks before making the request.
 
 ```powershell
-$notification = $response.notifications | Where-Object id -eq '<notification id>'
+$notification = $response.notifications | Where-Object id -eq "<notification-id>"
 $action = $notification.actions | Where-Object kind -eq 'resolve'
 
 # A fix that needs confirming first describes itself in confirm
@@ -1434,7 +1437,7 @@ Each role in `GET /roles` has these fields:
 | `id` | The role's ID, which never changes |
 | `name`, `description` | For display, and may change |
 | `builtIn` | `true` for the roles defined by Azure IPAM itself |
-| `permissions` | The names of the permissions the role grants, as listed in the [Permissions Reference](/roles-permissions/permissions-reference.md). New permissions may be added in future releases, so expect names you don't recognize |
+| `permissions` | The names of the permissions the role grants, as listed in the [Permissions Reference](/permissions-reference/README.md). New permissions may be added in future releases, so expect names you don't recognize |
 
 `GET /roles/{roleId}` returns a single role in the same form, or `404 Not Found` if no role has that ID.
 

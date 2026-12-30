@@ -2,19 +2,19 @@
 
 ## Overview
 
-Azure IPAM has a handful of places where the obvious approach is the wrong one. This page records them, so you don't have to rediscover each one the hard way. It opens with how Azure IPAM decides what a caller can see, which applies to almost every endpoint.
+This page is for anyone changing Azure IPAM's code. It records the places where the obvious approach is the wrong one, so you don't have to rediscover them. It opens with how Azure IPAM decides what a caller can see, which applies to almost every endpoint.
 
-These are not style preferences. Every entry exists because doing the natural thing produced a bug, a security gap, or documentation that quietly lied. If you are about to remove something described here because it looks redundant, read the relevant entry first.
+These aren't style preferences. In each case, the natural approach leads to a bug, a security gap or inaccurate documentation. If you're about to remove something described here because it looks redundant, read the relevant entry first.
 
 Each entry covers three things:
 
-- **The rule** — What to do, and what never to do
-- **The reason** — Why the obvious alternative fails
-- **The failure mode** — What you will see when it goes wrong
+- **The rule:** What to do, and what never to do
+- **The reason:** Why the obvious alternative fails
+- **The failure mode:** What you see when it goes wrong
 
 For setting up an environment to work in, see the [Development](/development/README.md) documentation. For the process of getting a change accepted, see the [Contributing](/contributing/README.md) documentation.
 
-> **NOTE:** Adding a new pattern to this page? Keep the same shape — the rule, the reason and the failure mode. A convention nobody understands is a convention that gets reverted.
+> **NOTE:** Adding a new pattern to this page? Keep the same shape: the rule, the reason and the failure mode. A convention nobody understands is a convention that gets reverted.
 
 ## Deciding What a Caller Can See
 
@@ -22,11 +22,11 @@ Azure IPAM often needs a broader view than the person asking to answer a questio
 
 For example, when a user checks whether a range overlaps anything, Azure IPAM considers every network within its scope, including networks that user can't see in Azure. Otherwise it might report a range as free when it isn't. The user learns that the range is in use, without learning anything about the network using it.
 
-To support this, Azure IPAM reads Azure in one of two ways. It can use its own read-only access, which covers everything within its scope. Or it can act on the caller's behalf through the [on-behalf-of](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-on-behalf-of-flow) flow, which sees only what the caller can see. Which one a request uses depends on what the answer requires, not simply on whether the caller is an administrator.
+To support this, Azure IPAM reads Azure in one of two ways. It can use its own read-only access, which covers everything within its scope. Or it can act on the caller's behalf through the [on-behalf-of](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-on-behalf-of-flow) flow, which sees only what the caller can see. Which one a request uses depends on what the answer requires, not only on whether the caller is an administrator.
 
 When you write or change an endpoint:
 
-- **Query with the scope the answer needs.** Every Azure query states its scope with `AzureScope`. Allocation and overlap checks are Azure IPAM's own work, so they use `AzureScope.SYSTEM` and consider every applicable network, including ones the caller can't see. Anything shown to a caller uses the caller's scope from `get_azure_scope`, which is `TENANT` for administrators and `CALLER` otherwise. If a non-admin response would include details of virtual networks that aren't associated with a Block, or of the subnets and endpoints of associated networks, either query with the caller's scope or remove those details.
+- **Query with the scope the answer needs.** Every Azure query states its scope with `AzureScope`. Allocation and overlap checks are Azure IPAM's own work, so they use `AzureScope.SYSTEM` and consider every applicable network, including ones the caller can't see. Anything shown to a caller uses the caller's scope from `get_azure_scope`, which is `TENANT` for administrators and `CALLER` otherwise. If a response to a user who isn't an administrator would include details of virtual networks that aren't associated with a Block, or of the subnets and endpoints of associated networks, either query with the caller's scope or remove those details.
 - **Withhold details without changing the shape.** Set withheld fields to `null`, and keep every item in a response the same shape. Don't return a different model, or a placeholder such as `"unknown"` that automation would treat as a real value.
 - **Don't use on-behalf-of for service principals.** The flow only works for users. Treat a service principal that isn't an administrator as having no Azure visibility of its own.
 - **Treat Reservation IDs as sensitive.** A Reservation ID is what links a virtual network to its Reservation, so only return it to the user who created the Reservation and to administrators.
@@ -60,7 +60,7 @@ async def create_space(...):
     ...
 ```
 
-When only a parameter is restricted, depend on a parameter gate made with `requires_param`. The gate declares the query parameter itself, so your route simply depends on it:
+When only a parameter is restricted, depend on a parameter gate made with `requires_param`. The gate declares the query parameter itself, so your route only has to depend on it:
 
 ```python
 async def get_spaces(
@@ -80,19 +80,19 @@ async def get_block_reservation(..., grants: Grants = Depends(get_grants)):
 The OpenAPI generator in `engine/app/openapi.py` walks each route's dependency tree and annotates what it finds:
 
 - **A route gate** for a permission the User role doesn't hold appends `(Admin Only)` to the operation summary, notes the requirement at the top of its description and attaches a documented `403`.
-- **A parameter gate** appends `(Admin Only)` to the parameter it guards rather than the summary, because the endpoint itself is not restricted. It still notes at the top of the description that some parameters require an administrator, and attaches the `403`.
+- **A parameter gate** appends `(Admin Only)` to the parameter it guards rather than the summary, because the endpoint itself isn't restricted. It still notes at the top of the description that some parameters require an administrator, and attaches the `403`.
 
 You can see the result in the [API](/api/README.md) documentation, where admin-restricted operations are labeled in the endpoint list.
 
 Decisions made with `grants.can(...)` inside an open route aren't annotated, because the route itself isn't restricted. Describe what each caller receives in the route's docstring instead, as `cidrCheck` does.
 
-Enforcement and documentation come from a single declaration, so they cannot disagree. The alternative, annotating `responses={403: ...}` by hand on every restricted endpoint, was tried and rejected. That approach leaves roughly 46 pieces of metadata sitting next to, but not derived from, the actual check. The first time someone adds a guard and forgets the annotation, the published API contract is wrong and nothing catches it.
+Enforcement and documentation come from a single declaration, so they can't disagree. The alternative, annotating `responses={403: ...}` by hand on every restricted endpoint, leaves metadata sitting next to the actual check without being derived from it. The first time someone adds a guard and forgets the annotation, the published API contract is wrong and nothing catches it.
 
 To add a permission, add it to `Permission` with a one-line description in `DESCRIPTIONS`, and to the `permissions` of each role that holds it. To add a parameter gate, create it with `requires_param`. The generator reads the markers these gates carry as it walks the dependency tree, so there is no registry for you to keep in sync.
 
 A role's `id` is part of the API: users report the roles they hold by `id`, and automation can rely on it. Change a role's `name` or `description` freely, but never its `id`.
 
-Marking is best effort and never fatal. If route introspection breaks, most likely after a FastAPI upgrade because it relies on `fastapi.routing.iter_route_contexts`, the engine still serves a valid schema and simply loses the annotations. Watch for this line the first time the API schema is requested, by opening `/api/docs` or `/api/openapi.json` after the engine starts:
+Marking is best effort and never fatal. If route introspection breaks, most likely after a FastAPI upgrade because it relies on `fastapi.routing.iter_route_contexts`, the engine still serves a valid schema and only loses the annotations. Watch for this line the first time the API schema is requested, by opening `/api/docs` or `/api/openapi.json` after the engine starts:
 
 ```text
 OpenAPI generated successfully (35 admin-marked operations)
@@ -106,7 +106,7 @@ A count of `0`, or a `WARNING` that the markings could not be applied, means the
 
 Never declare `authorization` as a `Header(...)` parameter. Use `Depends(get_token_auth_header)` when a route needs the caller's token.
 
-The OpenAPI specification requires that a header parameter named `Authorization` be ignored. Swagger UI honors that literally, rendering the input box and then silently dropping whatever you type into it when the request is built. The interactive documentation was unusable for this reason, and every **Try it out** call returned a `401` even with a valid token pasted in.
+The OpenAPI specification requires that a header parameter named `Authorization` be ignored. Swagger UI honors that literally, rendering the input box and then silently dropping whatever you type into it when the request is built. Every **Try it out** call then returns a `401`, even with a valid token pasted in.
 
 The token is advertised as an `HTTPBearer` security scheme instead, which is what makes the **Authorize** button work. `get_token_auth_header` reads the token from that scheme's credentials, and `validate_token` depends on `get_token_auth_header`, so the scheme is a sub-dependency of the check rather than a separate router dependency:
 
@@ -120,7 +120,7 @@ async def validate_token(token: str = Depends(get_token_auth_header)):
     ...
 ```
 
-Chaining them this way means an endpoint cannot advertise authentication without also enforcing it. Were the scheme a separate router dependency, a router could declare the padlock and omit the check, producing an endpoint that looks protected in the documentation while accepting every request.
+Chaining them this way means an endpoint can't advertise authentication without also enforcing it. Were the scheme a separate router dependency, a router could declare the padlock and omit the check, producing an endpoint that looks protected in the documentation while accepting every request.
 
 Read the token with `Depends(get_token_auth_header)` rather than parsing the `Authorization` header yourself. FastAPI resolves a dependency once per request, so the token a route receives is exactly the one `validate_token` checked. A separate parser can take a different value from the same header, such as one that isn't trimmed, and pass on a token that was never validated. The scheme is declared with `auto_error=False`, so `get_token_auth_header` decides how a missing token is reported.
 
@@ -161,7 +161,7 @@ Use `aiohttp` for outbound HTTP requests. Both `requests` and `httpx` are banned
 
 `requests` and `httpx` validate TLS against the `certifi` roots bundled with them, so they can't see the sovereign cloud roots that `WEBSITES_INCLUDE_CLOUD_CERTS` adds to the system certificate store, which `aiohttp` uses. Code that uses them passes every commercial cloud test and then fails in secret clouds, where the failure is expensive to diagnose.
 
-The ban lives in `engine/pyproject.toml` under `flake8-tidy-imports.banned-api`, so you will catch it at lint time rather than at deployment time.
+The ban lives in `engine/pyproject.toml` under `flake8-tidy-imports.banned-api`, so you'll catch it at lint time rather than at deployment time.
 
 ## Querying Cosmos DB
 
@@ -177,7 +177,7 @@ await cosmos_query(
 
 A parameter reaches Cosmos DB separately from the query and is only ever compared as a value, whatever characters it contains. It also lets Cosmos DB reuse one query plan for every value, rather than compiling a new query each time the text changes. Microsoft's guidance for Cosmos DB recommends parameters for both reasons.
 
-Ruff enforces this with `S608` in `engine/pyproject.toml`, which rejects query text built with `.format()`, an f-string or `+`, so you will catch it at lint time.
+Ruff enforces this with `S608` in `engine/pyproject.toml`, which rejects query text built with `.format()`, an f-string or `+`, so you'll catch it at lint time.
 
 ## Changing How Data Is Stored
 
@@ -238,7 +238,7 @@ Raise an exception when a notification detector can't complete its check. Never 
 
 The notification framework keeps each detector's last successful result and reuses it until the detector's maximum age passes. When a detector raises, the framework keeps that last result and tries again after a delay that doubles with each consecutive failure, starting at the detector's minimum interval and never exceeding its maximum age. It logs the first failure and the recovery, but not the retries in between, so a dependency that stays unreachable, such as GitHub from a network without internet access, costs one attempt per maximum age and one log entry rather than an error on every retry. An empty list means something else entirely: the check ran and found nothing to report. A detector that returns one when it fails is telling the framework that every notification it raised has gone away.
 
-That is exactly what used to happen. The registry and update detectors both caught their own errors, so a brief Azure Resource Manager or GitHub failure hid their notifications until the next successful check, including the critical one for deployments still pulling from the legacy registry.
+If the registry and update detectors caught their own errors, for example, a brief Azure Resource Manager or GitHub failure would hide their notifications until the next successful check, including the critical one for deployments still pulling from the legacy registry.
 
 When an upstream service asks you to wait, as GitHub does after a rate limit, raise `RetryAfter` from `engine/app/notifications/errors.py` with the number of seconds it asked for. Do the same when the service reports a state that will change on its own shortly, as the `update` detector does for a release whose ZIP file hasn't been uploaded yet. The detector won't run again until that time has passed, or until the framework's own retry delay has, whichever is longer, even when someone selects **Refresh**. Don't add your own retries or backoff for an unreachable service. Raise, and let the framework schedule the next attempt.
 
@@ -262,7 +262,7 @@ Create every Azure credential for the Engine app registration with `get_client_c
 
 Those two functions return credentials that classify each sign-in and record its outcome in `engine/app/engine_access.py`. That record is how Azure IPAM tells everyone its client secret has expired, or that Conditional Access is blocking it, without making a single call of its own to find out. It's also how an error response knows whose fault a failure is. A sign-in that bypasses them is invisible to both, and a request made on a user's behalf goes back to telling them *your credentials may be expired or invalid* when the problem is Azure IPAM's own secret, sending them off to fix something that isn't broken.
 
-Resource Graph queries follow the same rule. Run them through `arg_query()` or `arg_query_helper()` in `engine/app/routers/common/resource_graph.py`. `arg_query()` takes a `scope`, and any scope other than `AzureScope.CALLER` runs the query as Azure IPAM itself. `arg_query_helper()` takes the credentials directly, so pass `app_only=True` whenever they're Azure IPAM's own. A successful query as the engine is what proves its Reader role is intact, and a denied one is what reports it missing. Without `app_only`, a missing role is mistaken for a user who simply can't see the resource.
+Resource Graph queries follow the same rule. Run them through `arg_query()` or `arg_query_helper()` in `engine/app/routers/common/resource_graph.py`. `arg_query()` takes a `scope`, and any scope other than `AzureScope.CALLER` runs the query as Azure IPAM itself. `arg_query_helper()` takes the credentials directly, so pass `app_only=True` whenever they're Azure IPAM's own. A successful query as the engine is what proves its Reader role is intact, and a denied one is what reports it missing. Without `app_only`, a missing role is mistaken for a user who can't see the resource.
 
 Ruff enforces the first half of this through `banned-api` in `engine/pyproject.toml`, which rejects importing either credential class anywhere except `engine/app/engine_access.py`. Managed identity credentials, used for Cosmos DB, Key Vault and the App Service configuration, belong to a separate identity and aren't affected.
 
@@ -270,7 +270,7 @@ Ruff enforces the first half of this through `banned-api` in `engine/pyproject.t
 
 Pin each Python base image to a Python version and an operating system release, and nothing finer. `python:3.12-slim-trixie` is the pattern to follow: Python 3.12 on Debian 13, with whatever patch release and security fixes are current when the image is built.
 
-Each of the alternatives fails in its own way. A tag such as `python:3.11-slim` follows whichever Debian release is current, so when Debian 13 came out, Azure IPAM's App Service images quietly moved onto it at their next build without anything in this repository changing. Pin a patch release or an image digest instead, and security fixes stop arriving at all until someone remembers the pin is there. Pinning to the Python version and operating system release sits between the two: routine updates arrive on their own, and the big changes only happen when someone decides they should.
+Each of the alternatives fails in its own way. A tag such as `python:3.11-slim` follows whichever Debian release is current, so a new Debian release changes the images at their next build without anything in this repository changing. Pin a patch release or an image digest instead, and security fixes stop arriving at all until someone remembers the pin is there. Pinning to the Python version and operating system release sits between the two: routine updates arrive on their own, and the big changes only happen when someone decides they should.
 
 The Function App image is the one exception. Microsoft doesn't publish an operating system variant of `azure-functions/python:4-python3.12-appservice`, so it runs on whichever release Microsoft chooses, Debian 12 at the moment. It's worth checking which one whenever you revisit the images.
 

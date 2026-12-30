@@ -9,7 +9,7 @@ This guide explains how to use Azure IPAM to plan and track your address space. 
 Azure IPAM uses the [Microsoft Authentication Library (MSAL)](https://learn.microsoft.com/entra/identity-platform/msal-overview) to authenticate users with your existing Microsoft Entra ID credentials. What you can do once signed in depends on whether you're an Azure IPAM administrator:
 
 - **Administrators** set up and maintain the address plan. They create and update [Spaces](#spaces), [Blocks](#blocks) and [External Networks](#external-networks), manage [Virtual Network Associations](#virtual-network-associations) and [subscription exclusions](#subscription-exclusioninclusion), and control who else is an administrator. They see Azure resources through the Engine's service principal, which has [Reader](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/general#reader) on the [Root Management Group](https://learn.microsoft.com/azure/governance/management-groups/overview#root-management-group-for-each-directory), unless a different Management Group was chosen during deployment.
-- **Non-administrators** work within the address plan. They can view every Space and Block, find available address space, and create and cancel their own [Reservations](#reservations). They see the networks associated with each Block as part of the address plan, but the **Discover** pages and other Azure resources only show them what their own Azure RBAC permissions allow.
+- **Users** (everyone else) work within the address plan. They can view every Space and Block, find available address space and create and cancel their own [Reservations](#reservations). They see the networks associated with each Block as part of the address plan, but the **Discover** pages and other Azure resources only show them what their own Azure RBAC permissions allow.
 
 For the full picture of what each role can see and do, see [Roles and Permissions](/roles-permissions/README.md).
 
@@ -46,13 +46,13 @@ Azure IPAM administrators can exclude Azure subscriptions from Azure IPAM. Exclu
 
 To manage exclusions, expand the **Admin** section of the menu and select **Subscriptions**.
 
-![IPAM Admin Subscriptions](./images/ipam_admin_subscriptions.png)
+![Azure IPAM Admin Subscriptions](./images/ipam_admin_subscriptions.png)
 
 The list shows every subscription visible to Azure IPAM, with its type and Management Group. Select a subscription's row to exclude it, and select it again to include it. Excluded subscriptions are highlighted in red.
 
 The **Save** button in the upper-right corner appears only when you have unsaved changes. Select it to save your changes. You can also use the **Actions** menu, at the right end of the table's header row, to switch between viewing all subscriptions and only the excluded ones.
 
-![IPAM Admin Subscriptions Config](./images/ipam_admin_subscriptions_config.png)
+![Azure IPAM Admin Subscriptions Config](./images/ipam_admin_subscriptions_config.png)
 
 > **NOTE:** Excluding a subscription doesn't affect any existing Space or Block configurations. If a virtual network from an excluded subscription is already associated with a Block, the association is kept, but the network appears as [stale](#stale-associations) because Azure IPAM can no longer find it through Azure Resource Graph.
 
@@ -60,11 +60,14 @@ The **Save** button in the upper-right corner appears only when you have unsaved
 
 The **Discover** section of the menu gives a read-only view of your IP address space and Azure network resources. It has six tabs: **Spaces**, **Blocks**, **vNets**, **Subnets**, **vHubs** and **Endpoints**. Each tab shows a table you can sort and filter, and they all work the same way:
 
-- **Utilization bars:** Where it applies, a color-coded bar shows how much of the address space is used. The bar is <span style="color: green">**green**</span> at 70% or below, <span style="color: goldenrod">**yellow**</span> between 71% and 89%, and <span style="color: red">**red**</span> at 90% or above.
-- **Details panel:** Select **Details** on any row to open a panel on the right with more information about the resource, a utilization gauge where it applies, and a **VIEW IN PORTAL** button that opens the resource in the Azure portal.
+- **Utilization bars:** Where it applies, a color-coded bar shows how much of the address space is used. The bar is <span style="color: green">**green**</span> at 70% or below, <span style="color: darkorange">**orange**</span> above 70% and <span style="color: red">**red**</span> at 90% or above.
+- **Details panel:** Select **Details** on any row to open a panel on the right with more information about the resource, a utilization gauge where it applies and a **VIEW IN PORTAL** button that opens the resource in the Azure portal.
 - **Drill-down navigation:** Some values have a button next to them that opens a related tab, filtered to the child or associated resources. Its tooltip names the tab, such as **Show Blocks** next to a Space name. Where there's more than one related tab, the tooltip reads **Show Child Resources** and the button opens a menu to choose one.
 - **Hidden columns:** Some columns, such as **Subscription ID**, are hidden by default to keep the table readable. Show them with **Manage Columns** in the table's **Actions** menu. A table always keeps one column that widens to fill it, so that column's entry is unavailable while it's the only one shown.
 - **Column widths:** Drag the edge of a column header to resize the column. A column can't stay wider than the space left once the columns after it reach their narrowest. If you drag it further, it settles back when you let go, so the table doesn't scroll sideways. The column that widens to fill the table returns to its width when you let go of its own edge. It takes up whatever width the columns before it leave, so resize those instead. If the widths you've set don't fit, such as in a narrower window, the table scrolls sideways. Drag a column narrower or widen the window to fit it again.
+- **Saved views:** Select **Save Current View** in the table's **Actions** menu to keep its columns, their order and widths, and its sorting. The table opens that way from then on, in any browser you sign in from. **Load Saved View** goes back to it after you've made other changes, and **Reset Default View** shows the original layout and clears your filters, without deleting the saved view. A saved view doesn't include filters. To clear only those, select **Clear All Filters**. Tables in the **Configure** and **Admin** sections that have these entries work the same way. To delete all of your saved views, open **Profile** from the menu under your avatar and select **Clear all**. You can also switch between light and dark mode there.
+
+To find a resource without choosing a tab first, use the search box at the top of any page. It searches the virtual networks, subnets, virtual hubs and endpoints you can see, by values such as name, resource group and IP address. Select a result to open its tab, filtered to that value.
 
 > **TIP:** The **Discover** section shows what you can see in Azure. Users who aren't administrators see the resources their own Azure permissions allow, while administrators see every resource in Azure IPAM's scope.
 
@@ -74,9 +77,9 @@ A **Space** represents a logical grouping of *unique* IP address space. Spaces c
 
 ### Viewing Spaces
 
-Select **Discover** → **Spaces** to see all Spaces. The grid shows each Space's **Space Name** (with a drill-down button to its Blocks), **Utilization** bar, **Description**, **Total IP's**, and **Allocated IP's**.
+Select **Discover** → **Spaces** to see all Spaces. The grid shows each Space's **Space Name** (with a drill-down button to its Blocks), **Utilization** bar, **Description**, **Total IP's** and **Allocated IP's**.
 
-![IPAM Spaces](./images/discover_spaces.png)
+![Azure IPAM Spaces](./images/discover_spaces.png)
 
 ### Managing Spaces
 
@@ -86,13 +89,16 @@ Spaces are managed from the **Configure** → **Basics** page. The upper portion
 
 **Adding a Space:** Open the **Actions** menu and select **Add Space**. Provide a name and description, then select **Create**.
 
-![IPAM Add Space](./images/add_space.png)
+![Azure IPAM Add Space](./images/add_space.png)
 
-![IPAM Add Space Details](./images/add_space_details.png)
+![Azure IPAM Add Space Details](./images/add_space_details.png)
 
 **Editing a Space:** Select a Space in the grid, then choose **Edit Space** from the **Actions** menu. You can update the name or description.
 
 **Deleting a Space:** Select a Space and choose **Delete** from the **Actions** menu. If the Space contains Blocks, enable **Force Delete**, then select **Delete** a second time to confirm. Force-deleting a Space removes all of its Blocks and everything in them: virtual network associations, Reservations and External Networks.
+
+<!-- SCREENSHOT NEEDED: Configure > Basics: the Delete Space dialog for a Space that contains Blocks, with Force Delete enabled -->
+![Azure IPAM Delete Space](./images/delete_space_details.png)
 
 Space names must be 1 to 64 characters and can contain letters, numbers, underscores, hyphens and periods. They can't start or end with a period, underscore or hyphen.
 
@@ -106,9 +112,9 @@ A **Block** represents an IPv4 CIDR range within a Space. It can contain Azure v
 
 ### Viewing Blocks
 
-Select **Discover** → **Blocks** to see all Blocks. The grid shows each Block's **Block Name** (with a drill-down button to its vNets and vHubs), **Utilization** bar, parent **Space**, **Total IP's**, **Allocated IP's**, and **CIDR Block**.
+Select **Discover** → **Blocks** to see all Blocks. The grid shows each Block's **Block Name** (with a drill-down button to its vNets and vHubs), **Utilization** bar, parent **Space**, **Total IP's**, **Allocated IP's** and **CIDR Block**.
 
-![IPAM Blocks](./images/discover_blocks.png)
+![Azure IPAM Blocks](./images/discover_blocks.png)
 
 ### Managing Blocks
 
@@ -118,17 +124,20 @@ Blocks are managed from the **Configure** → **Basics** page. Select a Space in
 
 **Adding a Block:** Open the **Actions** menu on the Block grid and select **Add Block**. Provide a name and a valid IPv4 CIDR range, then select **Create**.
 
-![IPAM Add Block](./images/add_block.png)
+![Azure IPAM Add Block](./images/add_block.png)
 
-![IPAM Add Block Details](./images/add_block_details.png)
+![Azure IPAM Add Block Details](./images/add_block_details.png)
 
 **Editing a Block:** Select a Block and choose **Edit Block** from the **Actions** menu. You can update the name or CIDR range. A new CIDR range must still contain every associated virtual network, Reservation and External Network.
 
 **Deleting a Block:** Select a Block and choose **Delete** from the **Actions** menu. If the Block contains any virtual network associations or Reservations, including fulfilled and canceled ones, enable **Force Delete**, then select **Delete** a second time to confirm. External Networks don't prevent deletion, and are deleted along with the Block.
 
+<!-- SCREENSHOT NEEDED: Configure > Basics: the Delete Block dialog for a Block with associations or Reservations, with Force Delete enabled -->
+![Azure IPAM Delete Block](./images/delete_block_details.png)
+
 Block names follow the same rules as Space names.
 
-> **TIP:** The Block's **Actions** menu also provides quick links to **Block Networks** (Associations), **Reservations**, and **External Networks**. Each one opens the matching **Configure** page with the Space and Block already selected.
+> **TIP:** The Block's **Actions** menu also provides quick links to **Block Networks** (Associations), **Reservations** and **External Networks**. Each one opens the matching **Configure** page with the Space and Block already selected.
 
 ### Managing Blocks via the API
 
@@ -140,45 +149,45 @@ The **vNets**, **Subnets**, **vHubs** and **Endpoints** tabs in the **Discover**
 
 ### Virtual Networks
 
-The **vNets** tab shows the Azure virtual networks you can see. The table displays the **vNet Name** (with a drill-down button to Subnets), **Utilization** bar, the **Space** and **Block** it's associated with (if any), **Total IP's**, **Allocated IP's**, and **Address Space**. The **Resource Group**, **Subscription Name** and **Subscription ID** columns are hidden by default.
+The **vNets** tab shows the Azure virtual networks you can see. The table displays the **vNet Name** (with a drill-down button to Subnets), **Utilization** bar, the **Space** and **Block** it's associated with (if any), **Total IP's**, **Allocated IP's** and **Address Space**. The **Resource Group**, **Subscription Name** and **Subscription ID** columns are hidden by default.
 
-![IPAM vNETs](./images/discover_vnets.png)
+![Azure IPAM vNets](./images/discover_vnets.png)
 
-![IPAM vNETs Details](./images/discover_vnets_details.png)
+![Azure IPAM vNets Details](./images/discover_vnets_details.png)
 
 ### Subnets
 
-The **Subnets** tab shows all subnets across your visible virtual networks. The grid shows the **Subnet Name** (with a drill-down button to Endpoints), **Utilization** bar, **Parent vNet**, **Total IP's**, **Assigned IP's**, and **Address Space**. The **Resource Group**, **Subscription Name** and **Subscription ID** columns are hidden by default.
+The **Subnets** tab shows all subnets across your visible virtual networks. The grid shows the **Subnet Name** (with a drill-down button to Endpoints), **Utilization** bar, **Parent vNet**, **Total IP's**, **Assigned IP's** and **Address Space**. The **Resource Group**, **Subscription Name** and **Subscription ID** columns are hidden by default.
 
-![IPAM Subnets](./images/discover_subnets.png)
+![Azure IPAM Subnets](./images/discover_subnets.png)
 
-![IPAM Subnets Details](./images/discover_subnets_details.png)
+![Azure IPAM Subnets Details](./images/discover_subnets_details.png)
 
 ### Virtual Hubs
 
-The **vHubs** tab shows the Azure Virtual WAN hubs you can see, whether or not they're associated with a Block. Virtual hubs are part of [Azure Virtual WAN](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-about) and serve as the central networking point for branch, site-to-site, and point-to-site connectivity.
+The **vHubs** tab shows the Azure Virtual WAN hubs you can see, whether or not they're associated with a Block. Virtual hubs are part of [Azure Virtual WAN](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-about) and serve as the central networking point for branch, site-to-site and point-to-site connectivity.
 
-The grid displays the **vHub Name** (with a drill-down button to Endpoints), **Parent vWAN**, the **Space** and **Block** it's associated with (if any), **Resource Group**, and **Address Space**. The **Subscription Name** and **Subscription ID** columns are hidden by default.
+The grid displays the **vHub Name** (with a drill-down button to Endpoints), **Parent vWAN**, the **Space** and **Block** it's associated with (if any), **Resource Group** and **Address Space**. The **Subscription Name** and **Subscription ID** columns are hidden by default.
 
-![IPAM vHubs](./images/discover_vhubs.png)
+![Azure IPAM vHubs](./images/discover_vhubs.png)
 
-![IPAM vHubs Details](./images/discover_vhubs_details.png)
+![Azure IPAM vHubs Details](./images/discover_vhubs_details.png)
 
 > **NOTE:** Unlike the **vNets** and **Subnets** tabs, the **vHubs** tab doesn't show a utilization bar. Azure manages the address allocation inside a virtual hub, such as for its gateways, routing and firewall, and doesn't report how much of it is used. Azure IPAM can track a hub's address prefix and its Block association, but not how much of that space is used. Virtual hubs are associated with Blocks in the same way as virtual networks, through [Virtual Network Associations](#virtual-network-associations).
 
 ### Endpoints
 
-The **Endpoints** tab shows the resources that hold IP addresses in your visible virtual networks: virtual machines and scale sets, private endpoints, Azure Firewalls, Bastion hosts, virtual network gateways, application gateways, API Management instances, load balancers, virtual hub endpoints, and network interfaces that aren't attached to anything. The grid shows the **Endpoint Name**, **Parent Network**, **Parent Subnet**, **Resource Group**, and **Private IP**. The **Subscription Name** and **Subscription ID** columns are hidden by default.
+The **Endpoints** tab shows the resources that hold IP addresses in your visible virtual networks: virtual machines and scale sets, private endpoints, Azure Firewalls, Bastion hosts, virtual network gateways, application gateways, API Management instances, load balancers, virtual hub endpoints and network interfaces that aren't attached to anything. The grid shows the **Endpoint Name**, **Parent Network**, **Parent Subnet**, **Resource Group** and **Private IP**. The **Subscription Name** and **Subscription ID** columns are hidden by default.
 
-![IPAM Endpoints](./images/discover_endpoints.png)
+![Azure IPAM Endpoints](./images/discover_endpoints.png)
 
 > **NOTE:** Endpoints that have been left behind are considered *orphaned* and are flagged with an informational indicator next to their name. A network interface is orphaned when it's no longer associated with a virtual machine or other compute resource. Private endpoints are described below.
 
-![IPAM Endpoints Details](./images/discover_endpoints_details.png)
+![Azure IPAM Endpoints Details](./images/discover_endpoints_details.png)
 
 #### Private Endpoints
 
-A private endpoint row describes the service it connects to. Its **Name**, **Resource Group**, and **Subscription** are the service's, while its **Parent Network**, **Parent Subnet**, and **Private IP** are the private endpoint's own. The details panel adds the **Private Endpoint Name** and the **Connection Status**, along with the **Connection Alias** for private endpoints connected by alias.
+A private endpoint row describes the service it connects to. Its **Name**, **Resource Group** and **Subscription** are the service's, while its **Parent Network**, **Parent Subnet** and **Private IP** are the private endpoint's own. The details panel adds the **Private Endpoint Name** and the **Connection Status**, along with the **Connection Alias** for private endpoints connected by alias. **VIEW IN PORTAL** opens the private endpoint itself rather than the service, so you can delete one that's orphaned.
 
 A private endpoint is **orphaned** when its connection to the service it was created for has been removed, because the service was deleted or soft-deleted, or because its owner removed the connection, while the private endpoint itself still exists. Azure reports this by setting the connection status to **Disconnected**. Recovering a soft-deleted service doesn't restore the connection, so the private endpoint needs to be recreated. A connection that's **Pending** or **Rejected** isn't orphaned, since the private endpoint was never connected, and its status is shown instead.
 
@@ -208,7 +217,7 @@ The association data is stored within the Block itself, alongside CIDR Reservati
 
 ```text
 Space
-└── Block (e.g. 10.0.0.0/16)
+└── Block (10.0.0.0/16)
     ├── Virtual Network Associations  ← You are here
     ├── CIDR Reservations
     └── External Networks
@@ -239,7 +248,7 @@ Virtual Network Associations are managed from the **Configure** section of the m
 - **From the menu:** Expand the **Configure** section of the menu and select **Associations**, then select a Space and Block.
 - **From a Block:** Select **Configure** → **Basics**, select a Space and Block, then open the **Actions** menu and select **Block Networks**. The Associations page opens with the Space and Block already selected.
 
-![IPAM Associate vNETs](./images/virtual_network_association.png)
+![Azure IPAM Associate vNets](./images/virtual_network_association.png)
 
 #### The Associations Page
 
@@ -254,7 +263,7 @@ Below the toolbar, a table lists the eligible virtual networks for the selected 
 - **Subscription ID:** the ID of that subscription (hidden by default)
 - **Prefixes:** the network's address prefixes
 
-![IPAM Associate vNETs Details](./images/virtual_network_association_details.png)
+![Azure IPAM Associate vNets Details](./images/virtual_network_association_details.png)
 
 > **NOTE:** Virtual networks already associated with the Block are selected when the page loads.
 
@@ -266,7 +275,7 @@ Select **Save** to apply your changes. A confirmation message appears once the B
 
 If your selection includes a network that can't be associated, the **Save** button is disabled and its tooltip names the network to clear. Because saving replaces the Block's entire network list, a single ineligible entry would otherwise cause the whole save to be rejected, including any unrelated change made at the same time.
 
-![IPAM Associate vNETs Update](./images/virtual_network_association_update.png)
+![Azure IPAM Associate vNets Update](./images/virtual_network_association_update.png)
 
 #### Disassociating Virtual Networks
 
@@ -288,7 +297,7 @@ Cannot be associated:
 10.1.9.0/24 overlaps Reservation 'jXCgmX8Wje7iDSmfRor7KD' (10.1.9.0/24)
 ```
 
-![IPAM Associate vNETs Blocked](./images/virtual_network_association_blocked.png)
+![Azure IPAM Associate vNets Blocked](./images/virtual_network_association_blocked.png)
 
 Blocked networks have no check box, since the association would be rejected when saved. The exception is a network that became blocked *after* it was associated, for example because a prefix was added to it in Azure that collides with an External Network. That network stays selected, so you can clear its check box to resolve the conflict.
 
@@ -303,17 +312,17 @@ In both cases the **Prefixes** column shows `ErrNotFound`, since Azure IPAM has 
 
 Azure IPAM's background reconciliation process detects both conditions and marks the affected associations as inactive. Stale associations are shown at the top of the table with a red background. Hover over any cell in the row to see the network either no longer exists or no longer has address space within the Block.
 
-![IPAM Associate vNETs Stale](./images/virtual_network_association_stale.png)
+![Azure IPAM Associate vNets Stale](./images/virtual_network_association_stale.png)
 
 To clean up stale associations, clear their check boxes and select **Save** to remove them from the Block. While a stale entry is still selected, the **Save** button is disabled, since Azure IPAM can't save a list of networks that refers to a resource it can't find.
 
-#### Admin vs. Non-Admin View
+#### Read-Only View
 
 Users who aren't administrators can open the Associations page and view the associations for any Block. For them, the table is read-only, with no check boxes or **Save** button. Every network associated with the Block is listed, including networks the user can't see in Azure, because associated networks are part of the address plan. To associate a virtual network they own, they can use a Reservation instead, as described in [Associating an Existing Virtual Network](#associating-an-existing-virtual-network).
 
 ### Automatic Association via Reservations
 
-Virtual networks created through the CIDR Reservation workflow are **automatically associated** with their Block, with no manual step. Azure IPAM's background reconciliation detects the tagged network, verifies its address space, and creates the association for you. See the [Reservations](#reservations) section for details on how this works. The same workflow also works for a virtual network that already exists, as described in [Associating an Existing Virtual Network](#associating-an-existing-virtual-network).
+Virtual networks created through the CIDR Reservation workflow are **automatically associated** with their Block, with no manual step. Azure IPAM's background reconciliation detects the tagged network, verifies its address space and creates the association for you. See the [Reservations](#reservations) section for details on how this works. The same workflow also works for a virtual network that already exists, as described in [Associating an Existing Virtual Network](#associating-an-existing-virtual-network).
 
 ### How Associations Affect Utilization
 
@@ -347,7 +356,7 @@ Subnet utilization shows how many IP addresses in a subnet are in use. It counts
 Subnet Utilization = (IP Configurations + 5 Reserved Addresses) / Subnet Prefix Size
 ```
 
-The 5 reserved addresses account for the network address, default gateway, Azure DNS addresses, and the broadcast address, which Azure reserves in every subnet regardless of size.
+The 5 reserved addresses account for the network address, default gateway, Azure DNS addresses and the broadcast address, which Azure reserves in every subnet regardless of size.
 
 ### Managing Associations via the API
 
@@ -372,7 +381,7 @@ Reservations are useful when you need to coordinate network creation across team
 When you create a Reservation, Azure IPAM finds the next available CIDR range of the requested size within the target Block and marks it as reserved. The Reservation gets a unique **Reservation ID** and a status of `wait`. Its status then shows where it is in its lifecycle:
 
 - **Waiting** (`wait`): The Reservation holds the CIDR, and Azure IPAM is watching for a virtual network tagged with its ID.
-- **Fulfilled** (`fulfilled`): A virtual network with the Reservation's `X-IPAM-RES-ID` tag was found, its address space matches the reserved CIDR, and it has been associated with the Block.
+- **Fulfilled** (`fulfilled`): A virtual network with the Reservation's `X-IPAM-RES-ID` tag was found, its address space matches the reserved CIDR and it has been associated with the Block.
 - **Canceled** (`canceledByUser`): An administrator or the user who created the Reservation canceled it.
 - **CIDR mismatch** (`warnCIDRMismatch`): A virtual network with the Reservation's tag was found, but its address space doesn't match the reserved CIDR.
 - **CIDR overlap** (`errCIDROverlap`): One of the virtual network's address ranges in this Block overlaps an existing network, External Network or Reservation.
@@ -383,7 +392,7 @@ The UI shows each status as an icon in the **Status** column, with a description
 
 ### Reservation Permissions
 
-Both Azure IPAM administrators and regular users can create and manage Reservations. Every user can see all pending Reservations, so everyone knows which address space is already spoken for. However, the ID and description of a Reservation stay with the user who created it, because anyone holding a Reservation's ID could fulfill it by tagging a virtual network of their own. Settled Reservations no longer hold any address space, so non-admin users only see the ones they created. Non-admin users can only cancel Reservations they created. Administrators can view and manage all Reservations across all users.
+Both administrators and users can create and manage Reservations. Every user can see all pending Reservations, so everyone knows which address space is already spoken for. However, the ID and description of a Reservation stay with the user who created it, because anyone holding a Reservation's ID could fulfill it by tagging a virtual network of their own. Settled Reservations no longer hold any address space, so users who aren't administrators only see the ones they created, and can only cancel Reservations they created. Administrators can view and manage all Reservations across all users.
 
 ### Managing Reservations via the UI
 
@@ -440,7 +449,7 @@ Azure IPAM finds the next available CIDR range of the requested size. Choose a *
 
 **Manual:**
 
-Enter a CIDR range in standard notation, using its network address, for example `10.1.5.0/24` rather than `10.1.5.1/24`. It must be within the Block's range and can't overlap virtual networks already associated with the Block, unsettled Reservations, or External Networks.
+Enter a CIDR range in standard notation, using its network address, for example `10.1.5.0/24` rather than `10.1.5.1/24`. It must be within the Block's range and can't overlap virtual networks already associated with the Block, unsettled Reservations or External Networks.
 
 ![Create Reservation Manual](./images/resv_create_by_cidr.png)
 
@@ -475,9 +484,9 @@ Tag Value: <reservation-id>
 
 Azure IPAM's background reconciliation process periodically scans for virtual networks with this tag. When it finds a match, it:
 
-1. Verifies the virtual network's address space against the reserved CIDR
-2. Associates the virtual network with the Block
-3. Marks the Reservation as **Fulfilled**
+1. Verifies the virtual network's address space against the reserved CIDR.
+2. Associates the virtual network with the Block.
+3. Marks the Reservation as **Fulfilled**.
 
 Because it's based on a tag, you can create the Reservation in Azure IPAM and then create the virtual network any way you like: the Azure portal, Azure CLI, Azure PowerShell, Terraform, Bicep or any other infrastructure as code tool.
 
@@ -499,10 +508,10 @@ Tag Value: ABNsJjXXyTRDTRCdJEJThu,XKp7mQeNvLCsWbYdFgHiRZ
 
 Each Reservation ID in the list is evaluated independently. For every ID found, the engine:
 
-1. Looks up the corresponding Reservation
-2. Verifies that the virtual network has an address space matching the Reservation's reserved CIDR
-3. Associates the virtual network with the Block (if not already associated)
-4. Marks that individual Reservation as **Fulfilled**
+1. Looks up the corresponding Reservation.
+2. Verifies that the virtual network has an address space matching the Reservation's reserved CIDR.
+3. Associates the virtual network with the Block (if not already associated).
+4. Marks that individual Reservation as **Fulfilled**.
 
 Because each Reservation ID is processed separately, a virtual network with two address spaces can carry two Reservation IDs in a single tag and both Reservations are fulfilled in the same reconciliation cycle.
 
@@ -521,7 +530,7 @@ A few things to keep in mind:
 
 - The Reservation must match the virtual network's address space exactly. A Reservation for a larger or smaller range gets the `warnCIDRMismatch` status.
 - A virtual network with more than one address space within a Block needs a Reservation for each one, as described in [Multiple Reservations on a Single Virtual Network](#multiple-reservations-on-a-single-virtual-network).
-- The Reservation can only be created if its range doesn't overlap a virtual network already associated with the Block, an unsettled Reservation, or an External Network.
+- The Reservation can only be created if its range doesn't overlap a virtual network already associated with the Block, an unsettled Reservation or an External Network.
 - The Reservation is fulfilled only if none of the virtual network's address ranges within the Block overlap one of those either. Otherwise it gets the `errCIDROverlap` status.
 
 ### Managing Reservations via the API
@@ -557,12 +566,12 @@ External Networks sit within the **Space** → **Block** hierarchy. A **Block** 
 
 ```text
 Space
-└── Block (e.g. 10.0.0.0/16)
+└── Block (10.0.0.0/16)
     ├── Azure Virtual Networks
     ├── CIDR Reservations
-    └── External Networks (e.g. 10.0.100.0/24)
-        └── External Subnets (e.g. 10.0.100.0/26)
-            └── External Endpoints (e.g. 10.0.100.5)
+    └── External Networks (10.0.100.0/24)
+        └── External Subnets (10.0.100.0/26)
+            └── External Endpoints (10.0.100.5)
 ```
 
 When Azure IPAM calculates the available address space in a Block, for example to create a Reservation or to calculate utilization, it includes External Networks alongside Azure virtual networks and existing Reservations. This means address space allocated outside Azure is never assigned twice.
@@ -607,11 +616,14 @@ To edit an External Network, select it in the table, then open the **Actions** m
 
 ![Edit External Network Menu](./images/ext_edit_network_menu.png)
 
-You can update the **Name**, **Description**, and **CIDR** of the External Network. The same rules apply as when you create one: the new CIDR range must stay within the Block and can't overlap virtual networks, other External Networks or unsettled Reservations. If the External Network has subnets, the new range must also contain all of them.
+You can update the **Name**, **Description** and **CIDR** of the External Network. The same rules apply as when you create one: the new CIDR range must stay within the Block and can't overlap virtual networks, other External Networks or unsettled Reservations. If the External Network has subnets, the new range must also contain all of them.
+
+<!-- SCREENSHOT NEEDED: Configure > Externals: the Edit External Network dialog, open on an existing External Network -->
+![Edit External Network Dialog](./images/ext_edit_network_dialog.png)
 
 #### Deleting an External Network
 
-To delete an External Network, select it in the table, open the **Actions** menu, and select **Delete Network**.
+To delete an External Network, select it in the table, open the **Actions** menu and select **Delete Network**.
 
 ![Delete External Network Menu](./images/ext_delete_network_menu.png)
 
@@ -646,7 +658,7 @@ Enter the subnet's details:
 
 #### Editing an External Subnet
 
-Select a Subnet in the lower table, open the **Actions** menu, and select **Edit Subnet** to change its name, description, CIDR range or **Pool** setting. The new range must stay within the External Network, can't overlap its other subnets and must contain all of the subnet's endpoints. **Pool** can't be turned off while an endpoint uses the subnet's network or broadcast address, and a subnet that isn't a pool can't be given a range that puts an endpoint on one of them. Move those endpoints first.
+Select a Subnet in the lower table, open the **Actions** menu and select **Edit Subnet** to change its name, description, CIDR range or **Pool** setting. The new range must stay within the External Network, can't overlap its other subnets and must contain all of the subnet's endpoints. **Pool** can't be turned off while an endpoint uses the subnet's network or broadcast address, and a subnet that isn't a pool can't be given a range that puts an endpoint on one of them. Move those endpoints first.
 
 ![Edit External Subnet Dialog](./images/ext_edit_subnet_dialog.png)
 
@@ -737,6 +749,35 @@ To keep External Networks up to date automatically, see [Automation](/automation
 - **Add them before you allocate:** Add External Networks *before* creating Azure virtual networks in the same Block, so Azure IPAM can prevent overlaps with them.
 - **Use Force Delete carefully:** **Force Delete** on External Networks and subnets removes everything in them. Take care, especially in production.
 
+## Visualize
+
+**Visualize** draws a Space as a tree, so you can see how its address space is divided, from its Blocks down to individual endpoints. Select **Analysis** → **Visualize**, then choose a Space in **Select Space**.
+
+The tree branches from the Space to its Blocks, their associated virtual networks and virtual hubs, then subnets and endpoints. Select an item to expand or collapse it, and point to one to see its details, such as its CIDR range and utilization. Drag the tree to move it, and scroll to zoom. The button in the upper-right corner resets the view.
+
+<!-- SCREENSHOT NEEDED: Analysis > Visualize: a Space with several Blocks, expanded to show virtual networks and subnets -->
+![Azure IPAM Visualize](./images/analysis_visualize.png)
+
+> **NOTE:** The tree only includes networks you can read in Azure. A network that's associated with a Block but that you can't read is left out. To see all of a Block's networks, use its [Associations](#the-associations-page) page or the [Address Map](#address-map).
+
+## Peerings
+
+**Peerings** draws your virtual networks and virtual hubs, with a line for each peering between them. Use it to see what's connected to what, and to find peerings that aren't working. Select **Analysis** → **Peerings**.
+
+A network with more peerings is drawn larger. The color of a line shows the state of the peering:
+
+- **Green:** The peering is connected.
+- **Blue:** The peering is initiated, so it hasn't been created from the other network yet.
+- **Orange:** The peering is being updated.
+- **Red, dotted:** The peering is disconnected, usually because the peering or the network on the other side was deleted.
+
+A warning icon marks a network that something is peered with but that Azure IPAM can't show you, because it no longer exists or you can't read it in Azure. Point to a network or a line to see its details.
+
+<!-- SCREENSHOT NEEDED: Analysis > Peerings: several peered networks, ideally with a disconnected (red) line and a warning icon -->
+![Azure IPAM Peerings](./images/analysis_peerings.png)
+
+To focus on one network, select it or find it in **Network Search**. Only the networks connected to it are shown, directly or through other networks. The button in the upper-right corner shows everything again.
+
 ## Planner
 
 The Planner splits the address space of a virtual network into ranges of each size and shows which are free, so you can choose one for a new subnet. It lists the virtual networks you can read in Azure.
@@ -750,9 +791,29 @@ Select a range to open a card about it. The card shows the addresses in the rang
 - **For a free range:** The card shows how many addresses Azure leaves you to use, as it [keeps five in every subnet](https://learn.microsoft.com/azure/virtual-network/virtual-networks-faq#are-there-any-restrictions-on-using-ip-addresses-within-these-subnets), and the free gap the range is in. Select **Copy** to use the range somewhere else, such as in a template.
 - **For a used range:** The card shows how many of its addresses are free and names the subnet using it, or says how many there are if there's more than one. Point to a subnet on the map to see its name and CIDR range, or select a smaller range that only that subnet uses.
 
+<!-- SCREENSHOT NEEDED: Tools > Planner: a network with used and free ranges, with the card open for a free range -->
+![Azure IPAM Planner](./images/tools_planner.png)
+
 You can also use the keyboard. Press Tab until a range is highlighted, then use the arrow keys to move to another. Enter opens its card and Escape closes it. Home and End go to the first and last range.
 
 > **NOTE:** You can't reserve a range from the Planner, because its address space already belongs to a virtual network. To reserve space for a new network, use the [Address Map](#address-map).
+
+## Generator
+
+The Generator finds the next available address range of the size you need, either for a new virtual network in a Block or for a new subnet in a virtual network. Use it when any free range will do. To choose a range by its position, use the [Planner](#planner) or the [Address Map](#address-map) instead.
+
+1. Select **Tools** → **Generator**.
+2. In the upper-right corner, select **Virtual Network** or **Subnet** to choose what you need a range for.
+3. For a virtual network, choose a **Space** and **Block**. For a subnet, choose a **Subscription** and **Network**.
+4. Choose a **Mask**. You can also turn on **Reverse Search** or **Smallest CIDR**, which work as they do when [creating a Reservation](#creating-a-reservation).
+5. Select **Generate**. The range appears in **Next Available**.
+
+Open the **Actions** menu next to the range to use it. **Copy** copies it to your clipboard. For a virtual network, **Reservation** opens the Reservations page with the range filled in, and your browser's Back button returns you to the Generator with the same choices.
+
+<!-- SCREENSHOT NEEDED: Tools > Generator: a virtual network range generated, with the Actions menu open -->
+![Azure IPAM Generator](./images/tools_generator.png)
+
+> **NOTE:** The Generator doesn't hold the range it finds, so someone else can take it. To hold a range for a new virtual network, create a Reservation for it.
 
 ## Address Map
 
@@ -763,6 +824,9 @@ The Address Map shows where a Block's address space is used and where the gaps a
 Select **Tools** → **Address Map**, then choose a **Space** and **Block**. The map divides the Block into rows of equal size, with the first address of each row on the left. The offset above a column is what to add to that address, so `+4.0` in the row for `10.0.16.0` is `10.0.20.0`.
 
 Each virtual network, virtual hub, External Network and pending Reservation is a colored rectangle, and everything else is free. Point to a rectangle to see its name, CIDR range and other details, which is useful when it's too small to show them.
+
+<!-- SCREENSHOT NEEDED: Tools > Address Map: a Block with a mix of networks, External Networks and Reservations, including the totals above the map -->
+![Azure IPAM Address Map](./images/tools_address_map.png)
 
 To see more detail, choose smaller rows in **Each Row**. A smaller row gives each network more width, and the map scrolls when the rows don't fit. **Auto** picks the smallest rows that fit your window.
 
@@ -787,6 +851,9 @@ To reserve a range from the map:
 2. Point to free space to preview the range there, then select it. A card shows the addresses in the range, the free gap it's in and what's on either side of that gap. Select another range to compare it.
 3. Select **Create Reservation**. The Reservations page opens with the CIDR range already filled in.
 4. Add a description and select **Create**, then copy the [Reservation ID](#copying-a-reservation-id).
+
+<!-- SCREENSHOT NEEDED: Tools > Address Map: a Target Size chosen and a free range selected, with its card open -->
+![Azure IPAM Address Map Range](./images/tools_address_map_range.png)
 
 To use a range somewhere else, such as in a template, select **Copy** on its card instead.
 

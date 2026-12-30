@@ -1565,7 +1565,7 @@ function New-IpamStagingSlot {
 
         Write-Host
         Write-Host "   Guidance: " -ForegroundColor Yellow -NoNewline
-        Write-Host "https://azure.github.io/ipam/#/update/README?id=vnet-integration-on-the-staging-slot" -ForegroundColor Cyan
+        Write-Host "https://azure.github.io/ipam/#/update/README?id=virtual-network-integration-on-the-staging-slot" -ForegroundColor Cyan
         Write-Host "   The full subnet resource ID has been written to the log." -ForegroundColor Gray
 
         # Verbose detail for the log

@@ -25,6 +25,7 @@ You need the following to update Azure IPAM:
 - [PowerShell](https://learn.microsoft.com/powershell/scripting/install/install-powershell) 7.2.0 or later
 - [Azure PowerShell](https://learn.microsoft.com/powershell/azure/install-azure-powershell) 11.4.0 or later
 - [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.40.2 or later
+  - Azure PowerShell runs the Bicep CLI on your `PATH`, not the copy Azure CLI keeps for itself
   - Needed only when the update creates the [staging slot](#staging-slots) or gives the managed identity its access, both of which `-SkipInfraUpdate` skips
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later
   - Needed only if your deployment uses a private Azure Container Registry
@@ -237,7 +238,7 @@ az account set --subscription "28b502e2-323f-4e57-98db-743459176557"
 az account set --subscription "Contoso IPAM Subscription"
 ```
 
-> **IMPORTANT:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this when it starts.
+> **IMPORTANT:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this before it changes anything.
 
 For other ways to sign in, see [Sign in with Azure CLI](https://learn.microsoft.com/cli/azure/authenticate-azure-cli).
 
@@ -351,7 +352,7 @@ The update script works through the following stages, choosing the update method
 - Verifies the specified App Service or Function App exists in the subscription
 - Detects the application type (App Service vs Function App, Container vs Native)
 - Checks for legacy Docker Compose deployments (redirects to migration guide if found)
-- Determines deployment architecture (Public ACR, Private ACR, or Native ZIP Deploy)
+- Determines deployment architecture (Public ACR, Private ACR or Native ZIP Deploy)
 
 ### Release Download (Native Deployments)
 
@@ -375,7 +376,7 @@ A private ACR deployment also checks everything its image build needs at this po
 
 ### Configuration Drift Detection and Remediation
 
-Azure IPAM has evolved since earlier releases, and a deployment created with an older version can differ from what a fresh deployment produces today. Before updating any code, the script compares your deployment against the **current** deployment templates, shows you exactly what differs, and asks for approval before changing anything.
+Azure IPAM has evolved since earlier releases, and a deployment created with an older version can differ from what a fresh deployment produces today. Before updating any code, the script compares your deployment against the **current** deployment templates, shows you exactly what differs and asks for approval before changing anything.
 
 Detection is based entirely on the **actual state of your Azure resources**, not on which version you originally deployed, so each difference is evaluated independently. A deployment that is already partially current only sees the items it actually needs.
 
@@ -393,8 +394,8 @@ Drift that may be detected and remediated:
 
 Key behaviors:
 
-- **Nothing is changed without your approval.** The full list of changes is displayed first, then you are prompted to continue. Use `-Force` to apply without prompting.
-- **Your customizations are preserved.** Existing values are *never* overwritten. Only settings that are missing entirely are added. Settings you have added yourself are never modified or removed.
+- **Nothing is changed without your approval.** The full list of changes is displayed first, then you're prompted to continue. Use `-Force` to apply without prompting.
+- **Your customizations are preserved.** Existing values are *never* overwritten. Only settings that are missing entirely are added. Settings you've added yourself are never modified or removed.
 - **Removal is tightly scoped.** Only settings that Azure IPAM owns *and* that no longer apply to your deployment type can be removed (for example, `SCM_DO_BUILD_DURING_DEPLOYMENT` on an internet-restricted cloud deployment that now uses `WEBSITE_RUN_FROM_PACKAGE`). The same goes for settings a release replaced, and only while removing them leaves the application unchanged (see [Managed Identity Access](#managed-identity-access)). Instance-specific settings, such as storage connection strings, the content share and Application Insights keys, are never touched.
 - **Platform-managed settings are left alone.** The `DOCKER_REGISTRY_SERVER_*` settings are only required for registries that use stored credentials. Azure IPAM pulls its images anonymously (public registry) or with a managed identity (private ACR), so App Service adds and removes these settings on its own, and the update script doesn't manage them.
 - **Production and the staging slot get the same Azure IPAM configuration.** When a staging slot exists, the settings Azure IPAM manages are applied to both. When the update creates the slot, it copies production's app settings to it, including ones you've added yourself. Settings you add or change on production after that aren't copied to the slot (see [Staging Slots](#staging-slots)).
@@ -455,14 +456,14 @@ Current Azure IPAM deployments provision a **`staging` [deployment slot](https:/
 
 This additional deployment slot:
 
-- Runs on the **same App Service Plan** at no additional plan cost
+- Runs on the **same App Service plan** at no additional plan cost
 - Reuses the **same managed identity**, so it inherits Key Vault and Cosmos DB access automatically
 - Is created **disabled** so it consumes no runtime capacity until needed
 - Gets the same Azure IPAM configuration as production, as groundwork for future **slot-swap** upgrades (deploy to the slot, validate, then swap)
 
 When the update can't create the slot, it leaves it out, says why and updates everything else as normal. The slot needs:
 
-- **A suitable plan:** Deployment slots need an App Service Plan in the Standard tier or higher, so an app on a lower tier, such as Basic, doesn't get one.
+- **A suitable plan:** Deployment slots need an App Service plan in the Standard tier or higher, so an app on a lower tier, such as Basic, doesn't get one.
 - **Azure IPAM's managed identity for image pulls:** If a container app pulls its image from a private registry with a managed identity, it must be the one Azure IPAM uses, as the deployment templates set it up. The slot pulls its image with that identity, which may not have access to the registry if production uses another. To get the slot, give Azure IPAM's managed identity permission to pull from the registry, set the app to pull with it and run the update again. For how, see [Use managed identity to pull an image from Azure Container Registry](https://learn.microsoft.com/azure/app-service/configure-custom-container#use-managed-identity-to-pull-an-image-from-azure-container-registry).
 
 When you run `update.ps1` against an older deployment that predates slots, the script auto-detects the missing slot and includes it in the change plan (see [Configuration Drift Detection and Remediation](#configuration-drift-detection-and-remediation)). Use `-SkipInfraUpdate` to bypass it, or `-Force` to add it without the confirmation prompt.
@@ -471,7 +472,7 @@ When you run `update.ps1` against an older deployment that predates slots, the s
 
 > **IMPORTANT:** Before you swap slots yourself, check that the `staging` slot has the app settings you've added or changed on production since the slot was created, such as `IPAM_UI_URL` or an Application Insights connection string. The update script doesn't copy them to the slot, and app settings move with the code in a swap, so a setting the slot lacks is removed from production. For what a swap moves, see [Which settings are swapped](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#which-settings-are-swapped).
 
-### vNet Integration on the Staging Slot
+### Virtual Network Integration on the Staging Slot
 
 If your production App Service or Function App uses **regional virtual network integration**, the update adds the same integration to the new slot. If it can't, for example because of subnet capacity, delegation or permissions, the slot is still created **without** virtual network integration, and the script reports the production subnet's details, with its full resource ID in the log, so you can add it yourself.
 
@@ -544,7 +545,7 @@ If you want to remove it:
 
 ### Microsoft Entra Implicit Grant Flow
 
-UI application registrations created by older Azure IPAM versions have the implicit grant flow enabled (**Access tokens** and **ID tokens**). Current deployments no longer set these.
+UI app registrations created by older Azure IPAM versions have the implicit grant flow enabled (**Access tokens** and **ID tokens**). Current deployments no longer set these.
 
 This has **no effect** in Azure IPAM's configuration. These settings apply to the *Web* platform, while Azure IPAM only registers a *Single-page application* redirect URI and signs in with the authorization code flow with PKCE. You don't need to do anything, but security tools may flag it. To clear it:
 
@@ -807,7 +808,7 @@ If you run into a problem this guide doesn't cover:
 
 - Review and apply updates monthly, or as security fixes are released
 - Watch the [Azure IPAM repository](https://github.com/Azure/ipam) for release notifications
-  - See [GitHub's guide on configuring repository watch settings](https://docs.github.com/en/account-and-profile/managing-subscriptions-and-notifications-on-github/setting-up-notifications/configuring-notifications#configuring-your-watch-settings-for-an-individual-repository) to set up custom notifications for releases only
+  - See [GitHub's guide on configuring repository watch settings](https://docs.github.com/en/subscriptions-and-notifications/get-started/configuring-notifications#configuring-your-watch-settings-for-an-individual-repository) to set up custom notifications for releases only
 
 ### Rollback Planning
 

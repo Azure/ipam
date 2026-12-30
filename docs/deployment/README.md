@@ -25,7 +25,7 @@ You need the following to deploy Azure IPAM:
   - Used to [grant admin consent](https://learn.microsoft.com/entra/identity/enterprise-apps/grant-admin-consent) to the app registrations, and checked on every run, including infrastructure-only deployments
 - [Bicep CLI](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) 0.40.2 or later
   - Azure PowerShell runs the Bicep CLI on your `PATH`, but Azure CLI keeps its own copy. If you deploy the templates with Azure CLI, check its version with `az bicep version` and update it with `az bicep upgrade`.
-- [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later (optional)
+- [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 2.35.0 or later
   - Needed only with `-PrivateACR`, to build the container image in your private Azure Container Registry
 - [Docker Engine (Linux)](https://docs.docker.com/engine/install/) or [Docker Desktop (Windows)](https://docs.docker.com/desktop/setup/install/windows-install/) (optional)
   - Needed only to build and run the container image locally for development or testing
@@ -118,7 +118,7 @@ az account set --subscription "28b502e2-323f-4e57-98db-743459176557"
 az account set --subscription "Contoso IPAM Subscription"
 ```
 
-> **IMPORTANT:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this when it starts.
+> **IMPORTANT:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this before it changes anything.
 
 For other ways to sign in, see [Sign in with Azure CLI](https://learn.microsoft.com/cli/azure/authenticate-azure-cli).
 

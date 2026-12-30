@@ -11,13 +11,13 @@ There are currently two fixed roles:
 | Administrator | `c253f57d-6a28-4e5b-a4b4-70702322d5e5` | Every permission on this page         |
 | User          | `cd6cd44f-5ff3-499f-8d25-fdc630de3d97` | `associations/read`, `externals/read` |
 
-A role's ID is how the API refers to it, for example in the `roles` your user reports in `GET /users/me`. IDs are UUIDs that never change, so automation should use them rather than role names, which may. `GET /roles` lists every role with the permissions it grants.
+A role's ID is how the API refers to it, for example in the `roles` your user reports in `GET /api/users/me`. IDs are UUIDs that never change, so automation should use them rather than role names, which may. `GET /api/roles` lists every role with the permissions it grants.
 
 The User role holds only two permissions, but that doesn't make it read-only. Everything described in [What Every User Can Do](#what-every-user-can-do) needs no permission at all, so the permissions below mostly cover administration and the wider views that go with it.
 
 Roles can't be changed or assigned yet. Assignable roles are planned for v5.0.0, when these permissions will become the building blocks of custom roles.
 
-> **NOTE:** Upon initial deployment, no administrators are defined and every signed-in user is treated as an administrator, holding every permission. Once at least one administrator is designated, everyone else holds the User role.
+> **NOTE:** After the initial deployment, no administrators are defined and every signed-in user is treated as an administrator, holding every permission. Once at least one administrator is designated, everyone else holds the User role.
 
 ## Naming
 
@@ -29,7 +29,7 @@ These actions need no permission, so they're available to every signed-in user, 
 
 - View Spaces and Blocks, including their utilization.
 - Find available address space and check for overlaps with the tools API (`nextAvailableVnet`, `nextAvailableSubnet` and `cidrCheck`). The answers are the same whoever asks, because they take into account networks, Reservations and External Networks you can't see yourself.
-- Create Reservations, view and cancel their own, and see every other user's pending Reservations without their ID or description.
+- Create Reservations, view and cancel their own and see every other user's pending Reservations without their ID or description.
 - View Azure resources in the Discover section and through `/azure`, limited to what their own Azure permissions allow.
 - View the virtual networks available to associate with a Block, limited to what their own Azure permissions allow.
 - View [notifications](/how-to/README.md#notifications), apart from those meant only for administrators, and view and change their own settings.
@@ -80,7 +80,7 @@ Each of these permissions covers External Networks and their subnets and endpoin
 
 ### Reservations
 
-Creating Reservations, viewing and canceling your own, and seeing other users' pending Reservations without their ID or description, needs no permission. These permissions extend those actions to Reservations created by other users.
+Creating Reservations, viewing and canceling your own and seeing other users' pending Reservations without their ID or description, needs no permission. These permissions extend those actions to Reservations created by other users.
 
 | Permission                | Allows                                                 | Routes and Decisions                                                                                                                                                                                                                                                         | Held By       |
 |---------------------------|--------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
@@ -116,6 +116,6 @@ Creating Reservations, viewing and canceling your own, and seeing other users' p
 
 ## Responses When a Permission Is Missing
 
-If you call a route without the permission it requires, Azure IPAM returns `403 Forbidden` with the detail `API restricted to admins.`. If you set `expand=true` without `spaces/expand`, the detail is `Expand parameter can only be used by admins.`. Permissions that change what a response contains, such as `reservations/read/all`, don't cause an error. The response simply includes less.
+If you call a route without the permission it requires, Azure IPAM returns `403 Forbidden` with the detail `API restricted to admins.`. If you set `expand=true` without `spaces/expand`, the detail is `Expand parameter can only be used by admins.`. Permissions that change what a response contains, such as `reservations/read/all`, don't cause an error. The response includes less.
 
 In the [interactive API documentation](/api/README.md), operations that need a permission the User role doesn't hold are marked **(Admin Only)**.
