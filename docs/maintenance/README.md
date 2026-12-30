@@ -92,7 +92,8 @@ The steps are:
 5. Remove the old client secret.
 6. Remove the Key Vault Secrets Officer role assignment you granted yourself.
 
-> **IMPORTANT:** A client secret's value is only shown once, when it's created. Copy the **Value**, not the **Secret ID**. Storing the Secret ID is a common mistake, and it causes [AADSTS7000215 (Engine Secret Invalid)](/troubleshooting/README.md#aadsts7000215-engine-secret-invalid).
+> [!IMPORTANT]
+> A client secret's value is only shown once, when it's created. Copy the **Value**, not the **Secret ID**. Storing the Secret ID is a common mistake, and it causes [AADSTS7000215 (Engine Secret Invalid)](/troubleshooting/README.md#aadsts7000215-engine-secret-invalid).
 
 #### Azure Portal
 
@@ -191,7 +192,8 @@ az ad app credential list --id "$appId" --query "[?hint=='${secret:0:3}'].{hint:
 unset secret
 ```
 
-> **IMPORTANT:** Always include `--append`. Without it, `az ad app credential reset` **removes every existing secret** on the app registration, and Azure IPAM stops working until the new secret is in place.
+> [!WARNING]
+> Always include `--append`. Without it, `az ad app credential reset` **removes every existing secret** on the app registration, and Azure IPAM stops working until the new secret is in place.
 
 Refresh Azure IPAM's Key Vault references so it reads the new version, then restart it so it loads the new value:
 

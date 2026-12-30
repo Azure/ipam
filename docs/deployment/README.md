@@ -118,7 +118,7 @@ az account set --subscription "28b502e2-323f-4e57-98db-743459176557"
 az account set --subscription "Contoso IPAM Subscription"
 ```
 
-> **IMPORTANT:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this before it changes anything.
+> **NOTE:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this before it changes anything.
 
 For other ways to sign in, see [Sign in with Azure CLI](https://learn.microsoft.com/cli/azure/authenticate-azure-cli).
 
@@ -312,7 +312,8 @@ You can add these optional parameters:
 
 The script saves the app registration IDs and the Engine app registration's secret to `main.parameters.json`, which you use for the infrastructure-only deployment.
 
-> **NOTE:** Because `main.parameters.json` contains the Engine app registration's secret, store it securely. If you keep it after the deployment, update it whenever you [rotate the secret](/maintenance/README.md#rotate-the-secret).
+> [!WARNING]
+> Because `main.parameters.json` contains the Engine app registration's secret, store it securely. If you keep it after the deployment, update it whenever you [rotate the secret](/maintenance/README.md#rotate-the-secret).
 
 ## Infrastructure Stack (Only) Deployment
 

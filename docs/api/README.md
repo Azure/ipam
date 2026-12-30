@@ -14,7 +14,8 @@ You can call the API like any other REST API. The examples in this guide use [Po
 
 Times are returned as [RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) timestamps in UTC, to the second, such as `2026-12-10T06:37:31Z`. PowerShell converts them to `DateTime` values in UTC, so call `ToLocalTime()` on one to see it in your own time zone.
 
-> **IMPORTANT:** Some names that shipped before v4.0.0, such as `resource_group`, `reverse_search` and the Unix times `createdOn` and `settledOn`, are deprecated and will be removed in v5.0.0, which also requires a `Content-Type` header on every request with a body. See [Deprecated Names](#deprecated-names) for each name and its replacement.
+> [!IMPORTANT]
+> Some names that shipped before v4.0.0, such as `resource_group`, `reverse_search` and the Unix times `createdOn` and `settledOn`, are deprecated and will be removed in v5.0.0, which also requires a `Content-Type` header on every request with a body. See [Deprecated Names](#deprecated-names) for each name and its replacement.
 
 <!-- Earlier versions of Azure IPAM link to this anchor from the Swagger UI, so keep it -->
 <span id="obtaining-an-azure-ad-token"></span>
@@ -521,7 +522,8 @@ The following validations are enforced:
 - No CIDR overlap between networks in the list
 - No CIDR overlap with unsettled Reservations or External Networks in the Block
 
-> **NOTE:** This replaces the whole list. Any associated virtual network that isn't in the new list is disassociated.
+> [!WARNING]
+> This replaces the whole list. Any associated virtual network that isn't in the new list is disassociated.
 
 #### Remove Associations
 

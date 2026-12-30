@@ -13,7 +13,8 @@ Azure IPAM uses the [Microsoft Authentication Library (MSAL)](https://learn.micr
 
 For the full picture of what each role can see and do, see [Roles and Permissions](/roles-permissions/README.md).
 
-> **NOTE:** A new deployment has no administrators. While the list of administrators is empty, **all** users are treated as administrators. This gives you full access to complete the initial setup, so add at least one administrator promptly. Until you do, a critical [notification](#notifications) is shown to everyone, and **Profile** explains why each person is an administrator. Removing the last administrator returns Azure IPAM to this state.
+> [!IMPORTANT]
+> A new deployment has no administrators. While the list of administrators is empty, **all** users are treated as administrators. This gives you full access to complete the initial setup, so add at least one administrator promptly. Until you do, a critical [notification](#notifications) is shown to everyone, and **Profile** explains why each person is an administrator. Removing the last administrator returns Azure IPAM to this state.
 
 ### Managing Administrators
 
@@ -576,7 +577,8 @@ Space
 
 When Azure IPAM calculates the available address space in a Block, for example to create a Reservation or to calculate utilization, it includes External Networks alongside Azure virtual networks and existing Reservations. This means address space allocated outside Azure is never assigned twice.
 
-> **IMPORTANT:** Creating an External Network also withdraws the address space it covers from Azure association. Any Azure virtual network with a prefix overlapping the External Network's CIDR becomes ineligible for that Block, in full, even where its other prefixes are free. Use External Networks only for address space that's managed outside of Azure.
+> [!IMPORTANT]
+> Creating an External Network also withdraws the address space it covers from Azure association. Any Azure virtual network with a prefix overlapping the External Network's CIDR becomes ineligible for that Block, in full, even where its other prefixes are free. Use External Networks only for address space that's managed outside of Azure.
 
 ### Managing External Networks via the UI
 

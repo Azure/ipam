@@ -6,7 +6,8 @@ This guide covers updating an existing Azure IPAM deployment to the latest versi
 
 The update script, `update.ps1`, works with every current deployment type. It detects how Azure IPAM is deployed and updates it in the matching way.
 
-> **IMPORTANT:** If your deployment uses **Docker Compose**, the legacy deployment method, you can't use the update script. Follow the [Azure IPAM Legacy Migration Guide](/migration/README.md) instead to move to the current deployment architecture. The update script detects Docker Compose deployments and points you to the migration guide.
+> [!IMPORTANT]
+> If your deployment uses **Docker Compose**, the legacy deployment method, you can't use the update script. Follow the [Azure IPAM Legacy Migration Guide](/migration/README.md) instead to move to the current deployment architecture. The update script detects Docker Compose deployments and points you to the migration guide.
 
 ## Prerequisites
 
@@ -80,7 +81,8 @@ To check your backups:
 
 For detailed backup steps, see [Pre-Migration Backup](/migration/README.md#pre-migration-backup) in the migration guide.
 
-> **NOTE:** App Service backups include the app's files and configuration, but not Azure IPAM's data, which is in Cosmos DB. Cosmos DB backs up its data separately, as described in [Online backup and on-demand data restore in Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/online-backup-and-restore).
+> [!IMPORTANT]
+> App Service backups include the app's files and configuration, but not Azure IPAM's data, which is in Cosmos DB. Cosmos DB backs up its data separately, as described in [Online backup and on-demand data restore in Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/online-backup-and-restore).
 
 ### Version Updates and Compatibility
 
@@ -238,7 +240,7 @@ az account set --subscription "28b502e2-323f-4e57-98db-743459176557"
 az account set --subscription "Contoso IPAM Subscription"
 ```
 
-> **IMPORTANT:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this before it changes anything.
+> **NOTE:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this before it changes anything.
 
 For other ways to sign in, see [Sign in with Azure CLI](https://learn.microsoft.com/cli/azure/authenticate-azure-cli).
 
@@ -470,7 +472,8 @@ When you run `update.ps1` against an older deployment that predates slots, the s
 
 > **NOTE:** Adding the slot is **additive**, so production isn't changed. The new slot gets a copy of production's app settings, including ones you've added yourself, plus any Azure IPAM settings production is missing. A Function App's slot gets its own content share rather than production's, so deploying to the slot can't overwrite production's code.
 
-> **IMPORTANT:** Before you swap slots yourself, check that the `staging` slot has the app settings you've added or changed on production since the slot was created, such as `IPAM_UI_URL` or an Application Insights connection string. The update script doesn't copy them to the slot, and app settings move with the code in a swap, so a setting the slot lacks is removed from production. For what a swap moves, see [Which settings are swapped](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#which-settings-are-swapped).
+> [!IMPORTANT]
+> Before you swap slots yourself, check that the `staging` slot has the app settings you've added or changed on production since the slot was created, such as `IPAM_UI_URL` or an Application Insights connection string. The update script doesn't copy them to the slot, and app settings move with the code in a swap, so a setting the slot lacks is removed from production. For what a swap moves, see [Which settings are swapped](https://learn.microsoft.com/azure/app-service/deploy-staging-slots#which-settings-are-swapped).
 
 ### Virtual Network Integration on the Staging Slot
 
@@ -513,7 +516,8 @@ $slot | Set-AzResource -Force
 
 > **NOTE:** The subnet must be delegated to **`Microsoft.Web/serverFarms`**. The Azure CLI command adds the delegation for you. With the Azure portal or Azure PowerShell, make sure the delegation is in place first.
 
-> **NOTE:** If your production site routes all outbound traffic through the virtual network (the `vnetRouteAllEnabled` site property, shown in the portal under **Networking** → **Outbound traffic configuration**), apply the same setting to the `staging` slot. Otherwise, outbound connections that depend on the virtual network, such as to a Cosmos DB account or Key Vault reachable only through private endpoints, could break after a slot swap.
+> [!IMPORTANT]
+> If your production site routes all outbound traffic through the virtual network (the `vnetRouteAllEnabled` site property, shown in the portal under **Networking** → **Outbound traffic configuration**), apply the same setting to the `staging` slot. Otherwise, outbound connections that depend on the virtual network, such as to a Cosmos DB account or Key Vault reachable only through private endpoints, could break after a slot swap.
 
 > **NOTE:** Regional virtual network integration is configured **per slot**. The slot stays disabled until you explicitly start and swap it, so this can be completed at any time before your first slot-based upgrade.
 
@@ -541,7 +545,8 @@ If you want to remove it:
 
 > **NOTE:** Azure IPAM Key Vaults have soft delete and purge protection enabled, so the secret is recoverable for 90 days with `Undo-AzKeyVaultSecretRemoval`.
 
-> **IMPORTANT:** Removing the secret deletes a *stored copy* of the key, but does **not** revoke it. The Cosmos DB account key itself remains valid. If the value may have been exposed, [rotate the Cosmos DB key](https://learn.microsoft.com/azure/cosmos-db/how-to-rotate-keys) as well.
+> [!IMPORTANT]
+> Removing the secret deletes a *stored copy* of the key, but does **not** revoke it. The Cosmos DB account key itself remains valid. If the value may have been exposed, [rotate the Cosmos DB key](https://learn.microsoft.com/azure/cosmos-db/how-to-rotate-keys) as well.
 
 ### Microsoft Entra Implicit Grant Flow
 

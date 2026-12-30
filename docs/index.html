@@ -13,6 +13,22 @@
             --theme-color: #0078d4;
             --content-max-width: 90ch;
           }
+
+          /* Docsify marks the kind of callout with an icon alone, so add its name, as GitHub does */
+          .callout.important > :first-child::before,
+          .callout.warning > :first-child::before {
+            display: block;
+            color: var(--strong-color);
+            font-weight: var(--strong-font-weight);
+          }
+
+          .callout.important > :first-child::before {
+            content: 'Important';
+          }
+
+          .callout.warning > :first-child::before {
+            content: 'Warning';
+          }
         </style>
     </head>
     <body class="loading sidebar-chevron-right sidebar-group-box">

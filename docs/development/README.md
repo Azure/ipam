@@ -93,4 +93,5 @@ az acr build -r "<your-ipam-acr>" -t ipam-ui:latest -f ./ui/Dockerfile.deb ./ui
 az acr build -r "<your-ipam-acr>" -t ipam-lb:latest -f ./lb/Dockerfile ./lb
 ```
 
-> **IMPORTANT:** The legacy multi-container deployment runs on Docker Compose, which App Service retires on March 31, 2027. Move to the current deployment by following the [Azure IPAM Legacy Migration Guide](/migration/README.md).
+> [!IMPORTANT]
+> The legacy multi-container deployment runs on Docker Compose, which App Service retires on March 31, 2027. Move to the current deployment by following the [Azure IPAM Legacy Migration Guide](/migration/README.md).

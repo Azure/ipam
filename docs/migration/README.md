@@ -56,9 +56,10 @@ You need the following to migrate Azure IPAM:
 
 **Back up your Azure IPAM App Service before you migrate.** The migration is designed to keep your data and configuration, but a backup means you can restore the App Service if something goes wrong.
 
-> **NOTE:** App Service backups include the app's files and configuration, but not Azure IPAM's data, which is in Cosmos DB. Cosmos DB backs up its data separately, as described in [Online backup and on-demand data restore in Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/online-backup-and-restore).
+> [!IMPORTANT]
+> App Service backups include the app's files and configuration, but not Azure IPAM's data, which is in Cosmos DB. Cosmos DB backs up its data separately, as described in [Online backup and on-demand data restore in Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/online-backup-and-restore).
 
-> **IMPORTANT:** App Service backups are only available in the **Basic, Standard, Premium and Isolated** pricing tiers. If your App Service is on the Free or Shared tier, you can't create backups, so consider moving to a higher tier before you migrate.
+> **NOTE:** App Service backups are only available in the **Basic, Standard, Premium and Isolated** pricing tiers. If your App Service is on the Free or Shared tier, you can't create backups, so consider moving to a higher tier before you migrate.
 
 ### Check App Service Backup Status
 
@@ -119,7 +120,7 @@ To run an on-demand backup, first [configure custom backups](#configure-custom-b
 
 ![Create On-Demand Backup](./images/create_on_demand_backup.png)
 
-> **IMPORTANT:**
+> **NOTE:**
 >
 > - **Backup Now** is only available once custom backups are configured
 > - Make sure you have at least one successful backup before you migrate
@@ -187,7 +188,7 @@ az account set --subscription "28b502e2-323f-4e57-98db-743459176557"
 az account set --subscription "Contoso IPAM Subscription"
 ```
 
-> **IMPORTANT:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this before it changes anything.
+> **NOTE:** Set Azure CLI to the same subscription as Azure PowerShell. The script checks this before it changes anything.
 
 For other ways to sign in, see [Sign in with Azure CLI](https://learn.microsoft.com/cli/azure/authenticate-azure-cli).
 
@@ -434,7 +435,8 @@ If something goes wrong with the migration, you can restore the App Service from
 
 A restore puts back the App Service only. The changes the migration made to other resources, such as the Key Vault (see [What Changes in My Key Vault?](#what-changes-in-my-key-vault)), stay in place.
 
-> **IMPORTANT:** A restore doesn't roll back Azure IPAM's data. If the release you migrated to prepared its database when it started (see [What Happens to My Existing Data?](#what-happens-to-my-existing-data)), an earlier release may not run against it, as described in [Version Updates and Compatibility](/update/README.md#version-updates-and-compatibility). Before you restore, make sure the Docker Compose deployment will run the same release:
+> [!IMPORTANT]
+> A restore doesn't roll back Azure IPAM's data. If the release you migrated to prepared its database when it started (see [What Happens to My Existing Data?](#what-happens-to-my-existing-data)), an earlier release may not run against it, as described in [Version Updates and Compatibility](/update/README.md#version-updates-and-compatibility). Before you restore, make sure the Docker Compose deployment will run the same release:
 >
 > - **Public registry:** We publish the Docker Compose images with each release, so a configuration that uses their `latest` tags runs the latest release when it starts.
 > - **Private ACR:** Build the Docker Compose images from the same release first, as described in [Building and Updating Production Container Images Using a Private ACR](/development/README.md#building-and-updating-production-container-images-using-a-private-acr).

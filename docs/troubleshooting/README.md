@@ -10,7 +10,8 @@ When Azure IPAM logs an error with a traceback, the traceback shows where the er
 
 Diagnostic logging is off by default, because those values can include sensitive data, such as the access token of the user whose request failed. Turn it on only while you're troubleshooting, and turn it off when you've finished. While it's on, Azure IPAM logs a warning each time it starts as a reminder.
 
-> **WARNING:** With diagnostic logging on, variable values are written to the Application Log, to the engine's log file and to the Log Analytics workspace your deployment sends its logs to, where they're kept for the workspace's retention period. Only share logs collected with diagnostic logging on with people you'd trust with that data.
+> [!WARNING]
+> With diagnostic logging on, variable values are written to the Application Log, to the engine's log file and to the Log Analytics workspace your deployment sends its logs to, where they're kept for the workspace's retention period. Only share logs collected with diagnostic logging on with people you'd trust with that data.
 
 Diagnostic logging is controlled by the `IPAM_DIAGNOSTIC_LOGGING` app setting. Set it to `true` to turn diagnostic logging on, and remove it to turn diagnostic logging off. Changing an app setting restarts Azure IPAM, so the change takes effect straight away.
 
@@ -371,7 +372,8 @@ Select the notification in the notification center to see the IPv6 address space
 
 ### Resolve
 
-> **WARNING:** Deleting IPv6 address space permanently deletes all of it present when the deletion runs, including any added since the notification appeared. Everything recorded within each item is deleted with it, including historical Reservations, and Azure IPAM can't undo it. Cosmos DB backs up its data automatically, so data deleted by mistake can be restored into a new Cosmos DB account, as far back as the account's backups go. By default, that's a backup every 4 hours, keeping the latest two. See [Periodic backup and restore](https://learn.microsoft.com/azure/cosmos-db/periodic-backup-restore-introduction) and [Continuous backup with point-in-time restore](https://learn.microsoft.com/azure/cosmos-db/continuous-backup-restore-introduction).
+> [!WARNING]
+> Deleting IPv6 address space permanently deletes all of it present when the deletion runs, including any added since the notification appeared. Everything recorded within each item is deleted with it, including historical Reservations, and Azure IPAM can't undo it. Cosmos DB backs up its data automatically, so data deleted by mistake can be restored into a new Cosmos DB account, as far back as the account's backups go. By default, that's a backup every 4 hours, keeping the latest two. See [Periodic backup and restore](https://learn.microsoft.com/azure/cosmos-db/periodic-backup-restore-introduction) and [Continuous backup with point-in-time restore](https://learn.microsoft.com/azure/cosmos-db/continuous-backup-restore-introduction).
 
 An Azure IPAM administrator can delete it from the notification:
 

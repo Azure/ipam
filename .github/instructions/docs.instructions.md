@@ -63,22 +63,37 @@ Use the term in the left column. Match labels shown in the UI exactly, even when
 
 ## Notes and Callouts
 
-Use a blockquote with a bold, all-caps label, with the colon inside the bold:
+There are two levels of note, and the label decides which one to use. Keep callouts rare, because they only stand out while most of the page isn't one.
+
+| Label | Style | Use it for |
+|-------|-------|------------|
+| **WARNING** | Callout | Something that can cause data loss, downtime or a security problem |
+| **IMPORTANT** | Callout | Something that goes wrong if the reader misses it, when nothing else would tell them |
+| **NOTE** | Quiet note | Useful information the reader might otherwise miss |
+| **TIP** | Quiet note | An optional shortcut or better way to do something |
+
+To choose, ask what happens to a reader who skips it. If nothing goes wrong, or a script or error message stops them before any harm is done, it's a **NOTE**. For example, "Set Azure CLI to the same subscription" is a note, because the scripts check it before they change anything. If in doubt, use **NOTE**.
+
+Write a callout with the label on a line of its own. The site and GitHub add the icon, color and title, so don't repeat the label in the text:
+
+```markdown
+> [!IMPORTANT]
+> Text of the callout.
+```
+
+Write a quiet note as a blockquote with a bold, all-caps label, with the colon inside the bold:
 
 ```markdown
 > **NOTE:** Text of the note.
 ```
 
-Allowed labels:
+- Don't write `**IMPORTANT:**` or `**WARNING:**` as a quiet note, or `[!NOTE]` or `[!TIP]` as a callout.
+- Don't put a callout inside a list, a table or another blockquote, because GitHub doesn't render it there. Put it before or after instead.
+- Don't put two callouts next to each other. Combine them, or make the less serious one a note.
+- Don't use other labels (Shortcut, Caution), mixed-case labels (`**Note:**`, `**Note**:`) or the older Docsify syntax (`?>`, `!>`).
+- To add a new kind of callout, also add its title to the callout styles in `docs/index.html`, because Docsify shows only an icon.
 
-- **NOTE:** Useful information the reader might otherwise miss
-- **TIP:** An optional shortcut or better way to do something
-- **IMPORTANT:** Something the reader must do or know for the task to succeed
-- **WARNING:** Something that can cause data loss, downtime or a security problem
-
-Don't use other labels (Shortcut, Caution), mixed-case labels (`**Note:**`, `**Note**:`), or Docsify (`?>`, `!>`) and GitHub (`> [!NOTE]`) alert syntax.
-
-For footnotes on a parameter table, mark the cell with `**<sup>1</sup>**` and add numbered notes directly below the table:
+For footnotes on a parameter table, mark the cell with `**<sup>1</sup>**` and add numbered notes directly below the table. They stay quiet notes, whatever they say:
 
 ```markdown
 > **NOTE 1:** Text of the first footnote.
