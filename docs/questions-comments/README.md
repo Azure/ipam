@@ -21,8 +21,8 @@ If you find a bug or want to request a feature, open a [GitHub issue](https://gi
 
 In Azure IPAM, open **About** from the avatar menu in the upper-right corner and select **Report an issue** to open a bug report with your environment details already filled in. Or select **Copy diagnostics** to copy the details and paste them somewhere else.
 
-<!-- SCREENSHOT NEEDED: Avatar menu > About: the full dialog, including Report an issue and Copy diagnostics -->
 ![Azure IPAM About](./images/about.png)
+![Azure IPAM About Details](./images/about_details.png)
 
 To suggest an improvement, use the [Feature Request](https://github.com/Azure/ipam/issues/new?template=feature_request.yml) form. Describe the problem you're trying to solve, who it's for (administrators, other users or automation) and whether it applies to the UI, the API or both. If someone has already requested it, add a 👍 reaction or a comment describing your use case instead of opening a new issue.
 

@@ -32,8 +32,8 @@ A *Token copied to clipboard!* message confirms that the token is on your clipbo
 
 You can also copy your token from **Profile** in the same menu. Profile shows how long your current token has left, and links straight to the [Swagger UI](#using-the-swagger-ui) where you can use it. Either way, a copied token always has at least 10 minutes left, as Azure IPAM fetches a new one when the current token is about to expire.
 
-<!-- SCREENSHOT NEEDED: Avatar menu > Profile: the full dialog, including the API token row -->
 ![Azure IPAM Profile](./images/profile.png)
+![Azure IPAM Profile Details](./images/profile_details.png)
 
 You can also get an access token with the Azure PowerShell [Get-AzAccessToken](https://learn.microsoft.com/powershell/module/az.accounts/get-azaccesstoken) cmdlet. Request it for the API exposed by the Engine app registration, whose application ID URI is the **ResourceUrl**.
 

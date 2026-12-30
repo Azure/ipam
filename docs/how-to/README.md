@@ -98,8 +98,8 @@ Spaces are managed from the **Configure** → **Basics** page. The upper portion
 
 **Deleting a Space:** Select a Space and choose **Delete** from the **Actions** menu. If the Space contains Blocks, enable **Force Delete**, then select **Delete** a second time to confirm. Force-deleting a Space removes all of its Blocks and everything in them: virtual network associations, Reservations and External Networks.
 
-<!-- SCREENSHOT NEEDED: Configure > Basics: the Delete Space dialog for a Space that contains Blocks, with Force Delete enabled -->
-![Azure IPAM Delete Space](./images/delete_space_details.png)
+![Azure IPAM Delete Space](./images/delete_space.png)
+![Azure IPAM Delete Space Details](./images/delete_space_details.png)
 
 Space names must be 1 to 64 characters and can contain letters, numbers, underscores, hyphens and periods. They can't start or end with a period, underscore or hyphen.
 
@@ -133,8 +133,8 @@ Blocks are managed from the **Configure** → **Basics** page. Select a Space in
 
 **Deleting a Block:** Select a Block and choose **Delete** from the **Actions** menu. If the Block contains any virtual network associations or Reservations, including fulfilled and canceled ones, enable **Force Delete**, then select **Delete** a second time to confirm. External Networks don't prevent deletion, and are deleted along with the Block.
 
-<!-- SCREENSHOT NEEDED: Configure > Basics: the Delete Block dialog for a Block with associations or Reservations, with Force Delete enabled -->
-![Azure IPAM Delete Block](./images/delete_block_details.png)
+![Azure IPAM Delete Block](./images/delete_block.png)
+![Azure IPAM Delete Block Details](./images/delete_block_details.png)
 
 Block names follow the same rules as Space names.
 
@@ -620,7 +620,6 @@ To edit an External Network, select it in the table, then open the **Actions** m
 
 You can update the **Name**, **Description** and **CIDR** of the External Network. The same rules apply as when you create one: the new CIDR range must stay within the Block and can't overlap virtual networks, other External Networks or unsettled Reservations. If the External Network has subnets, the new range must also contain all of them.
 
-<!-- SCREENSHOT NEEDED: Configure > Externals: the Edit External Network dialog, open on an existing External Network -->
 ![Edit External Network Dialog](./images/ext_edit_network_dialog.png)
 
 #### Deleting an External Network
@@ -757,8 +756,8 @@ To keep External Networks up to date automatically, see [Automation](/automation
 
 The tree branches from the Space to its Blocks, their associated virtual networks and virtual hubs, then subnets and endpoints. Select an item to expand or collapse it, and point to one to see its details, such as its CIDR range and utilization. Drag the tree to move it, and scroll to zoom. The button in the upper-right corner resets the view.
 
-<!-- SCREENSHOT NEEDED: Analysis > Visualize: a Space with several Blocks, expanded to show virtual networks and subnets -->
 ![Azure IPAM Visualize](./images/analysis_visualize.png)
+![Azure IPAM Visualize Hover](./images/analysis_visualize_hover.png)
 
 > **NOTE:** The tree only includes networks you can read in Azure. A network that's associated with a Block but that you can't read is left out. To see all of a Block's networks, use its [Associations](#the-associations-page) page or the [Address Map](#address-map).
 
@@ -775,7 +774,6 @@ A network with more peerings is drawn larger. The color of a line shows the stat
 
 A warning icon marks a network that something is peered with but that Azure IPAM can't show you, because it no longer exists or you can't read it in Azure. Point to a network or a line to see its details.
 
-<!-- SCREENSHOT NEEDED: Analysis > Peerings: several peered networks, ideally with a disconnected (red) line and a warning icon -->
 ![Azure IPAM Peerings](./images/analysis_peerings.png)
 
 To focus on one network, select it or find it in **Network Search**. Only the networks connected to it are shown, directly or through other networks. The button in the upper-right corner shows everything again.
@@ -793,7 +791,6 @@ Select a range to open a card about it. The card shows the addresses in the rang
 - **For a free range:** The card shows how many addresses Azure leaves you to use, as it [keeps five in every subnet](https://learn.microsoft.com/azure/virtual-network/virtual-networks-faq#are-there-any-restrictions-on-using-ip-addresses-within-these-subnets), and the free gap the range is in. Select **Copy** to use the range somewhere else, such as in a template.
 - **For a used range:** The card shows how many of its addresses are free and names the subnet using it, or says how many there are if there's more than one. Point to a subnet on the map to see its name and CIDR range, or select a smaller range that only that subnet uses.
 
-<!-- SCREENSHOT NEEDED: Tools > Planner: a network with used and free ranges, with the card open for a free range -->
 ![Azure IPAM Planner](./images/tools_planner.png)
 
 You can also use the keyboard. Press Tab until a range is highlighted, then use the arrow keys to move to another. Enter opens its card and Escape closes it. Home and End go to the first and last range.
@@ -812,7 +809,6 @@ The Generator finds the next available address range of the size you need, eithe
 
 Open the **Actions** menu next to the range to use it. **Copy** copies it to your clipboard. For a virtual network, **Reservation** opens the Reservations page with the range filled in, and your browser's Back button returns you to the Generator with the same choices.
 
-<!-- SCREENSHOT NEEDED: Tools > Generator: a virtual network range generated, with the Actions menu open -->
 ![Azure IPAM Generator](./images/tools_generator.png)
 
 > **NOTE:** The Generator doesn't hold the range it finds, so someone else can take it. To hold a range for a new virtual network, create a Reservation for it.
@@ -827,7 +823,6 @@ Select **Tools** → **Address Map**, then choose a **Space** and **Block**. The
 
 Each virtual network, virtual hub, External Network and pending Reservation is a colored rectangle, and everything else is free. Point to a rectangle to see its name, CIDR range and other details, which is useful when it's too small to show them.
 
-<!-- SCREENSHOT NEEDED: Tools > Address Map: a Block with a mix of networks, External Networks and Reservations, including the totals above the map -->
 ![Azure IPAM Address Map](./images/tools_address_map.png)
 
 To see more detail, choose smaller rows in **Each Row**. A smaller row gives each network more width, and the map scrolls when the rows don't fit. **Auto** picks the smallest rows that fit your window.
@@ -854,7 +849,6 @@ To reserve a range from the map:
 3. Select **Create Reservation**. The Reservations page opens with the CIDR range already filled in.
 4. Add a description and select **Create**, then copy the [Reservation ID](#copying-a-reservation-id).
 
-<!-- SCREENSHOT NEEDED: Tools > Address Map: a Target Size chosen and a free range selected, with its card open -->
 ![Azure IPAM Address Map Range](./images/tools_address_map_range.png)
 
 To use a range somewhere else, such as in a template, select **Copy** on its card instead.
