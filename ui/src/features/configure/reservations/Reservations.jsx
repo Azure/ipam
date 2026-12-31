@@ -329,6 +329,9 @@ const Reservations = () => {
     return visible.map(x => ({ ...x, rowKey: reservationKey(x) }));
   }, [reservations, filterActive]);
 
+  const settledCount = reservations.filter(x => x.settledAt !== null).length;
+  const activeCount = reservations.length - settledCount;
+
   useEffect(() => {
     if(copied !== "") {
       clearTimeout(msgTimerRef.current);
@@ -591,6 +594,18 @@ const Reservations = () => {
               }}
             />
           </Box>
+          { selectedBlock && !sending && !refreshing &&
+            <Box sx={{ display: 'flex', flexDirection: 'row', ml: 4, alignItems: 'center', gap: 2 }}>
+              <Typography variant="body1" sx={{ fontStyle: 'italic', userSelect: 'none' }}>
+                {`Active: ${activeCount}`}
+              </Typography>
+              { settledCount > 0 &&
+                <Typography variant="body1" sx={{ fontStyle: 'italic', userSelect: 'none' }}>
+                  {`Settled: ${settledCount}${filterActive ? ' (Hidden)' : ''}`}
+                </Typography>
+              }
+            </Box>
+          }
           <Box sx={{ display: 'flex', ml: 'auto' }}>
             <Tooltip
               title="Remove"

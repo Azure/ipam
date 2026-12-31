@@ -431,6 +431,8 @@ By default, the table shows only active (unsettled) Reservations. To view all Re
 
 ![Toggle Reservation Filter](./images/resv_toggle_filter.png)
 
+The toolbar shows how many active and settled Reservations the Block has, and marks the settled ones as **(Hidden)** while the table leaves them out. Unless you're an administrator, the **Settled** count includes only the Reservations you created.
+
 #### Creating a Reservation
 
 To create a new Reservation, open the **Actions** menu and select **New Reservation**. This option is available once you've selected a **Space** and **Block**.
