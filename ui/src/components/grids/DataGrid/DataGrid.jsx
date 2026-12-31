@@ -458,7 +458,7 @@ CombinedOverlay.displayName = 'CombinedOverlay';
  * @param {boolean} props.checkboxSelect - Show checkboxes and only allow selection via checkbox click (default: false)
  * @param {boolean} props.readOnlySelection - Show initialSelectedRows as selected without letting the user change the selection (default: false)
  * @param {Array} props.extraMenuItems - Additional menu items for the header dropdown
- * @param {Array} props.initialSelectedRows - Rows to select initially
+ * @param {Array} props.initialSelectedRows - Rows to select initially, and again whenever the array changes. An empty array clears the selection.
  * @param {Object} props.rowClassRules - AG Grid row class rules for conditional row styling
  * @param {Function} props.isRowSelectable - Callback receiving a row node, returning false for rows which cannot be selected
  * @param {boolean} props.isLoading - Show loading overlay (default: false)
@@ -479,7 +479,7 @@ const DataGrid = ({
   checkboxSelect = false,
   readOnlySelection = false,
   extraMenuItems = [],
-  initialSelectedRows = [],
+  initialSelectedRows,
   rowClassRules = {},
   isRowSelectable = null,
   isLoading = false,
@@ -682,15 +682,12 @@ const DataGrid = ({
   }, [initialSelectedRows]);
 
   // Apply selection when initialSelectedRows changes after grid is ready
-  // Only runs when initialSelectedRows is explicitly provided (not the default empty array)
+  // Only runs when initialSelectedRows is provided
   useEffect(() => {
     const gridApi = gridRef.current?.api;
     if (!gridApi) return;
 
-    // Only apply if we have rows to select
-    if (Object.keys(initialRowSelection).length === 0) {
-      return;
-    }
+    if (!initialSelectedRows) return;
 
     // Apply selection
     requestAnimationFrame(() => {
@@ -704,7 +701,7 @@ const DataGrid = ({
 
       initialSelectionAppliedRef.current = true;
     });
-  }, [initialRowSelection, idProperty]);
+  }, [initialSelectedRows, initialRowSelection, idProperty]);
 
   // Handle selection changes (primarily for multi-select mode)
   const onSelectionChanged = useCallback(() => {
