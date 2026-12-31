@@ -283,7 +283,11 @@ const Associations = () => {
         try {
           if (!silent) setRefreshing(true);
 
-          var data = await fetchBlockAvailable(selectedBlock.parentSpace, selectedBlock.name);
+          // The Block is read again, as its associations may have changed since the last background refresh
+          const [data, { vnets: blockVnets }] = await Promise.all([
+            fetchBlockAvailable(selectedBlock.parentSpace, selectedBlock.name),
+            fetchBlock(selectedBlock.parentSpace, selectedBlock.name)
+          ]);
 
           // A newer request, or another Block, has taken over
           if (request !== latestRequestRef.current) return;
@@ -294,7 +298,6 @@ const Associations = () => {
             item['active'] = true;
           });
 
-          const blockVnets = Array.isArray(selectedBlock.vnets) ? selectedBlock.vnets : [];
           const missingData = differenceBy(blockVnets, data, networkKey).map(({ id }) => mockVNet(id));
 
           // Stored IDs keep the casing they were associated with, which can differ from Azure's, so rows are
