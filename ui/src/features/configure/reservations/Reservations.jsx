@@ -210,6 +210,21 @@ const reservationKey = (resv) => resv.id ?? `pending:${resv.cidr}`;
 // Settled Reservations can't be canceled, so only pending Reservations with a visible ID are selectable.
 const isReservationSelectable = (node) => node.data?.id !== null && node.data?.settledAt === null;
 
+// Dates are filtered by whole day. AG Grid would otherwise ask for a time too, and Firefox's date and time
+// picker stays open once a day is selected and widens the filter panel past the edge of the grid.
+const wholeDayFilterParams = {
+  includeTime: false,
+  inRangeInclusive: true,
+  comparator: (filterDate, cellValue) => {
+    if (!cellValue) return -1;
+    const cellDate = dayjs(cellValue).startOf('day').toDate();
+    const filterDateStart = dayjs(filterDate).startOf('day').toDate();
+    if (cellDate < filterDateStart) return -1;
+    if (cellDate > filterDateStart) return 1;
+    return 0;
+  }
+};
+
 const Reservations = () => {
   const { enqueueSnackbar } = useSnackbar();
 
@@ -248,16 +263,7 @@ const Reservations = () => {
       flex: 15,
       valueFormatter: (params) => params.value ? dayjs(params.value).format('lll') : null,
       filter: 'agDateColumnFilter',
-      filterParams: {
-        comparator: (filterDate, cellValue) => {
-          if (!cellValue) return -1;
-          const cellDate = dayjs(cellValue).startOf('day').toDate();
-          const filterDateStart = dayjs(filterDate).startOf('day').toDate();
-          if (cellDate < filterDateStart) return -1;
-          if (cellDate > filterDateStart) return 1;
-          return 0;
-        }
-      }
+      filterParams: wholeDayFilterParams
     },
     {
       field: "settledAt",
@@ -266,16 +272,7 @@ const Reservations = () => {
       hide: true,
       valueFormatter: (params) => params.value ? dayjs(params.value).format('lll') : null,
       filter: 'agDateColumnFilter',
-      filterParams: {
-        comparator: (filterDate, cellValue) => {
-          if (!cellValue) return -1;
-          const cellDate = dayjs(cellValue).startOf('day').toDate();
-          const filterDateStart = dayjs(filterDate).startOf('day').toDate();
-          if (cellDate < filterDateStart) return -1;
-          if (cellDate > filterDateStart) return 1;
-          return 0;
-        }
-      }
+      filterParams: wholeDayFilterParams
     },
     { field: "settledBy", headerName: "Settled By", flex: 20, hide: true },
     {
