@@ -547,14 +547,16 @@ const Associations = () => {
             }}
           />
         </Box>
-        <Box sx={{ display: 'flex', flexDirection: 'row', ml: 4, alignItems: 'center', gap: 2 }}>
-          <LegendItem
-            color={rowColors.selected}
-            label={countsPending ? 'Selected: ...' : `Selected: ${selectedRows.length}/${vNets ? vNets.length : '?'}`}
-          />
-          { !countsPending && errorCount > 0 && <LegendItem color={rowColors.error} label={`Error: ${errorCount}`} /> }
-          { !countsPending && blockedCount > 0 && <LegendItem color={rowColors.blocked} label={blockedLabel} /> }
-        </Box>
+        { selectedBlock &&
+          <Box sx={{ display: 'flex', flexDirection: 'row', ml: 4, alignItems: 'center', gap: 2 }}>
+            <LegendItem
+              color={rowColors.selected}
+              label={countsPending ? 'Selected: ...' : `Selected: ${selectedRows.length}/${vNets ? vNets.length : '?'}`}
+            />
+            { !countsPending && errorCount > 0 && <LegendItem color={rowColors.error} label={`Error: ${errorCount}`} /> }
+            { !countsPending && blockedCount > 0 && <LegendItem color={rowColors.blocked} label={blockedLabel} /> }
+          </Box>
+        }
         <Box sx={{ display: 'flex', ml: 'auto' }}>
           <Tooltip
             title={

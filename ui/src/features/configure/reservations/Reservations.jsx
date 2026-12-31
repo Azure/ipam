@@ -331,6 +331,7 @@ const Reservations = () => {
 
   const settledCount = reservations.filter(x => x.settledAt !== null).length;
   const activeCount = reservations.length - settledCount;
+  const countsPending = sending || refreshing;
 
   useEffect(() => {
     if(copied !== "") {
@@ -594,12 +595,12 @@ const Reservations = () => {
               }}
             />
           </Box>
-          { selectedBlock && !sending && !refreshing &&
+          { selectedBlock &&
             <Box sx={{ display: 'flex', flexDirection: 'row', ml: 4, alignItems: 'center', gap: 2 }}>
               <Typography variant="body1" sx={{ fontStyle: 'italic', userSelect: 'none' }}>
-                {`Active: ${activeCount}`}
+                {`Active: ${countsPending ? '...' : activeCount}`}
               </Typography>
-              { settledCount > 0 &&
+              { !countsPending && settledCount > 0 &&
                 <Typography variant="body1" sx={{ fontStyle: 'italic', userSelect: 'none' }}>
                   {`Settled: ${settledCount}${filterActive ? ' (Hidden)' : ''}`}
                 </Typography>
