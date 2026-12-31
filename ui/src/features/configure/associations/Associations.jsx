@@ -3,7 +3,7 @@ import { useSelector, useDispatch } from "react-redux";
 import { useLocation } from "react-router";
 import { useTheme } from "@mui/material/styles";
 
-import { isEmpty, isEqual, sortBy, pick } from "lodash-es";
+import { differenceBy, intersectionBy, isEmpty, isEqual, pick, sortBy, unionBy, xorBy } from "lodash-es";
 
 import { useSnackbar } from "notistack";
 
@@ -28,6 +28,7 @@ import {
 } from "@mui/icons-material";
 
 import {
+  fetchBlock,
   fetchBlockAvailable,
 } from "@/api/ipamAPI";
 
@@ -35,12 +36,27 @@ import {
   selectSpaces,
   selectBlocks,
   selectSubscriptions,
+  fetchSpacesAsync,
   replaceBlockNetworksAsync,
   getAdminStatus
 } from "@/app/slices/ipamSlice";
 
 const vNetPattern = "/Microsoft.Network/virtualNetworks/";
 const vHubPattern = "/Microsoft.Network/virtualHubs/";
+
+// Azure reports resource IDs with inconsistent casing
+const networkKey = ({ id }) => id.toLowerCase();
+
+const sameNetworks = (a, b) => isEmpty(xorBy(a, b, networkKey));
+
+// Applies what the user added to and removed from the loaded associations to the latest ones, which someone
+// else may have changed since.
+function applyChanges(latest, loaded, selected) {
+  const added = differenceBy(selected, loaded, networkKey);
+  const removed = differenceBy(loaded, selected, networkKey);
+
+  return unionBy(differenceBy(latest, removed, networkKey), added, networkKey);
+}
 
 function LegendItem({ color, label }) {
   return (
@@ -82,11 +98,11 @@ const Associations = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [filterBlocked, setFilterBlocked] = useState(true);
 
-  const [unchanged, setUnchanged] = useState(true);
+  // The saved associations the selection started from, or null until they've loaded
+  const [loadedRows, setLoadedRows] = useState(null);
 
   const latestRequestRef = useRef(0);
-  // Set until the Block's saved associations have been loaded into the selection
-  const selectionOutdatedRef = useRef(true);
+  const selectionRef = useRef({});
 
   const isAdmin = useSelector(getAdminStatus);
   const spaces = useSelector(selectSpaces);
@@ -156,14 +172,11 @@ const Associations = () => {
     'ipam-block-vnet-normal': (params) => params.data?.active,
   }), []);
 
-  const associatedIds = useMemo(() => {
-    const blockVnets = Array.isArray(selectedBlock?.vnets) ? selectedBlock.vnets : [];
-
-    return new Set(blockVnets.map((vnet) => vnet.id.toLowerCase()));
-  }, [selectedBlock]);
+  const associatedIds = useMemo(() => new Set((loadedRows || []).map(networkKey)), [loadedRows]);
 
   // A Network can become blocked after it was associated, if its prefixes change in Azure. AG Grid
-  // deselects rows it treats as unselectable, which would drop the association on the next save.
+  // deselects rows it treats as unselectable, which would drop the association on the next save. That's
+  // also why this uses the loaded associations, as the Block's own can change before the rows reload.
   const isRowSelectable = useCallback((node) => (
     !node.data?.blockedBy?.length || associatedIds.has(node.data.id.toLowerCase())
   ), [associatedIds]);
@@ -217,17 +230,10 @@ const Associations = () => {
     }
   }, [selectedSpace, selectedBlock]);
 
-  // Check if selection has changed from original block vnets
+  // Lets a request that's already running see the selection as it is when the response arrives
   useEffect(() => {
-    if(selectedBlock && vNets) {
-      const blockVnets = Array.isArray(selectedBlock.vnets) ? selectedBlock.vnets : [];
-      const blockVnetIds = blockVnets.map(vnet => vnet.id.toLowerCase()).sort();
-      const selectedIds = selectedRows.map(row => row.id.toLowerCase()).sort();
-      setUnchanged(isEqual(blockVnetIds, selectedIds));
-    } else {
-      setUnchanged(true);
-    }
-  }, [vNets, selectedBlock, selectedRows]);
+    selectionRef.current = { loadedRows, selectedRows };
+  }, [loadedRows, selectedRows]);
 
   const mockVNet = useCallback((id) => {
     const typeLookup = { virtualnetworks: 'vNET', virtualhubs: 'vHUB' };
@@ -260,6 +266,15 @@ const Associations = () => {
     return mockNet
   }, [subscriptions]);
 
+  // The loaded associations and the selection are set together, as the user's changes are the difference between them
+  const applySelection = useCallback((rows, saved, selected = saved) => {
+    const selection = intersectionBy(rows, selected, networkKey);
+
+    setLoadedRows(intersectionBy(rows, saved, networkKey));
+    setInitialSelection(selection);
+    setSelectedRows(selection);
+  }, []);
+
   const refreshData = useCallback((silent = false) => {
     (async () => {
       if(selectedBlock) {
@@ -268,7 +283,6 @@ const Associations = () => {
         try {
           if (!silent) setRefreshing(true);
 
-          var missingData = [];
           var data = await fetchBlockAvailable(selectedBlock.parentSpace, selectedBlock.name);
 
           // A newer request, or another Block, has taken over
@@ -281,27 +295,21 @@ const Associations = () => {
           });
 
           const blockVnets = Array.isArray(selectedBlock.vnets) ? selectedBlock.vnets : [];
-          const missing = blockVnets.map(vnet => vnet.id).filter(item => !data.map(a => a.id.toLowerCase()).includes(item.toLowerCase()));
-
-          missing.forEach((item) => {
-            missingData.push(mockVNet(item));
-          });
+          const missingData = differenceBy(blockVnets, data, networkKey).map(({ id }) => mockVNet(id));
 
           // Stored IDs keep the casing they were associated with, which can differ from Azure's, so rows are
           // keyed without it. Otherwise the grid would lose a row's selection when its casing changes.
           const newVNetData = [...sortBy(missingData, 'name'), ...sortBy(data, 'name')]
-            .map(vnet => ({ ...vnet, rowKey: vnet.id.toLowerCase() }));
+            .map(vnet => ({ ...vnet, rowKey: networkKey(vnet) }));
 
           setVNets(newVNetData);
 
-          // When only what blocks the networks has changed, the user's unsaved changes are kept. The grid
-          // deselects any row that can no longer be selected.
-          if (!silent || selectionOutdatedRef.current) {
-            const blockIds = new Set(blockVnets.map(vnet => vnet.id.toLowerCase()));
-            const selection = newVNetData.filter(vnet => blockIds.has(vnet.rowKey));
-            setInitialSelection(selection);
-            setSelectedRows(selection);
-            selectionOutdatedRef.current = false;
+          const { loadedRows, selectedRows } = selectionRef.current;
+
+          if (!silent || !loadedRows) {
+            applySelection(newVNetData, blockVnets);
+          } else if (!sameNetworks(loadedRows, blockVnets)) {
+            applySelection(newVNetData, blockVnets, applyChanges(blockVnets, loadedRows, selectedRows));
           }
         } catch (e) {
           if (request !== latestRequestRef.current) return;
@@ -317,17 +325,22 @@ const Associations = () => {
         }
       }
     })();
-  }, [selectedBlock, subscriptions, enqueueSnackbar, mockVNet]);
+  }, [selectedBlock, subscriptions, enqueueSnackbar, mockVNet, applySelection]);
 
   function onSubmit() {
     (async () => {
       try {
         setSending(true);
-        await dispatch(replaceBlockNetworksAsync({
+
+        // Saving replaces the whole list, so it starts from what's saved now
+        const { vnets: latest } = await fetchBlock(selectedBlock.parentSpace, selectedBlock.name);
+        const saved = await dispatch(replaceBlockNetworksAsync({
           space: selectedBlock.parentSpace,
           block: selectedBlock.name,
-          body: selectedRows.map(row => row.id)
+          body: applyChanges(latest, loadedRows, selectedRows).map(({ id }) => id)
         })).unwrap();
+
+        applySelection(vNets, saved);
         enqueueSnackbar("Successfully updated IP Block vNets", { variant: "success" });
       } catch (e) {
         console.log("ERROR");
@@ -335,6 +348,8 @@ const Associations = () => {
         console.log(e);
         console.log("------------------");
         enqueueSnackbar(e.message, { variant: "error" });
+        // Someone else's change may be why the save was refused, so bring in the latest
+        dispatch(fetchSpacesAsync()).catch(() => {});
       } finally {
         setSending(false);
       }
@@ -358,12 +373,11 @@ const Associations = () => {
 
       if(isEqual(prevBlock.identity, newBlock.identity)) {
         if(!isEqual(prevBlock.data, newBlock.data)) {
-          if(!isEqual(prevBlock.data.vnets, newBlock.data.vnets)) selectionOutdatedRef.current = true;
           refreshData(true);
           setPrevBlock(newBlock);
         }
       } else {
-        selectionOutdatedRef.current = true;
+        setLoadedRows(null);
         setInitialSelection([]);
         setSelectedRows([]);
         setVNets([]);
@@ -375,6 +389,7 @@ const Associations = () => {
 
     if(!selectedBlock && !isEmpty(prevBlock)) {
       latestRequestRef.current++;
+      setLoadedRows(null);
       setRefreshing(false);
       setInitialSelection([]);
       setSelectedRows([]);
@@ -427,6 +442,8 @@ const Associations = () => {
     return (vNets || []).filter((vnet) => selectedKeys.has(vnet.rowKey) && (vnet.blockedBy?.length || vnet.active === false));
   }, [selectedRows, vNets]);
 
+  const unchanged = !loadedRows || sameNetworks(loadedRows, selectedRows);
+  const loadFailed = selectedBlock && subscriptions && !loadedRows && !refreshing;
   const countsPending = sending || !subscriptions || !spaces || !blocks || !vNets || refreshing;
 
   // Handle selection changes from the grid
@@ -446,23 +463,25 @@ const Associations = () => {
             display: "block",
             mt: 1
           }}>
-          { selectedBlock
-            ? filterBlocked
-              ? "No Available Virtual Networks Found for Selected Block CIDR"
-              : "No Virtual Networks Found for Selected Block CIDR"
-            : "Please Select a Space & Block"
+          { !selectedBlock
+            ? "Please Select a Space & Block"
+            : loadFailed
+              ? "Unable to Load Virtual Networks for Selected Block"
+              : filterBlocked
+                ? "No Available Virtual Networks Found for Selected Block CIDR"
+                : "No Virtual Networks Found for Selected Block CIDR"
           }
         </Typography>
       </Box>
     );
-  }, [selectedBlock, filterBlocked]);
+  }, [selectedBlock, filterBlocked, loadFailed]);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%'}}>
       <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px', pt: 2, pb: 2, pr: 3, pl: 3, alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', flexDirection: 'row', gap: '8px' }}>
           <Autocomplete
-            disabled={refreshing}
+            disabled={refreshing || sending}
             forcePopupIcon={false}
             size="small"
             options={sortBy(spaces, 'name')}
@@ -516,7 +535,7 @@ const Associations = () => {
             }}
           />
           <Autocomplete
-            disabled={selectedSpace === null || refreshing}
+            disabled={selectedSpace === null || refreshing || sending}
             forcePopupIcon={false}
             size="small"
             options={(blocks && selectedSpace) ? sortBy(blocks.filter((x) => x.parentSpace === selectedSpace.name), 'name') : []}
@@ -573,7 +592,7 @@ const Associations = () => {
             }}
           />
         </Box>
-        { selectedBlock &&
+        { selectedBlock && !loadFailed &&
           <Box sx={{ display: 'flex', flexDirection: 'row', ml: 4, alignItems: 'center', gap: 2 }}>
             <LegendItem
               color={rowColors.selected}

@@ -496,7 +496,7 @@ The virtual network must meet all eligibility requirements: its address space mu
 
 #### Replace All Associations
 
-This is what the UI does when you select **Save**. It replaces the Block's entire association list with the provided array of resource IDs. This is useful when you want to set the exact list of associated networks in a single call.
+This replaces the Block's entire association list with the provided array of resource IDs. It's useful when you want to set the exact list of associated networks in a single call. The UI also uses it when you select **Save**, after applying your changes to the Block's latest list.
 
 ```powershell
 $body = @(

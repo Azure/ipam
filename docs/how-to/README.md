@@ -272,9 +272,9 @@ Below the toolbar, a table lists the eligible virtual networks for the selected 
 
 To associate virtual networks with a Block, select the check box next to each one. The counter in the toolbar updates as you go. Once your selection differs from the current associations, a **Save** button appears at the right of the toolbar.
 
-Select **Save** to apply your changes. A confirmation message appears once the Block's list of networks is updated. Saving replaces the Block's **entire** list of associated networks with what's selected in the table.
+Select **Save** to apply your changes. A confirmation message appears once the Block's list of networks is updated. Only the networks you selected or cleared are changed, so anything another administrator has changed since you opened the page is kept.
 
-If your selection includes a network that can't be associated, the **Save** button is disabled and its tooltip names the network to clear. Because saving replaces the Block's entire network list, a single ineligible entry would otherwise cause the whole save to be rejected, including any unrelated change made at the same time.
+If your selection includes a network that can't be associated, the **Save** button is disabled and its tooltip names the network to clear. Azure IPAM checks the Block's entire network list when you save. A single ineligible network would cause the whole save to be rejected, including any unrelated changes.
 
 ![Azure IPAM Associate vNets Update](./images/virtual_network_association_update.png)
 
@@ -431,7 +431,7 @@ By default, the table shows only active (unsettled) Reservations. To view all Re
 
 ![Toggle Reservation Filter](./images/resv_toggle_filter.png)
 
-The toolbar shows how many active and settled Reservations the Block has, and marks the settled ones as **(Hidden)** while the table leaves them out. Unless you're an administrator, the **Settled** count includes only the Reservations you created.
+The toolbar shows how many active and settled Reservations the Block has. The settled ones are marked **(Hidden)** while the table leaves them out. Unless you're an administrator, the **Settled** count includes only the Reservations you created.
 
 #### Creating a Reservation
 
