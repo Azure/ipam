@@ -661,6 +661,7 @@ Enter the subnet's details:
 
 Select a Subnet in the lower table, open the **Actions** menu and select **Edit Subnet** to change its name, description, CIDR range or **Pool** setting. The new range must stay within the External Network, can't overlap its other subnets and must contain all of the subnet's endpoints. **Pool** can't be turned off while an endpoint uses the subnet's network or broadcast address, and a subnet that isn't a pool can't be given a range that puts an endpoint on one of them. Move those endpoints first.
 
+![Edit External Subnet Menu](./images/ext_edit_subnet_menu.png)
 ![Edit External Subnet Dialog](./images/ext_edit_subnet_dialog.png)
 
 #### Deleting an External Subnet
