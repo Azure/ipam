@@ -593,7 +593,7 @@ Then add your token on the **Authorization** tab.
 
 ![Postman CIDR Reservation Authorization](./images/postman_authorization.png)
 
-Select **Send**. The response is **201 Created**, with the details of the new Reservation. Make a note of the tag it returns. When you tag your new virtual network with this key and value, Azure IPAM associates it with the **Block** the Reservation came from.
+Select **Send**. The response is **201 Created**, with the details of the new Reservation. Make a note of the tag it returns. When you tag your new virtual network with this key and value, Azure IPAM associates it with the **Block** the Reservation came from. The screenshot is an example, and the fields in your response may differ. For the current fields, see the API documentation at `/api/docs`.
 
 ![Postman CIDR Reservation Response](./images/postman_response.png)
 
