@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import { useLocation } from "react-router";
 import { useTheme } from "@mui/material/styles";
@@ -83,6 +83,10 @@ const Associations = () => {
   const [filterBlocked, setFilterBlocked] = useState(true);
 
   const [unchanged, setUnchanged] = useState(true);
+
+  const latestRequestRef = useRef(0);
+  // Set until the Block's saved associations have been loaded into the selection
+  const selectionOutdatedRef = useRef(true);
 
   const isAdmin = useSelector(getAdminStatus);
   const spaces = useSelector(selectSpaces);
@@ -259,11 +263,16 @@ const Associations = () => {
   const refreshData = useCallback((silent = false) => {
     (async () => {
       if(selectedBlock) {
+        const request = ++latestRequestRef.current;
+
         try {
           if (!silent) setRefreshing(true);
 
           var missingData = [];
           var data = await fetchBlockAvailable(selectedBlock.parentSpace, selectedBlock.name);
+
+          // A newer request, or another Block, has taken over
+          if (request !== latestRequestRef.current) return;
 
           data.forEach((item) => {
             item['type'] = item.id.includes(vNetPattern) ? "vNET" : item.id.includes(vHubPattern) ? "vHUB" : "Unknown";
@@ -278,24 +287,33 @@ const Associations = () => {
             missingData.push(mockVNet(item));
           });
 
+          // Stored IDs keep the casing they were associated with, which can differ from Azure's, so rows are
+          // keyed without it. Otherwise the grid would lose a row's selection when its casing changes.
           const newVNetData = [...sortBy(missingData, 'name'), ...sortBy(data, 'name')]
+            .map(vnet => ({ ...vnet, rowKey: vnet.id.toLowerCase() }));
 
           setVNets(newVNetData);
 
-          // Set initial selection based on block vnets
-          // Stored IDs keep the casing they were associated with, which can differ from Azure's.
-          const blockIds = new Set(blockVnets.map(vnet => vnet.id.toLowerCase()));
-          const selection = newVNetData.filter(vnet => blockIds.has(vnet.id.toLowerCase()));
-          setInitialSelection(selection);
-          setSelectedRows(selection);
+          // When only what blocks the networks has changed, the user's unsaved changes are kept. The grid
+          // deselects any row that can no longer be selected.
+          if (!silent || selectionOutdatedRef.current) {
+            const blockIds = new Set(blockVnets.map(vnet => vnet.id.toLowerCase()));
+            const selection = newVNetData.filter(vnet => blockIds.has(vnet.rowKey));
+            setInitialSelection(selection);
+            setSelectedRows(selection);
+            selectionOutdatedRef.current = false;
+          }
         } catch (e) {
+          if (request !== latestRequestRef.current) return;
+
           console.log("ERROR");
           console.log("------------------");
           console.log(e);
           console.log("------------------");
           enqueueSnackbar("Error fetching available IP Block networks", { variant: "error" });
         } finally {
-          if (!silent) setRefreshing(false);
+          // A silent request can take over from one that is showing the loading state
+          if (request === latestRequestRef.current) setRefreshing(false);
         }
       }
     })();
@@ -332,16 +350,20 @@ const Associations = () => {
           cidr: selectedBlock.cidr
         },
         data: {
-          vnets: selectedBlock.vnets
+          vnets: selectedBlock.vnets,
+          occupants: [...selectedBlock.externals, ...selectedBlock.resv.filter(({ settledAt }) => settledAt === null)]
+            .map(({ id, name, cidr }) => ({ id, name, cidr }))
         }
       };
 
       if(isEqual(prevBlock.identity, newBlock.identity)) {
         if(!isEqual(prevBlock.data, newBlock.data)) {
+          if(!isEqual(prevBlock.data.vnets, newBlock.data.vnets)) selectionOutdatedRef.current = true;
           refreshData(true);
           setPrevBlock(newBlock);
         }
       } else {
+        selectionOutdatedRef.current = true;
         setInitialSelection([]);
         setSelectedRows([]);
         setVNets([]);
@@ -352,6 +374,8 @@ const Associations = () => {
     }
 
     if(!selectedBlock && !isEmpty(prevBlock)) {
+      latestRequestRef.current++;
+      setRefreshing(false);
       setInitialSelection([]);
       setSelectedRows([]);
       setVNets([]);
@@ -397,9 +421,11 @@ const Associations = () => {
 
   // A blocked or unresolved Network anywhere in the selection fails the whole save, so it is called
   // out here rather than left to a refusal from the engine.
-  const refusedSelection = useMemo(() => (
-    selectedRows.filter((row) => row.blockedBy?.length || row.active === false)
-  ), [selectedRows]);
+  const refusedSelection = useMemo(() => {
+    const selectedKeys = new Set(selectedRows.map((row) => row.rowKey));
+
+    return (vNets || []).filter((vnet) => selectedKeys.has(vnet.rowKey) && (vnet.blockedBy?.length || vnet.active === false));
+  }, [selectedRows, vNets]);
 
   const countsPending = sending || !subscriptions || !spaces || !blocks || !vNets || refreshing;
 
@@ -618,7 +644,7 @@ const Associations = () => {
         >
           <DataGrid
             viewSettingKey="networks"
-            idProperty="id"
+            idProperty="rowKey"
             rowData={gridData}
             columnDefs={columns}
             extraMenuItems={extraMenuItems}
