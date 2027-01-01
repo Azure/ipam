@@ -662,6 +662,8 @@ Subscription = Annotated[UUID, None]
 
 Exclusions = Annotated[list[UUID], None]
 
+ExclusionsUpdate = Annotated[list[JSONPatch], None]
+
 ###################
 #   USER MODELS   #
 ###################

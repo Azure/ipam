@@ -3400,6 +3400,58 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     }
   }
 
+  Context 'Exclusions' {
+    # These save the same list or expect a refusal, so the instance's own exclusions never change
+
+    # PATCH /api/admin/exclusions
+    It 'Update Exclusions with a JSON Patch' {
+      $exclusions, $exclusionsStatus = Get-ApiResource '/admin/exclusions'
+
+      $exclusionsStatus | Should -Be 200
+
+      $body = @(
+        @{ op = 'test'; path = ''; value = @($exclusions) }
+        @{ op = 'replace'; path = ''; value = @($exclusions) }
+      )
+
+      $updated, $updatedStatus = Update-ApiResource '/admin/exclusions' $body
+
+      $updatedStatus | Should -Be 200
+      @($updated) | Should -Be @($exclusions | Select-Object -Unique)
+    }
+
+    # PATCH /api/admin/exclusions
+    It 'Reject Exclusions Update if the List Has Changed Since It Was Read' {
+      $exclusions, $null = Get-ApiResource '/admin/exclusions'
+
+      $body = @(
+        @{ op = 'test'; path = ''; value = @($exclusions) + (New-Guid).Guid }
+        @{ op = 'replace'; path = ''; value = @($exclusions) }
+      )
+
+      { Update-ApiResource '/admin/exclusions' $body } | Should -Throw -ExpectedMessage '*409*'
+
+      $current, $null = Get-ApiResource '/admin/exclusions'
+
+      @($current) | Should -Be @($exclusions)
+    }
+
+    # PATCH /api/admin/exclusions
+    It 'Reject Exclusions Update with a Subscription That Does Not Exist' {
+      $exclusions, $null = Get-ApiResource '/admin/exclusions'
+
+      $body = @(
+        @{ op = 'add'; path = '/-'; value = (New-Guid).Guid }
+      )
+
+      { Update-ApiResource '/admin/exclusions' $body } | Should -Throw -ExpectedMessage '*400*'
+
+      $current, $null = Get-ApiResource '/admin/exclusions'
+
+      @($current) | Should -Be @($exclusions)
+    }
+  }
+
   Context 'Users' {
     BeforeAll {
       # The saved-view tests run as the suite's own identity, so whatever layout it already has saved

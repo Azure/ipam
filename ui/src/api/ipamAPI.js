@@ -299,10 +299,10 @@ export function getExclusions() {
   return api.get(url);
 }
 
-export function replaceExclusions(body) {
+export function updateExclusions(body) {
   var url = new URL(`${ENGINE_URL}/api/admin/exclusions`);
 
-  return api.put(url, body);
+  return api.patch(url, body);
 }
 
 export function getMe() {

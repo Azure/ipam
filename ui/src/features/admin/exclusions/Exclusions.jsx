@@ -4,7 +4,7 @@ import { styled } from '@mui/material/styles';
 
 import { useSnackbar } from 'notistack';
 
-import { isEqual } from 'lodash-es';
+import { xor } from 'lodash-es';
 
 import { useTheme } from '@mui/material/styles';
 
@@ -27,13 +27,15 @@ import Shrug from "@/img/pam/Shrug";
 
 import {
   getExclusions,
-  replaceExclusions
+  updateExclusions
 } from "@/api/ipamAPI";
 
 import {
   selectSubscriptions,
   refreshAllAsync
 } from '@/app/slices/ipamSlice';
+
+import { applyChanges, replaceIfUnchanged } from "@/utils/listChanges";
 
 const ExclusionContext = createContext({});
 
@@ -96,7 +98,7 @@ export default function Exclusions() {
 
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [selected, setSelected] = useState({});
+  const [selected, setSelected] = useState([]);
   const [loadedExclusions, setLoadedExclusions] = useState(null);
   const [showExcludedOnly, setShowExcludedOnly] = useState(false);
 
@@ -107,7 +109,7 @@ export default function Exclusions() {
 
   const theme = useTheme();
 
-  const unchanged = isEqual(selected, loadedExclusions);
+  const unchanged = xor(selected, loadedExclusions).length === 0;
 
   const columns = useMemo(() => [
     { field: "name", headerName: "Subscription Name", flex: 20 },
@@ -120,7 +122,7 @@ export default function Exclusions() {
   const gridData = useMemo(() => {
     if (!subscriptions) return [];
     if (showExcludedOnly) {
-      return subscriptions.filter(sub => selected[sub.id]);
+      return subscriptions.filter(sub => selected.includes(sub.subscriptionId));
     }
     return subscriptions;
   }, [subscriptions, selected, showExcludedOnly]);
@@ -135,37 +137,23 @@ export default function Exclusions() {
 
   // Row class rules for highlighting excluded subscriptions
   const rowClassRules = useMemo(() => ({
-    'exclusion-row-selected': (params) => selected[params.data?.id]
+    'exclusion-row-selected': (params) => selected.includes(params.data?.subscriptionId)
   }), [selected]);
 
   useEffect(() => {
     (subscriptions && selected) && setLoading(false);
   }, [subscriptions, selected]);
 
+  const showExclusions = useCallback((exclusions) => {
+    setLoadedExclusions(exclusions);
+    setSelected(exclusions);
+  }, []);
+
   const loadData = useCallback(() => {
     (async () => {
       try {
         if(subscriptions) {
-          var excluded = {};
-
-          const exclusions = await getExclusions();
-
-          exclusions.forEach(exclusion => {
-            var targetSub = subscriptions.find((sub) => sub.subscriptionId === exclusion);
-
-            if(targetSub) {
-              excluded[targetSub.id] = targetSub;
-            }
-          });
-
-          setSelected(prevState => {
-            return {
-              ...prevState,
-              ...excluded
-            }
-          });
-
-          setLoadedExclusions(excluded);
+          showExclusions(await getExclusions());
         }
       } catch (e) {
         console.log("ERROR");
@@ -175,7 +163,7 @@ export default function Exclusions() {
         enqueueSnackbar("Error fetching subscriptions/exclusions", { variant: "error" });
       }
     })();
-  }, [subscriptions, enqueueSnackbar]);
+  }, [subscriptions, showExclusions, enqueueSnackbar]);
 
   useEffect(() => {
     if(!dataLoadedRef.current && subscriptions) {
@@ -188,11 +176,12 @@ export default function Exclusions() {
     (async () => {
       try {
         setSending(true);
-        let selectedValues = Object.values(selected);
-        let update = selectedValues.map(item => item.subscriptionId);
-        await replaceExclusions(update);
+
+        const latest = await getExclusions();
+        const exclusions = applyChanges(latest, loadedExclusions, selected);
+
+        showExclusions(await updateExclusions(replaceIfUnchanged(latest, exclusions)));
         enqueueSnackbar("Successfully updated exclusions", { variant: "success" });
-        setLoadedExclusions(selected);
         dispatch(refreshAllAsync())
       } catch (e) {
         console.log("ERROR");
@@ -206,16 +195,8 @@ export default function Exclusions() {
     })();
   }
 
-  function onRowClick(row) {
-    var id = row.id;
-
-    setSelected(prevState => {
-      let newState = {...prevState};
-
-      newState.hasOwnProperty(id) ? delete newState[id] : newState[id] = row;
-
-      return newState;
-    });
+  function onRowClick({ subscriptionId }) {
+    setSelected((prevState) => xor(prevState, [subscriptionId]));
   }
 
   const noRowsOverlay = useMemo(() => {

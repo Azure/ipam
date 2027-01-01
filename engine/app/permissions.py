@@ -79,7 +79,7 @@ DESCRIPTIONS = {
     Permission.ADMINS_DELETE: "Remove Azure IPAM administrators.",
     Permission.EXCLUSIONS_READ: "List excluded subscriptions.",
     Permission.EXCLUSIONS_CREATE: "Exclude subscriptions.",
-    Permission.EXCLUSIONS_UPDATE: "Replace the list of excluded subscriptions.",
+    Permission.EXCLUSIONS_UPDATE: "Change the list of excluded subscriptions.",
     Permission.EXCLUSIONS_DELETE: "Stop excluding a subscription.",
     Permission.USERS_READ: "List every Azure IPAM user.",
     Permission.NOTIFICATIONS_READ_ALL: "See notifications meant for administrators, not only those for everyone.",

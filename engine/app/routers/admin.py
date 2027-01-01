@@ -11,7 +11,7 @@ from app.dependencies import (
     get_tenant_id,
     get_token_auth_header,
 )
-from app.models import Admin, Subscription
+from app.models import Admin, ExclusionsUpdate, Subscription
 from app.notifications import recheck
 from app.permissions import Permission, requires
 from app.routers.common.cosmos import (
@@ -21,6 +21,7 @@ from app.routers.common.cosmos import (
     cosmos_upsert,
 )
 from app.routers.common.credentials import AzureScope
+from app.routers.common.patch import list_patch_rules, patch_list
 from app.routers.common.resource_graph import arg_query
 
 from . import argquery
@@ -44,6 +45,20 @@ async def new_admin_db(admin_list, exclusion_list, tenant_id):
     query_results = await cosmos_upsert(jsonable_encoder(admin_data))
 
     return query_results
+
+async def check_subscriptions(subscriptions):
+    """Refuse a list of subscription IDs if any of them doesn't exist."""
+
+    if not subscriptions:
+        return
+
+    subscription_list = await arg_query(None, argquery.SUBSCRIPTION, scope=AzureScope.SYSTEM)
+    invalid_subscriptions = [str(x) for x in subscriptions if str(x) not in [y['subscriptionId'] for y in subscription_list]]
+
+    if invalid_subscriptions:
+        raise HTTPException(status_code=400, detail="One or more invalid subscriptions id's provided.")
+
+EXCLUSIONS_PATCH_RULES = list_patch_rules(Subscription, "Invalid subscription ID in list.")
 
 @router.get(
     "/admins",
@@ -273,11 +288,7 @@ async def add_exclusions(
     - **[&lt;UUID&gt;]**: Array of Subscription ID's
     """
 
-    subscription_list = await arg_query(None, argquery.SUBSCRIPTION, scope=AzureScope.SYSTEM)
-    invalid_subscriptions = [str(x) for x in exclusions if str(x) not in [y['subscriptionId'] for y in subscription_list]]
-
-    if invalid_subscriptions:
-        raise HTTPException(status_code=400, detail="One or more invalid subscriptions id's provided.")
+    await check_subscriptions(exclusions)
 
     admin_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'admin'", tenant_id)
 
@@ -313,11 +324,7 @@ async def update_exclusions(
     - **[&lt;UUID&gt;]**: Array of Subscription ID's
     """
 
-    subscription_list = await arg_query(None, argquery.SUBSCRIPTION, scope=AzureScope.SYSTEM)
-    invalid_subscriptions = [str(x) for x in exclusions if str(x) not in [y['subscriptionId'] for y in subscription_list]]
-
-    if invalid_subscriptions:
-        raise HTTPException(status_code=400, detail="One or more invalid subscriptions id's provided.")
+    await check_subscriptions(exclusions)
 
     admin_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'admin'", tenant_id)
 
@@ -331,6 +338,55 @@ async def update_exclusions(
         await cosmos_replace(admin_query[0], admin_data)
 
     return Response(status_code=status.HTTP_200_OK)
+
+@router.patch(
+    "/exclusions",
+    summary = "Update Excluded Subscriptions",
+    response_model = list[Subscription],
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.EXCLUSIONS_UPDATE))]
+)
+@cosmos_retry(
+    max_retry = 5,
+    error_msg = "Error updating exclusions, please try again."
+)
+async def patch_exclusions(
+    updates: ExclusionsUpdate,
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
+):
+    """
+    Update the list of excluded Subscriptions with a JSON patch.
+
+    The patch applies to the list as **GET** returns it. Start with a **test** operation to change the list only if it's still the one you read. If it isn't, nothing is changed and the response is **409**.
+
+    Allowed operations:
+    - **add**
+    - **remove**
+    - **replace**
+    - **test**
+
+    Any other operation is ignored.
+    """
+
+    admin_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'admin'", tenant_id)
+
+    current = [str(UUID(x)) for x in admin_query[0]['exclusions']] if admin_query else []
+    exclusions = list(dict.fromkeys(await patch_list(current, updates, EXCLUSIONS_PATCH_RULES)))
+
+    # Only the ones being added are checked, as a subscription can be deleted while it's excluded
+    await check_subscriptions([x for x in exclusions if x not in current])
+
+    if not admin_query:
+        await new_admin_db([], exclusions, tenant_id)
+    else:
+        admin_data = copy.deepcopy(admin_query[0])
+
+        admin_data['exclusions'] = exclusions
+
+        await cosmos_replace(admin_query[0], admin_data)
+
+    return exclusions
 
 @router.delete(
     "/exclusions/{subscriptionId}",

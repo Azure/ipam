@@ -51,7 +51,9 @@ To manage exclusions, expand the **Admin** section of the menu and select **Subs
 
 The list shows every subscription visible to Azure IPAM, with its type and Management Group. Select a subscription's row to exclude it, and select it again to include it. Excluded subscriptions are highlighted in red.
 
-The **Save** button in the upper-right corner appears only when you have unsaved changes. Select it to save your changes. You can also use the **Actions** menu, at the right end of the table's header row, to switch between viewing all subscriptions and only the excluded ones.
+The **Save** button in the upper-right corner appears only when you have unsaved changes. Select it to save your changes. Only the subscriptions you excluded or included are changed, so anything another administrator has changed since you opened the page is kept. If the list changes while you save, nothing is saved and a message asks you to try again. Your changes stay selected.
+
+You can also use the **Actions** menu, at the right end of the table's header row, to switch between viewing all subscriptions and only the excluded ones.
 
 ![Azure IPAM Admin Subscriptions Config](./images/ipam_admin_subscriptions_config.png)
 

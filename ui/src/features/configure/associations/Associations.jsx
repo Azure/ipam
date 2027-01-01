@@ -3,7 +3,7 @@ import { useSelector, useDispatch } from "react-redux";
 import { useLocation } from "react-router";
 import { useTheme } from "@mui/material/styles";
 
-import { differenceBy, intersectionBy, isEmpty, isEqual, pick, sortBy, unionBy, xorBy } from "lodash-es";
+import { differenceBy, intersectionBy, isEmpty, isEqual, pick, sortBy, xorBy } from "lodash-es";
 
 import { useSnackbar } from "notistack";
 
@@ -41,6 +41,8 @@ import {
   getAdminStatus
 } from "@/app/slices/ipamSlice";
 
+import { applyChanges, replaceIfUnchanged } from "@/utils/listChanges";
+
 const vNetPattern = "/Microsoft.Network/virtualNetworks/";
 const vHubPattern = "/Microsoft.Network/virtualHubs/";
 
@@ -48,15 +50,6 @@ const vHubPattern = "/Microsoft.Network/virtualHubs/";
 const networkKey = ({ id }) => id.toLowerCase();
 
 const sameNetworks = (a, b) => isEmpty(xorBy(a, b, networkKey));
-
-// Applies what the user added to and removed from the loaded associations to the latest ones, which someone
-// else may have changed since.
-function applyChanges(latest, loaded, selected) {
-  const added = differenceBy(selected, loaded, networkKey);
-  const removed = differenceBy(loaded, selected, networkKey);
-
-  return unionBy(differenceBy(latest, removed, networkKey), added, networkKey);
-}
 
 function LegendItem({ color, label }) {
   return (
@@ -312,7 +305,7 @@ const Associations = () => {
           if (!silent || !loadedRows) {
             applySelection(newVNetData, blockVnets);
           } else if (!sameNetworks(loadedRows, blockVnets)) {
-            applySelection(newVNetData, blockVnets, applyChanges(blockVnets, loadedRows, selectedRows));
+            applySelection(newVNetData, blockVnets, applyChanges(blockVnets, loadedRows, selectedRows, networkKey));
           }
         } catch (e) {
           if (request !== latestRequestRef.current) return;
@@ -336,16 +329,12 @@ const Associations = () => {
         setSending(true);
 
         const { vnets: latest } = await fetchBlock(selectedBlock.parentSpace, selectedBlock.name);
-        const networks = applyChanges(latest, loadedRows, selectedRows).map(({ id }) => ({ id }));
+        const networks = applyChanges(latest, loadedRows, selectedRows, networkKey).map(({ id }) => ({ id }));
 
-        // The test refuses the save if the Block's networks have changed since they were read above
         const saved = await dispatch(updateBlockNetworksAsync({
           space: selectedBlock.parentSpace,
           block: selectedBlock.name,
-          body: [
-            { op: "test", path: "", value: latest },
-            { op: "replace", path: "", value: networks }
-          ]
+          body: replaceIfUnchanged(latest, networks)
         })).unwrap();
 
         applySelection(vNets, saved);
