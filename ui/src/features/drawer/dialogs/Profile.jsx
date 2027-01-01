@@ -446,17 +446,17 @@ export default function Profile(props) {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <Avatar
               src={photo ?? undefined}
-              alt={user?.displayName ?? ""}
+              alt={user?.name ?? ""}
               sx={{ width: 72, height: 72, fontSize: 28, flexShrink: 0 }}
             >
-              {getInitials(user?.displayName)}
+              {getInitials(user?.name)}
             </Avatar>
             <Box sx={{ minWidth: 0 }}>
-              <Typography variant="h6" noWrap title={user?.displayName} sx={{ lineHeight: 1.3 }}>
-                {user?.displayName}
+              <Typography variant="h6" noWrap title={user?.name} sx={{ lineHeight: 1.3 }}>
+                {user?.name}
               </Typography>
-              <Typography variant="body2" noWrap title={user?.userPrincipalName} sx={{ color: 'text.secondary' }}>
-                {user?.userPrincipalName}
+              <Typography variant="body2" noWrap title={user?.username} sx={{ color: 'text.secondary' }}>
+                {user?.username}
               </Typography>
             </Box>
           </Box>

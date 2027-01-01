@@ -20,32 +20,6 @@ graph.interceptors.request.use(
 // OData string literals are single-quoted, so a quote in the value must be doubled (O'Brien -> 'O''Brien')
 const odataString = (value) => `'${String(value).replace(/'/g, "''")}'`;
 
-export function callMsGraph() {
-  var url = new URL(graphConfig.graphMeEndpoint);
-
-  return graph
-    .get(url)
-    .then(response => response.data)
-    .catch(error => {
-      console.log("ERROR CALLING MSGRAPH");
-      console.log(error);
-      throw error;
-    });
-}
-
-export function callMsGraphUsers() {
-  var url = new URL(graphConfig.graphUsersEndpoint);
-
-  return graph
-    .get(url)
-    .then(response => response.data)
-    .catch(error => {
-      console.log("ERROR CALLING MSGRAPH USERS");
-      console.log(error);
-      throw error;
-    });
-}
-
 export function callMsGraphUsersFilter(nameFilter = "") {
   var url = new URL(graphConfig.graphUsersEndpoint);
   var urlParams = url.searchParams;
@@ -96,31 +70,26 @@ export function callMsGraphPrincipalsFilter(nameFilter = "") {
     });
 }
 
+/**
+ * The user's photo as an object URL, or null if they don't have one.
+ */
 export function callMsGraphPhoto() {
   var url = new URL(graphConfig.graphMePhotoEndpoint);
 
   return graph
     .get(url, {
-      headers: {
-        "Content-Type": "image/jpeg"
-      },
-      responseType: 'blob'
+      responseType: 'blob',
+      timeout: 5000
     })
-    .then(response => {
-      if(response.status === 200) {
-        return response.data;
-      } else {
-        throw new Error("Profile image not found");
-      }
-    })
-    .then((imageBlob) => {
-      const imageObjectURL = URL.createObjectURL(imageBlob);
-
-      return imageObjectURL;
-    })
+    .then(response => URL.createObjectURL(response.data))
     .catch(error => {
+      // Graph returns 404 when there's no photo. That, or another refusal, won't change if asked again, unlike throttling.
+      if(error.response?.status < 500 && error.response.status !== 429) {
+        return null;
+      }
+
       console.log("ERROR CALLING MSGRAPH PHOTO");
       console.log(error);
-      // throw error;
+      throw error;
     });
 }

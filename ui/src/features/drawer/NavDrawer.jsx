@@ -14,7 +14,7 @@ import { plural, singular } from 'pluralize';
 
 import { Routes, Route, Link, Navigate, useNavigate } from "react-router";
 
-import { callMsGraph, callMsGraphPhoto } from "@/msal/graph";
+import { callMsGraphPhoto } from "@/msal/graph";
 import { copyApiToken, getAccount } from "@/msal/tokenService";
 import { getInitials } from "@/utils/initials";
 
@@ -114,7 +114,9 @@ import {
   selectEndpoints
 } from "@/app/slices/ipamSlice";
 
-
+// How long the loading screen waits for the user's photo, and how often a failed attempt is repeated after that
+const PHOTO_WAIT_MS = 5 * 1000;
+const PHOTO_RETRY_MS = 60 * 1000;
 
 const Search = styled("div")(({ theme }) => ({
   display: "flex",
@@ -139,8 +141,9 @@ export default function NavDrawer() {
 
   const [menuAnchorEl, setMenuAnchorEl] = useState(null);
   const [mobileMenuAnchorEl, setMobileMenuAnchorEl] = useState(null);
-  const [graphData, setGraphData] = useState(null);
-  const [graphPhoto, setGraphPhoto] = useState(null);
+  const [user, setUser] = useState(null);
+  const [photo, setPhoto] = useState(null);
+  const [photoChecked, setPhotoChecked] = useState(false);
   const [navChildOpen, setNavChildOpen] = useState({});
   const [drawerState, setDrawerState] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -323,38 +326,53 @@ export default function NavDrawer() {
     ]
   ];
 
+  // Read once the Engine has answered, as getting a token for it also renews an expired sign-in's name and username
   useEffect(() => {
-    if (graphData || inProgress !== InteractionStatus.None) {
+    if (meLoaded) {
+      const account = getAccount() ?? {};
+
+      setUser(account);
+      dispatch(setUserId(account.username));
+    }
+  }, [meLoaded, dispatch]);
+
+  useEffect(() => {
+    if (inProgress !== InteractionStatus.None) {
       return;
     }
 
     let canceled = false;
+    let retry = null;
 
-    (async () => {
+    // The loading screen waits for the first attempt, but not for long. A failed one is repeated in the background.
+    const deadline = setTimeout(() => setPhotoChecked(true), PHOTO_WAIT_MS);
+
+    const loadPhoto = async () => {
       try {
-        const graphResponse = await callMsGraph();
-        const photoResponse = await callMsGraphPhoto();
+        const image = await callMsGraphPhoto();
 
-        if (canceled) {
-          return;
+        if (!canceled) {
+          setPhoto(image);
         }
-
-        await dispatch(setUserId(graphResponse.userPrincipalName));
-        setGraphPhoto(photoResponse);
-        setGraphData(graphResponse);
-      } catch (e) {
-        console.log("ERROR");
-        console.log("------------------");
-        console.log(e);
-        console.log("------------------");
-        // enqueueSnackbar(e.message, { variant: "error" });
+      } catch {
+        if (!canceled) {
+          retry = setTimeout(loadPhoto, PHOTO_RETRY_MS);
+        }
+      } finally {
+        if (!canceled) {
+          setPhotoChecked(true);
+        }
       }
-    })();
+    };
+
+    loadPhoto();
 
     return () => {
       canceled = true;
+      clearTimeout(deadline);
+      clearTimeout(retry);
     };
-  }, [graphData, inProgress, dispatch]);
+  }, [inProgress]);
 
   useEffect(() => {
     // Handler to call on window resize
@@ -812,7 +830,7 @@ export default function NavDrawer() {
 
   // While the loading screen or the restart gate covers the interface, it's inert, so keyboard focus and
   // screen readers can't reach controls the user can't see.
-  const loading = !meLoaded || !graphData;
+  const loading = !user || !photoChecked;
   const covered = loading || restarting;
 
   return (
@@ -901,12 +919,9 @@ export default function NavDrawer() {
                 onClick={handleAccountMenuOpen}
                 color="inherit"
               >
-                { graphData ?
-                  <Avatar alt={graphData.displayName} src={graphPhoto ?? undefined}>
-                    {getInitials(graphData.displayName)}
-                  </Avatar> :
-                  <Avatar />
-                }
+                <Avatar alt={user?.name} src={photo ?? undefined}>
+                  {getInitials(user?.name)}
+                </Avatar>
               </IconButton>
             </Box>
             <Box sx={{ display: { xs: "flex", md: "none" } }}>
@@ -950,8 +965,8 @@ export default function NavDrawer() {
         <Profile
           open={profileOpen}
           handleClose={handleProfileClose}
-          user={graphData}
-          photo={graphPhoto}
+          user={user}
+          photo={photo}
         />
         <About
           open={aboutOpen}
