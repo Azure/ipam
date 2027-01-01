@@ -1,5 +1,5 @@
 import { createContext, Fragment, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { styled } from '@mui/material/styles';
 
 import { useSnackbar } from 'notistack';
@@ -38,10 +38,12 @@ import {
   updateAdmins
 } from "@/api/ipamAPI";
 
-import { getMeAsync } from "@/app/slices/ipamSlice";
+import { getMeAsync, getObjectId } from "@/app/slices/ipamSlice";
 import { fetchNotificationsAsync } from "@/features/notifications/notificationsSlice";
 
 import { applyChanges, replaceIfUnchanged } from "@/utils/listChanges";
+
+import ConfirmSave from "./dialogs/ConfirmSave";
 
 import {
   callMsGraphUsersFilter,
@@ -167,6 +169,8 @@ export default function Admins() {
   const { enqueueSnackbar } = useSnackbar();
   const dispatch = useDispatch();
 
+  const objectId = useSelector(getObjectId);
+
   const [admins, setAdmins] = useState(null);
   const [loadedAdmins, setLoadedAdmins] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
@@ -177,6 +181,7 @@ export default function Admins() {
   const [input, setInput] = useState("");
   const [selected, setSelected] = useState(null);
   const [sending, setSending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   const [appSearch, setAppSearch] = useState(false);
 
@@ -303,8 +308,14 @@ export default function Admins() {
           .catch(() => {});
       } finally {
         setSending(false);
+        setConfirming(false);
       }
     })();
+  }
+
+  // Confirmed first if the user isn't on the list, as they'd lose access, or everyone would gain it if it's empty
+  function handleSave() {
+    admins.some((admin) => admin.id === objectId) ? onSave() : setConfirming(true);
   }
 
   function handleAdd(user) {
@@ -471,7 +482,7 @@ export default function Admins() {
                     visibility: unchanged ? 'hidden' : 'visible'
                   }}
                   disabled={sending}
-                  onClick={onSave}
+                  onClick={handleSave}
                 >
                   <SaveAlt />
                 </IconButton>
@@ -493,6 +504,13 @@ export default function Admins() {
           </DataSection>
         </MainBody>
       </Wrapper>
+      <ConfirmSave
+        open={confirming}
+        handleClose={() => setConfirming(false)}
+        handleConfirm={onSave}
+        noAdmins={admins?.length === 0}
+        sending={sending}
+      />
     </AdminContext>
   );
 }

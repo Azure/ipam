@@ -39,6 +39,7 @@ const subnetMap = {
 
 const initialState = {
   userId: null,
+  objectId: null,
   refreshInterval: null,
   viewSettings: null,
   isAdmin: false,
@@ -1107,6 +1108,7 @@ export const ipamSlice = createSlice({
           }
         }
 
+        state.objectId = action.payload['id'];
         state.isAdmin = action.payload['isAdmin'];
         state.roles = action.payload['roles'] ?? [];
         state.meLoaded = true;
@@ -1151,6 +1153,7 @@ export const { setUserId, setDarkMode, setThemePreview, clearThemePreview } = ip
 
 export const getRefreshInterval = (state) => state.ipam.refreshInterval;
 export const getViewSettings = (state) => state.ipam.viewSettings;
+export const getObjectId = (state) => state.ipam.objectId;
 export const getAdminStatus = (state) => state.ipam.isAdmin;
 export const getRoles = (state) => state.ipam.roles;
 export const getRefreshing = (state) => state.ipam.refreshing;
