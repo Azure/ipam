@@ -7,7 +7,6 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import PlainTextResponse
 from netaddr import IPAddress, IPNetwork, IPSet
-from pydantic import TypeAdapter
 
 from app.dependencies import (
     UNAUTHORIZED,
@@ -93,7 +92,7 @@ from app.routers.common.names import (
     target_item,
     target_items,
 )
-from app.routers.common.patch import PatchRule, scrub_patch
+from app.routers.common.patch import PatchRule, list_patch_rules, patch_list, scrub_patch
 from app.routers.common.validation import (
     BLOCK_NAME,
     EXTENDPOINT_DESC,
@@ -359,6 +358,8 @@ BLOCK_PATCH_RULES = (
         error="Block CIDR must be in valid CIDR notation (x.x.x.x/x), cannot overlap existing Blocks within the Space and must contain all existing Virtual Networks, External Networks and unfulfilled Reservations within the Block."
     ),
 )
+
+BLOCK_NETWORKS_PATCH_RULES = list_patch_rules(Network, "Invalid network in list.")
 
 async def valid_ext_network_name_update(name, block, index):
     if name.lower() in other_names(block['externals'], index):
@@ -1484,6 +1485,8 @@ async def patch_block_vnets(
     - **remove**
     - **replace**
     - **test**
+
+    Any other operation is ignored.
     """
 
     space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
@@ -1492,19 +1495,10 @@ async def patch_block_vnets(
 
     target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    # A test compares with the list the caller read, so the patch is applied to the list as the API returns it
-    network_list = TypeAdapter(list[Network])
-    current_nets = network_list.dump_python(network_list.validate_python(target_block['vnets']))
+    current_nets = [Network(**x).model_dump() for x in target_block['vnets']]
+    patched_nets = await patch_list(current_nets, updates, BLOCK_NETWORKS_PATCH_RULES)
 
-    try:
-        patch = jsonpatch.JsonPatch([x.model_dump(exclude_unset=True) for x in updates])
-        vnets = [x.id for x in network_list.validate_python(patch.apply(current_nets))]
-    except jsonpatch.JsonPatchTestFailed:
-        raise HTTPException(status_code=409, detail="The networks in this Block have changed since they were read, so nothing was saved. Please review and try again.")
-    except (jsonpatch.JsonPatchException, jsonpatch.JsonPointerException, TypeError, ValueError):
-        raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
-
-    target_block['vnets'] = await checked_block_vnets(target_block, vnets, token)
+    target_block['vnets'] = await checked_block_vnets(target_block, [x['id'] for x in patched_nets], token)
 
     await cosmos_replace(stored_space, target_space)
 

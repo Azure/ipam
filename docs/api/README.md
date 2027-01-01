@@ -564,7 +564,7 @@ $response = Invoke-RestMethod `
 
 If the list has changed since you read it, the response is `409 Conflict` and nothing is changed. Read the list again and repeat the update.
 
-The `add`, `remove`, `replace` and `test` operations are supported, and the resulting list must pass the same validations as when you [replace all associations](#replace-all-associations). The response is the Block's updated list of associations. Only the `id` of each network is used, since Azure IPAM maintains `active` itself.
+The `add`, `remove`, `replace` and `test` operations are supported, and anything else is ignored. The resulting list must pass the same validations as when you [replace all associations](#replace-all-associations). The response is the Block's updated list of associations. Only the `id` of each network is used, since Azure IPAM maintains `active` itself.
 
 #### Remove Associations
 

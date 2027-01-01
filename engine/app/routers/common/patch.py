@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import jsonpatch
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 
@@ -66,8 +67,8 @@ async def scrub_patch(patch, rules, *context):
 
         if rule.adapter is not None:
             try:
-                value = rule.adapter.validate_python(item.get("value"))
-            except ValidationError:
+                value = rule.adapter.validate_python(item["value"])
+            except (KeyError, ValidationError):
                 raise HTTPException(status_code=400, detail=rule.error)
 
             if not await _passes_check(rule, value, context):
@@ -78,3 +79,32 @@ async def scrub_patch(patch, rules, *context):
         scrubbed.append(item)
 
     return scrubbed
+
+
+def list_patch_rules(item_type, error):
+    """Return the rules for patching a whole list, whose items are of ``item_type``."""
+
+    return (
+        PatchRule(ops=("add", "replace"), path="", type=list[item_type], error=error),
+        PatchRule(ops=("add", "replace"), path="/[0-9]+", type=item_type, error=error),
+        PatchRule(ops=("add",), path="/-", type=item_type, error=error),
+        PatchRule(ops=("remove",), path="/[0-9]+", error=error),
+        # Allowed on any path, as dropping a test would apply the rest of the patch without its check
+        PatchRule(ops=("test",), path="(?s).*", type=Any, error="A test operation needs a value.")
+    )
+
+
+async def patch_list(current, updates, rules):
+    """
+    Return the list ``current`` with the JSON Patch ``updates`` applied. Pass it as the API returns it, as a test
+    compares it with the list the caller read. Raises a 409 when a test fails, as the list has changed since.
+    """
+
+    try:
+        patch = jsonpatch.JsonPatch([x.model_dump(exclude_unset=True) for x in updates])
+
+        return jsonpatch.JsonPatch(await scrub_patch(patch, rules)).apply(current)
+    except jsonpatch.JsonPatchTestFailed:
+        raise HTTPException(status_code=409, detail="The list has changed since it was read, so nothing was saved. Please review and try again.")
+    except (jsonpatch.JsonPatchException, jsonpatch.JsonPointerException, TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
