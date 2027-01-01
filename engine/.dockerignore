@@ -1,5 +1,26 @@
+# The engine images copy this whole folder, so anything not needed to run the engine is excluded.
+#
+# Rules must suit both Docker and 'az acr build', which applies them itself while packing the context:
+# - No leading or trailing slashes: 'az acr build' keeps them, so '/name' and 'name/' never match.
+# - '**/name' doesn't match 'name' at the context root in 'az acr build', so both are listed.
+
+# Generated and Cached Files
+__pycache__
+**/__pycache__
+*.pyc
+**/*.pyc
+.ruff_cache
+.pytest_cache
+.venv
+
+# Local Settings and Secrets
+.env
+.env.*
 local.settings.json
-Dockerfile.*
+
+# Development and Repository Files
 .devcontainer
-*.example
+Dockerfile*
+.dockerignore
 .gitignore
+*.example

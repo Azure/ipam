@@ -1,15 +1,17 @@
+import json
+import logging
 import os
 import sys
-import logging
-import json
 import tempfile
-
 from pathlib import Path
 
 from loguru import logger
 from loguru._defaults import LOGURU_FORMAT
 
 # sys.tracebacklimit = 2
+
+# Opt-in, as a logged traceback then shows the value of every variable in each frame, such as a caller's access token
+DIAGNOSTIC_LOGGING = os.environ.get('IPAM_DIAGNOSTIC_LOGGING', '').strip().lower() == 'true'
 
 class InterceptHandler(logging.Handler):
     loglevel_mapping = {
@@ -52,8 +54,17 @@ class IPAMLogger:
             retention=logging_config.get('retention'),
             rotation=logging_config.get('rotation'),
             # format=logging_config.get('format')
-            format=LOGURU_FORMAT
+            format=LOGURU_FORMAT,
+            diagnose=DIAGNOSTIC_LOGGING
         )
+
+        if DIAGNOSTIC_LOGGING:
+            logger.warning(
+                "Diagnostic logging is on (IPAM_DIAGNOSTIC_LOGGING), so logged errors include the values of "
+                "variables, which can contain sensitive data such as access tokens. Remove the setting once "
+                "you've finished troubleshooting."
+            )
+
         return logger
 
     @classmethod
@@ -62,13 +73,15 @@ class IPAMLogger:
         level: str,
         rotation: str,
         retention: str,
-        format: str
+        format: str,
+        diagnose: bool
     ):
         logger.remove()
         logger.add(
             sys.stdout,
             enqueue=True,
             backtrace=False,
+            diagnose=diagnose,
             colorize=(False if os.environ.get('WEBSITE_HOSTNAME') else True),
             level=level.upper(),
             format=format
@@ -79,6 +92,7 @@ class IPAMLogger:
             retention=retention,
             enqueue=True,
             backtrace=True,
+            diagnose=diagnose,
             level='DEBUG',
             format=format
         )

@@ -1,24 +1,30 @@
 @description('Deployment Location')
 param location string = resourceGroup().location
 
-@description('Managed Identity Id')
+@description('Managed Identity Resource Id')
 param managedIdentityId string
 
 @description('API Scope for Access Token')
 param ipamApiScope string
 
-@description('API Scope for Access Token')
+@description('Azure IPAM Endpoint')
 param ipamEndpoint string
 
 @description('IPAM Space')
 param ipamSpace string
 
-@description('IPAM Space')
+@description('IPAM Block')
 param ipamBlock string
+
+@description('Reservation size as a CIDR mask (e.g. 24 for a /24)')
+param reservationSize int
 
 var ipamUrl = '${ipamEndpoint}/api/spaces/${ipamSpace}/blocks/${ipamBlock}/reservations'
 
-resource fetchNetworkPrefix 'Microsoft.Resources/deploymentScripts@2020-10-01' = {
+// The script only gets a token for the Azure IPAM API, so its identity needs no Azure roles. The account running
+// the deployment creates the script's storage account and container instance.
+// See: https://learn.microsoft.com/azure/azure-resource-manager/bicep/deployment-script-bicep#configure-the-minimum-permissions
+resource fetchNetworkPrefix 'Microsoft.Resources/deploymentScripts@2023-08-01' = {
   name: 'fetchNetworkPrefix'
   location: location
   kind: 'AzurePowerShell'
@@ -29,7 +35,7 @@ resource fetchNetworkPrefix 'Microsoft.Resources/deploymentScripts@2020-10-01' =
     }
   }
   properties: {
-    azPowerShellVersion: '7.5'
+    azPowerShellVersion: '15.0'
     timeout: 'PT1H'
     environmentVariables: [
       {
@@ -40,26 +46,41 @@ resource fetchNetworkPrefix 'Microsoft.Resources/deploymentScripts@2020-10-01' =
         name: 'IPAM_URL'
         value: ipamUrl
       }
+      {
+        name: 'RESERVATION_SIZE'
+        value: string(reservationSize)
+      }
     ]
     scriptContent: '''
-      $accessToken = ConvertTo-SecureString (Get-AzAccessToken -ResourceUrl $Env:IPAM_API_SCOPE).Token -AsPlainText
- 
+      $accessToken = (Get-AzAccessToken -ResourceUrl $Env:IPAM_API_SCOPE).Token
+
+      if ($accessToken -isnot [System.Security.SecureString]) {
+        $accessToken = ConvertTo-SecureString $accessToken -AsPlainText -Force
+      }
+
       $body = @{
-          'size' = 16
+          'size' = [int]$Env:RESERVATION_SIZE
       } | ConvertTo-Json
-      
+
       $headers = @{
         'Accept' = 'application/json'
         'Content-Type' = 'application/json'
       }
-      
+
       $response = Invoke-RestMethod `
-      -Method 'Post' `
-      -Uri $Env:IPAM_URL `
-      -Authentication 'Bearer' `
-      -Token $accessToken `
-      -Headers $headers `
-      -Body $body
+        -Method 'Post' `
+        -Uri $Env:IPAM_URL `
+        -Authentication 'Bearer' `
+        -Token $accessToken `
+        -Headers $headers `
+        -Body $body `
+        -SkipHttpErrorCheck `
+        -StatusCodeVariable 'statusCode'
+
+      # Azure reports only the status code of a failed request, so include Azure IPAM's explanation
+      if ($statusCode -ge 400) {
+        throw "Azure IPAM couldn't create the reservation ($statusCode): $($response.error ?? ($response | ConvertTo-Json -Depth 5 -Compress))"
+      }
 
       $DeploymentScriptOutputs = @{}
       $DeploymentScriptOutputs['cidr'] = $response.cidr

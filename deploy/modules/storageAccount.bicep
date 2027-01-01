@@ -7,7 +7,7 @@ param storageAccountName string
 @description('Log Analytics Workspace ID')
 param workspaceId string
 
-resource storageAccount 'Microsoft.Storage/storageAccounts@2021-06-01' = {
+resource storageAccount 'Microsoft.Storage/storageAccounts@2025-06-01' = {
   name: storageAccountName
   location: location
   sku: {
@@ -20,7 +20,7 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2021-06-01' = {
   }
 }
 
-resource blob 'Microsoft.Storage/storageAccounts/blobServices@2021-09-01' existing = {
+resource blob 'Microsoft.Storage/storageAccounts/blobServices@2025-06-01' existing = {
  name: 'default'
  parent: storageAccount
 }

@@ -1,12 +1,4 @@
-RESERVATION = """
-resources
-| where type =~ 'Microsoft.Network/virtualNetworks'
-| where isnotnull(tags["ipam-res-id"])
-| extend prefixes = properties.addressSpace.addressPrefixes
-| project id, prefixes, resv = tags["ipam-res-id"]
-"""
-
-# SUBSCRIPTION = """
+# SUBSCRIPTION = r"""
 # resourcecontainers
 # | where type =~ 'microsoft.resources/subscriptions'
 # | extend quotaId = properties.subscriptionPolicies.quotaId
@@ -17,10 +9,10 @@ resources
 #     quotaId startswith "Internal", "Microsoft Internal",
 #     "Unknown"
 # )
-# | project name, id, type, subscription_id = subscriptionId, tenant_id = tenantId
+# | project name, id, type, subscriptionId, tenantId
 # """
 
-SUBSCRIPTION = """
+SUBSCRIPTION = r"""
 resourcecontainers
 | where type=~ 'microsoft.resources/subscriptions'
 | extend mgParent = properties.managementGroupAncestorsChain
@@ -39,28 +31,17 @@ resourcecontainers
     | extend mgDisplayName = iff((tostring(name) == tostring(tenantId)), "Tenant Root Group", name)
     | project mgId = id, mgName = name, mgDisplayName
 ) on mgName
-| project name, id, type, subscription_id = subscriptionId, mg_id = mgId, mg_name = mgDisplayName, tenant_id = tenantId
-"""
-
-SPACE = """
-resources
-| where type =~ 'Microsoft.Network/virtualNetworks'
-| project name, id, resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId, prefixes = properties.addressSpace.addressPrefixes
-"""
-
-BLOCK = """
-resources
-| where type =~ 'Microsoft.Network/virtualNetworks'
-| project name, id, resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId, prefixes = properties.addressSpace.addressPrefixes
+| project name, id, type, subscriptionId, managementGroupId = mgId, managementGroupName = mgDisplayName, tenantId
+| order by subscriptionId asc
 """
 
 # This version gets both IPv4 and IPv6 vNET/Subnet address spaces
-# VNET = """
+# VNET = r"""
 # resources
 # | where type =~ 'Microsoft.Network/virtualNetworks'
 # | where subscriptionId !in~ {}
-# | project name, id, resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId, prefixes = properties.addressSpace.addressPrefixes, resv = tostring(coalesce(tags['X-IPAM-RES-ID'], tags['ipam-res-id']))
-# | extend id_lower = tolower(id)
+# | project name, id, resourceGroup, subscriptionId, tenantId, prefixes = properties.addressSpace.addressPrefixes, resv = tostring(coalesce(tags['X-IPAM-RES-ID'], tags['ipam-res-id']))
+# | extend idLower = tolower(id)
 # | join kind = leftouter(
 #     resources
 #     | where type =~ 'Microsoft.Network/virtualNetworks'
@@ -70,29 +51,29 @@ resources
 #     | extend appGwConfig = subnet.properties.applicationGatewayIPConfigurations
 #     | extend appGwResult = iff(isnotnull(appGwConfig), "AGW", appGwConfig)
 #     | extend subnetType = coalesce(nameResult, appGwResult)
-#     | extend subnet_details = pack("name", subnet.name, "prefix", tostring(subnet.properties.addressPrefix), "used", coalesce(array_length(subnet.properties.ipConfigurations), 0) + 5, "type", todynamic(subnetType))
-#     | summarize subnet_bag = make_bag(subnet_details) by tostring(subnet.id), id
-#     | extend id_lower = tolower(id)
-# ) on id_lower
+#     | extend subnetDetails = pack("name", subnet.name, "prefix", tostring(subnet.properties.addressPrefix), "used", coalesce(array_length(subnet.properties.ipConfigurations), 0) + 5, "type", todynamic(subnetType))
+#     | summarize subnetBag = make_bag(subnetDetails) by tostring(subnet.id), id
+#     | extend idLower = tolower(id)
+# ) on idLower
 # | join kind = leftouter(
 #     resources
 #     | where type =~ 'Microsoft.Network/virtualNetworks'
 #     | mv-expand peering = todynamic(properties.virtualNetworkPeerings)
-#     | extend peering_details = pack("name", peering.name, "remote_network", peering.properties.remoteVirtualNetwork.id, "state", peering.properties.peeringState)
-#     | summarize peering_bag = make_bag(peering_details) by tostring(peering.id), id
-#     | extend id_lower = tolower(id)
-# ) on id_lower
-# | summarize subnets = make_list(subnet_bag) by id, tostring(peering_bag), name, tostring(prefixes), resource_group, subscription_id, tenant_id, resv
-# | summarize peerings = make_list(todynamic(peering_bag)) by id, name, tostring(subnets), tostring(prefixes), resource_group, subscription_id, tenant_id, resv
-# | project name, id, todynamic(prefixes), todynamic(subnets), peerings, resource_group, subscription_id, tenant_id, todynamic(resv)
+#     | extend peeringDetails = pack("name", peering.name, "remoteNetwork", peering.properties.remoteVirtualNetwork.id, "state", peering.properties.peeringState)
+#     | summarize peeringBag = make_bag(peeringDetails) by tostring(peering.id), id
+#     | extend idLower = tolower(id)
+# ) on idLower
+# | summarize subnets = make_list(subnetBag) by id, tostring(peeringBag), name, tostring(prefixes), resourceGroup, subscriptionId, tenantId, resv
+# | summarize peerings = make_list(todynamic(peeringBag)) by id, name, tostring(subnets), tostring(prefixes), resourceGroup, subscriptionId, tenantId, resv
+# | project name, id, todynamic(prefixes), todynamic(subnets), peerings, resourceGroup, subscriptionId, tenantId, todynamic(resv)
 # """
 
-VNET = """
+VNET = r"""
 resources
 | where type =~ 'Microsoft.Network/virtualNetworks'
 | where subscriptionId !in~ {}
-| project name, id, resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId, prefixes = properties.addressSpace.addressPrefixes, resv = tostring(coalesce(tags['X-IPAM-RES-ID'], tags['ipam-res-id']))
-| extend id_lower = tolower(id)
+| project name, id, resourceGroup, subscriptionId, tenantId, prefixes = properties.addressSpace.addressPrefixes, resv = tostring(coalesce(tags['X-IPAM-RES-ID'], tags['ipam-res-id']))
+| extend idLower = tolower(id)
 | join kind = leftouter(
     resources
     | where type =~ 'Microsoft.Network/virtualNetworks'
@@ -105,44 +86,45 @@ resources
     | extend subnetType = coalesce(nameResult, appGwResult)
     | extend subnetPrefix = todynamic(subnet.properties.addressPrefix)
     | extend subnetPrefixes = todynamic(subnet.properties.addressPrefixes)
-    | extend subnet_details = pack("name", subnet.name, "prefix", iff(isnotnull(subnetPrefixes), subnetPrefixes, pack_array(subnetPrefix)), "used", coalesce(array_length(subnet.properties.ipConfigurations), 0) + 5, "type", todynamic(subnetType))
-    | summarize subnet_bag = make_bag(subnet_details) by tostring(subnet.id), id
-    | extend id_lower = tolower(id)
-) on id_lower
+    | extend subnetDetails = pack("name", subnet.name, "prefix", iff(isnotnull(subnetPrefixes), subnetPrefixes, pack_array(subnetPrefix)), "used", coalesce(array_length(subnet.properties.ipConfigurations), 0) + 5, "type", todynamic(subnetType))
+    | summarize subnetBag = make_bag(subnetDetails) by tostring(subnet.id), id
+    | extend idLower = tolower(id)
+) on idLower
 | join kind = leftouter(
     resources
     | where type =~ 'Microsoft.Network/virtualNetworks'
     | mv-expand peering = todynamic(properties.virtualNetworkPeerings)
-    | extend peering_details = pack("name", peering.name, "remote_network", peering.properties.remoteVirtualNetwork.id, "state", peering.properties.peeringState)
-    | summarize peering_bag = make_bag(peering_details) by tostring(peering.id), id
-    | extend id_lower = tolower(id)
-) on id_lower
-| summarize subnets = make_list(subnet_bag) by id, tostring(peering_bag), name, tostring(prefixes), resource_group, subscription_id, tenant_id, resv
-| summarize peerings = make_list(todynamic(peering_bag)) by id, name, tostring(subnets), tostring(prefixes), resource_group, subscription_id, tenant_id, resv
-| project name, id, todynamic(prefixes), todynamic(subnets), peerings, resource_group, subscription_id, tenant_id, todynamic(resv)
+    | extend peeringDetails = pack("name", peering.name, "remoteNetwork", peering.properties.remoteVirtualNetwork.id, "state", peering.properties.peeringState)
+    | summarize peeringBag = make_bag(peeringDetails) by tostring(peering.id), id
+    | extend idLower = tolower(id)
+) on idLower
+| summarize subnets = make_list(subnetBag) by id, tostring(peeringBag), name, tostring(prefixes), resourceGroup, subscriptionId, tenantId, resv
+| summarize peerings = make_list(todynamic(peeringBag)) by id, name, tostring(subnets), tostring(prefixes), resourceGroup, subscriptionId, tenantId, resv
+| project name, id, todynamic(prefixes), todynamic(subnets), peerings, resourceGroup, subscriptionId, tenantId, todynamic(resv)
+| order by tolower(id) asc
 """
 
 # This version gets both the IPv4 and IPv6 Subnet address space
-# SUBNET = """
+# SUBNET = r"""
 # resources
 # | where type =~ 'Microsoft.Network/virtualNetworks'
 # | where subscriptionId !in~ {}
 # | mv-expand subnet = todynamic(properties.subnets)
-# | extend subnet_size = array_length(subnet.properties.ipConfigurations)
+# | extend subnetSize = array_length(subnet.properties.ipConfigurations)
 # | extend nameMap = dynamic({{'AzureFirewallSubnet': 'AFW', 'GatewaySubnet': 'VGW', 'AzureBastionSubnet': 'BAS'}})
 # | extend nameResult = nameMap[tostring(subnet.name)]
 # | extend appGwConfig = subnet.properties.applicationGatewayIPConfigurations
 # | extend appGwResult = iff(isnotnull(appGwConfig), "AGW", appGwConfig)
 # | extend subnetType = coalesce(nameResult, appGwResult)
-# | project name = subnet.name, id = subnet.id, prefix = subnet.properties.addressPrefix, resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId,vnet_name = name, vnet_id = id, used = (iif(isnull(subnet_size), 0, subnet_size) + 5), type = todynamic(subnetType)
+# | project name = subnet.name, id = subnet.id, prefix = subnet.properties.addressPrefix, resourceGroup, subscriptionId, tenantId,vnetName = name, vnetId = id, used = (iif(isnull(subnetSize), 0, subnetSize) + 5), type = todynamic(subnetType)
 # """
 
-SUBNET = """
+SUBNET = r"""
 resources
 | where type =~ 'Microsoft.Network/virtualNetworks'
 | where subscriptionId !in~ {}
 | mv-expand subnet = todynamic(properties.subnets)
-| extend subnet_size = array_length(subnet.properties.ipConfigurations)
+| extend subnetSize = array_length(subnet.properties.ipConfigurations)
 | extend nameMap = dynamic({{'AzureFirewallSubnet': 'AFW', 'GatewaySubnet': 'VGW', 'AzureBastionSubnet': 'BAS'}})
 | extend nameResult = nameMap[tostring(subnet.name)]
 | extend appGwConfig = subnet.properties.applicationGatewayIPConfigurations
@@ -150,394 +132,448 @@ resources
 | extend subnetType = coalesce(nameResult, appGwResult)
 | extend subnetPrefix = todynamic(subnet.properties.addressPrefix)
 | extend subnetPrefixes = todynamic(subnet.properties.addressPrefixes)
-| project name = subnet.name, id = subnet.id, prefix = iff(isnotnull(subnetPrefixes), subnetPrefixes, pack_array(subnetPrefix)), resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId,vnet_name = name, vnet_id = id, used = (iif(isnull(subnet_size), 0, subnet_size) + 5), type = todynamic(subnetType)
+| project name = subnet.name, id = subnet.id, prefix = iff(isnotnull(subnetPrefixes), subnetPrefixes, pack_array(subnetPrefix)), resourceGroup, subscriptionId, tenantId,vnetName = name, vnetId = id, used = (iif(isnull(subnetSize), 0, subnetSize) + 5), type = todynamic(subnetType)
+| order by tolower(tostring(id)) asc
 """
 
-# VWAN_HUBS = """
+# VWAN_HUBS = r"""
 # resources
 # | where type =~ 'microsoft.network/virtualhubs'
-# | project name, resource_group = resourceGroup, subscription_id = subscriptionId
+# | project name, resourceGroup, subscriptionId
 # """
 
-# VHUB = """
+# VHUB = r"""
 # resources
 # | where type =~ 'microsoft.network/virtualhubs'
 # | where subscriptionId !in~ {}
-# | project name, id, prefix = properties.addressPrefix, resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId, vwan_id = tostring(properties.virtualWan.id)
-# | extend vwan_id_lower = tolower(vwan_id)
+# | project name, id, prefix = properties.addressPrefix, resourceGroup, subscriptionId, tenantId, vwanId = tostring(properties.virtualWan.id)
+# | extend vwanIdLower = tolower(vwanId)
 # | join kind = leftouter (
 #     resources
 #     | where type =~ 'microsoft.Network/virtualWans'
-#     | project vwan_id = id, vwan_name = name
-#     | extend vwan_id_lower = tolower(vwan_id)
-# ) on vwan_id_lower
-# | project name, id, prefix, resource_group, subscription_id, tenant_id, metadata = pack('vwan_name', vwan_name, 'vwan_id', vwan_id)
+#     | project vwanId = id, vwanName = name
+#     | extend vwanIdLower = tolower(vwanId)
+# ) on vwanIdLower
+# | project name, id, prefix, resourceGroup, subscriptionId, tenantId, metadata = pack('vwanName', vwanName, 'vwanId', vwanId)
 # """
 
-VHUB = """
+VHUB = r"""
 resources
 | where type =~ 'microsoft.network/virtualhubs'
 | where subscriptionId !in~ {}
 | where isempty(kind)
-| project name, id, prefix = properties.addressPrefix, resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId, vwan_id = tostring(properties.virtualWan.id), resv = tostring(coalesce(tags['X-IPAM-RES-ID'], tags['ipam-res-id']))
-| extend vwan_id_lower = tolower(vwan_id)
+| project name, id, prefix = properties.addressPrefix, resourceGroup, subscriptionId, tenantId, vwanId = tostring(properties.virtualWan.id), resv = tostring(coalesce(tags['X-IPAM-RES-ID'], tags['ipam-res-id']))
+| extend vwanIdLower = tolower(vwanId)
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.Network/virtualWans'
-    | project vwan_id = tostring(id), vwan_name = name
-    | extend vwan_id_lower = tolower(vwan_id)
-) on vwan_id_lower
-| project name, id, prefix, vwan_name, vwan_id, resource_group, subscription_id, tenant_id, resv
+    | project vwanId = tostring(id), vwanName = name
+    | extend vwanIdLower = tolower(vwanId)
+) on vwanIdLower
+| project name, id, prefix, vwanName, vwanId, resourceGroup, subscriptionId, tenantId, resv
+| order by tolower(id) asc
 """
 
-NET_BASIC = """
+NET_BASIC = r"""
 resources
 | where type =~ 'Microsoft.Network/virtualNetworks'
-| project name, id, resourceGroup, subscriptionId, tenantId, prefixes = properties.addressSpace.addressPrefixes
+| project name, id, resourceGroup, subscriptionId, tenantId, prefixes = properties.addressSpace.addressPrefixes, resv = todynamic(tostring(coalesce(tags['X-IPAM-RES-ID'], tags['ipam-res-id'])))
 | union (
     resources
     | where type =~ 'microsoft.network/virtualhubs'
     | where isempty(kind)
-    | project name, id, resourceGroup, subscriptionId, tenantId, prefixes = pack_array(properties.addressPrefix)
+    | project name, id, resourceGroup, subscriptionId, tenantId, prefixes = pack_array(properties.addressPrefix), resv = todynamic(tostring(coalesce(tags['X-IPAM-RES-ID'], tags['ipam-res-id'])))
 )
 | where subscriptionId !in~ {}
-| project name, id, resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId, prefixes
+| project name, id, resourceGroup, subscriptionId, tenantId, prefixes, resv
+| order by tolower(id) asc
 """
 
-PRIVATE_ENDPOINT = """
+NETWORK_INTERFACE = r"""
+resources
+| where type =~ 'microsoft.network/networkinterfaces'
+| where subscriptionId !in~ {}
+| where isempty(properties.virtualMachine)
+| where isempty(properties.privateEndpoint)
+| mv-expand ipconfig = properties.ipConfigurations
+| project name, id, resourceGroup, subscriptionId, tenantId, privateIp = ipconfig.properties.privateIPAddress, privateIpAllocationMethod = ipconfig.properties.privateIPAllocationMethod, subnetId = tostring(ipconfig.properties.subnet.id), publicIpId = tostring(ipconfig.properties.publicIPAddress.id)
+| extend subnetIdLower = tolower(subnetId)
+| extend publicIpIdLower = tolower(publicIpId)
+| join kind = leftouter (
+    resources
+    | where type =~ 'microsoft.network/virtualnetworks'
+    | extend subnets = array_length(properties.subnets)
+    | mv-expand subnet = properties.subnets
+    | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = id, vnetName = name
+    | extend subnetIdLower = tolower(subnetId)
+) on subnetIdLower
+| join kind = leftouter (
+    resources
+    | where type =~ 'Microsoft.Network/PublicIpAddresses'
+    | project publicIpId = tostring(id), publicIp = properties.ipAddress, publicIpAllocationMethod = properties.publicIPAllocationMethod
+    | extend publicIpIdLower = tolower(publicIpId)
+) on publicIpIdLower
+| extend metadata = pack('kind', 'Network Interface', 'orphaned', true, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
+| project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
+"""
+
+# The target and connection status are read from the private endpoint itself, so every caller who can
+# read the endpoint gets the same row, whether or not they can read the target. An endpoint is orphaned
+# when its connection is Disconnected. Only the first connection is used. Connections made by alias are
+# resolved to the Private Link Service when the caller can read it, and otherwise fall back to the
+# endpoint's own name. This query uses all three joins Resource Graph allows by default.
+PRIVATE_ENDPOINT = r"""
 resources
 | where type =~ 'microsoft.network/networkinterfaces'
 | where subscriptionId !in~ {}
 | where isnotempty(properties.privateEndpoint)
 | mv-expand ipconfig = properties.ipConfigurations
-| project pe_name = name, pe_rg = resourceGroup, pe_sid = subscriptionId, pe_tid = tenantId, pe_id = tostring(properties.privateEndpoint.id), subnet_id = tostring(ipconfig.properties.subnet.id), group_id = ipconfig.properties.privateLinkConnectionProperties.groupId, private_ip = ipconfig.properties.privateIPAddress
-| extend pe_id_lower = tolower(pe_id)
-| extend subnet_id_lower = tolower(subnet_id)
+| project nicName = name, nicRg = resourceGroup, nicSid = subscriptionId, nicTid = tenantId, privateEndpointId = tostring(properties.privateEndpoint.id), subnetId = tostring(ipconfig.properties.subnet.id), groupId = ipconfig.properties.privateLinkConnectionProperties.groupId, privateIp = ipconfig.properties.privateIPAddress
+| extend privateEndpointIdLower = tolower(privateEndpointId)
+| extend subnetIdLower = tolower(subnetId)
 | join kind = leftouter (
     resources
-    | where array_length(properties.privateEndpointConnections) > 0
-    | mv-expand peConn = properties.privateEndpointConnections
-    | project tenant_id = tenantId, resource_group = resourceGroup, subscription_id = subscriptionId, name = name, id = id, pe_id = tostring(peConn.properties.privateEndpoint.id)
-    | extend pe_id_lower = tolower(pe_id)
-) on pe_id_lower
+    | where type =~ 'microsoft.network/privateendpoints'
+    | extend connection = coalesce(properties.privateLinkServiceConnections[0], properties.manualPrivateLinkServiceConnections[0])
+    | project privateEndpointIdLower = tolower(id), privateEndpointName = name, targetId = tostring(connection.properties.privateLinkServiceId), connectionStatus = tostring(connection.properties.privateLinkServiceConnectionState.status)
+) on privateEndpointIdLower
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.network/virtualnetworks'
-    | extend subnets = array_length(properties.subnets)
-    | mv-expand subnet = properties.subnets
-    | project subnet_id = tostring(subnet.id), subnet_name = subnet.name, vnet_id = id, vnet_name = name
-    | extend subnet_id_lower = tolower(subnet_id)
-) on subnet_id_lower
-| extend metadata = pack('kind', 'Private Endpoint', 'group_id', group_id, 'pe_id', pe_id, 'orphaned', iff(isempty(id), true, false))
-| project name = iff(notempty(name), name, pe_name), id = iff(notempty(id), id, pe_id), private_ip, resource_group = iff(notempty(resource_group), resource_group, pe_rg), subscription_id = iff(notempty(subscription_id), subscription_id, pe_sid), tenant_id = iff(notempty(tenant_id), tenant_id, pe_tid), vnet_name, vnet_id, subnet_name, subnet_id, metadata
+    | mv-expand subnet = properties.subnets limit 2000
+    | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = id, vnetName = name
+    | extend subnetIdLower = tolower(subnetId)
+) on subnetIdLower
+| extend aliasLower = iff(targetId startswith '/subscriptions/', '', tolower(targetId))
+| join kind = leftouter (
+    resources
+    | where type =~ 'microsoft.network/privatelinkservices'
+    | where isnotempty(properties.alias)
+    | project aliasLower = tolower(tostring(properties.alias)), aliasServiceId = id
+) on aliasLower
+| extend resolvedId = case(targetId startswith '/subscriptions/', targetId, isnotempty(aliasServiceId), aliasServiceId, '')
+| extend isResourceId = isnotempty(resolvedId)
+| extend targetParts = split(resolvedId, '/')
+| extend metadata = pack('kind', 'Private Endpoint', 'groupId', groupId, 'privateEndpointId', privateEndpointId, 'privateEndpointName', privateEndpointName, 'alias', iff(isnotempty(aliasLower), pack_array(targetId)[0], dynamic(null)), 'connectionStatus', connectionStatus, 'orphaned', iff(isempty(connectionStatus), bool(null), connectionStatus =~ 'Disconnected'))
+| project name = iff(isResourceId, tostring(targetParts[-1]), coalesce(privateEndpointName, nicName)), id = iff(isResourceId, resolvedId, privateEndpointId), privateIp, resourceGroup = iff(isResourceId, tolower(tostring(targetParts[4])), nicRg), subscriptionId = iff(isResourceId, tostring(targetParts[2]), nicSid), tenantId = nicTid, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(tostring(metadata.privateEndpointId)) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc
 """
 
-VIRTUAL_MACHINE = """
+VIRTUAL_MACHINE = r"""
 resources
 | where type =~ 'microsoft.compute/virtualmachines'
 | where subscriptionId !in~ {}
 | extend nics = array_length(properties.networkProfile.networkInterfaces)
 | mv-expand nic = properties.networkProfile.networkInterfaces
-| project tenant_id = tenantId, id = id, name = name, size = properties.hardwareProfile.vmSize, resource_group = resourceGroup, subscription_id = subscriptionId, nic_id = tostring(nic.id)
-| extend nic_id_lower = tolower(nic_id)
+| project tenantId, id = id, name = name, size = properties.hardwareProfile.vmSize, resourceGroup, subscriptionId, networkInterfaceId = tostring(nic.id)
+| extend networkInterfaceIdLower = tolower(networkInterfaceId)
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.network/networkinterfaces'
     | extend ipConfigCount = array_length(properties.ipConfigurations)
     | mv-expand ipConfig = properties.ipConfigurations
-    | project nic_id = tostring(id), public_ip_id = tostring(ipConfig.properties.publicIPAddress.id), private_ip = ipConfig.properties.privateIPAddress, private_ip_alloc_method = ipConfig.properties.privateIPAllocationMethod, subnet_id = tostring(ipConfig.properties.subnet.id)
-    | extend subnet_id_lower = tolower(subnet_id)
-    | extend public_ip_id_lower = tolower(public_ip_id)
-    | extend nic_id_lower = tolower(nic_id)
-) on nic_id_lower
+    | project networkInterfaceId = tostring(id), publicIpId = tostring(ipConfig.properties.publicIPAddress.id), privateIp = ipConfig.properties.privateIPAddress, privateIpAllocationMethod = ipConfig.properties.privateIPAllocationMethod, subnetId = tostring(ipConfig.properties.subnet.id)
+    | extend subnetIdLower = tolower(subnetId)
+    | extend publicIpIdLower = tolower(publicIpId)
+    | extend networkInterfaceIdLower = tolower(networkInterfaceId)
+) on networkInterfaceIdLower
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.network/virtualnetworks'
     | extend subnets = array_length(properties.subnets)
     | mv-expand subnet = properties.subnets
-    | project subnet_id = tostring(subnet.id), subnet_name = subnet.name, vnet_id = id, vnet_name = name
-    | extend subnet_id_lower = tolower(tostring(subnet_id))
-) on subnet_id_lower
+    | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = id, vnetName = name
+    | extend subnetIdLower = tolower(tostring(subnetId))
+) on subnetIdLower
 | join kind = leftouter (
     resources
     | where type =~ 'Microsoft.Network/PublicIpAddresses'
-    | project public_ip_id = tostring(id), public_ip = properties.ipAddress, public_ip_alloc_method = properties.publicIPAllocationMethod
-    | extend public_ip_id_lower = tolower(public_ip_id)
-) on public_ip_id_lower
-| extend metadata = pack('kind', 'Virtual Machine', 'size', size, 'public_ip', public_ip, 'nic_id', nic_id, 'public_ip_id', public_ip_id, 'private_ip_alloc_method', private_ip_alloc_method, 'public_ip_alloc_method', public_ip_alloc_method)
-| project name, id, private_ip, resource_group, subscription_id, tenant_id, vnet_name, vnet_id, subnet_name, subnet_id, metadata
+    | project publicIpId = tostring(id), publicIp = properties.ipAddress, publicIpAllocationMethod = properties.publicIPAllocationMethod
+    | extend publicIpIdLower = tolower(publicIpId)
+) on publicIpIdLower
+| extend metadata = pack('kind', 'Virtual Machine', 'size', size, 'publicIp', publicIp, 'networkInterfaceId', networkInterfaceId, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
+| project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
-# VM_SCALE_SET = """
+# VM_SCALE_SET = r"""
 # ComputeResources
 # | where type =~ "microsoft.compute/virtualmachinescalesets/virtualmachines"
 # | where subscriptionId !in~ {}
-# | project name, tostring(id), resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId
-# | extend id_lower = tolower(id)
+# | project name, tostring(id), resourceGroup, subscriptionId, tenantId
+# | extend idLower = tolower(id)
 # | join kind = leftouter (
 #     ComputeResources
 #     | where type =~ "microsoft.compute/virtualmachinescalesets/virtualmachines/networkinterfaces"
 #     | mv-expand ipConfig = properties.ipConfigurations
-#     | project id = tostring(properties.virtualMachine.id), private_ip = ipConfig.properties.privateIPAddress, subnet_id = tostring(ipConfig.properties.subnet.id)
-#     | extend id_lower = tolower(id)
-#     | extend subnet_id_lower = tolower(tostring(subnet_id))
-# ) on id_lower
+#     | project id = tostring(properties.virtualMachine.id), privateIp = ipConfig.properties.privateIPAddress, subnetId = tostring(ipConfig.properties.subnet.id)
+#     | extend idLower = tolower(id)
+#     | extend subnetIdLower = tolower(tostring(subnetId))
+# ) on idLower
 # | join kind = leftouter (
 #     resources
 #     | where type =~ 'microsoft.network/virtualnetworks'
 #     | mv-expand subnet = properties.subnets
-#     | project subnet_id = tostring(subnet.id), subnet_name = subnet.name, vnet_id = id, vnet_name = name
-#     | extend subnet_id_lower = tolower(tostring(subnet_id))
-# ) on subnet_id_lower
-# | extend vmss_name = extract(@'virtualMachineScaleSets\/(.*)\/virtualMachines', 1, id)
-# | extend vmss_vm_num = todynamic(replace(@'.*\/virtualMachines/', '', id))
-# | extend vmss_id = replace(@'/virtualMachines.*', '', id)
-# | extend metadata = pack('kind', 'VM Scale Set', 'vmss_name', vmss_name, 'vmss_vm_num', vmss_vm_num, 'vmss_id', vmss_id)
-# | project name = strcat(vmss_name, '_', vmss_vm_num), id, private_ip, resource_group, subscription_id, tenant_id, vnet_name, vnet_id, subnet_name, subnet_id, metadata
+#     | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = id, vnetName = name
+#     | extend subnetIdLower = tolower(tostring(subnetId))
+# ) on subnetIdLower
+# | extend vmssName = extract(@'virtualMachineScaleSets\/(.*)\/virtualMachines', 1, id)
+# | extend vmssInstanceId = todynamic(replace(@'.*\/virtualMachines/', '', id))
+# | extend vmssId = replace(@'/virtualMachines.*', '', id)
+# | extend metadata = pack('kind', 'VM Scale Set', 'vmssName', vmssName, 'vmssInstanceId', vmssInstanceId, 'vmssId', vmssId)
+# | project name = strcat(vmssName, '_', vmssInstanceId), id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
 # """
 
-VM_SCALE_SET = """
+VM_SCALE_SET = r"""
 ComputeResources
 | where type =~ "microsoft.compute/virtualmachinescalesets/virtualmachines"
 | where subscriptionId !in~ {}
 | where properties.provisioningState == "Succeeded"
-| project name, tostring(id), resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId
-| extend id_lower = tolower(id)
+| project name, tostring(id), resourceGroup, subscriptionId, tenantId
+| extend idLower = tolower(id)
 | join kind = leftouter (
     ComputeResources
     | where type =~ "microsoft.compute/virtualmachinescalesets/virtualmachines/networkinterfaces"
     | mv-expand ipConfig = properties.ipConfigurations
     | extend id = tostring(properties.virtualMachine.id)
-    | extend subnet_id = tostring(ipConfig.properties.subnet.id)
-    | extend id_lower = tolower(id)
-    | summarize private_ips = make_list(ipConfig.properties.privateIPAddress) by id, subnet_id
-    | extend id_lower = tolower(id)
-    | extend subnet_id_lower = tolower(tostring(subnet_id))
-) on id_lower
+    | extend subnetId = tostring(ipConfig.properties.subnet.id)
+    | extend idLower = tolower(id)
+    | summarize privateIps = make_list(ipConfig.properties.privateIPAddress) by id, subnetId
+    | extend idLower = tolower(id)
+    | extend subnetIdLower = tolower(tostring(subnetId))
+) on idLower
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.network/virtualnetworks'
     | mv-expand subnet = properties.subnets
-    | project subnet_id = tostring(subnet.id), subnet_name = subnet.name, vnet_id = id, vnet_name = name
-    | extend subnet_id_lower = tolower(tostring(subnet_id))
-) on subnet_id_lower
-| extend vmss_name = extract(@'virtualMachineScaleSets\/(.*)\/virtualMachines', 1, id)
-| extend vmss_vm_num = todynamic(replace(@'.*\/virtualMachines/', '', id))
-| extend vmss_id = replace(@'/virtualMachines.*', '', id)
-| extend metadata = pack('kind', 'VM Scale Set', 'vmss_name', vmss_name, 'vmss_vm_num', vmss_vm_num, 'vmss_id', vmss_id)
-| project name = strcat(vmss_name, '_', vmss_vm_num), id, private_ips, resource_group, subscription_id, tenant_id, vnet_name, vnet_id, subnet_name, subnet_id, metadata 
+    | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = id, vnetName = name
+    | extend subnetIdLower = tolower(tostring(subnetId))
+) on subnetIdLower
+| extend vmssName = extract(@'virtualMachineScaleSets\/(.*)\/virtualMachines', 1, id)
+| extend vmssInstanceId = todynamic(replace(@'.*\/virtualMachines/', '', id))
+| extend vmssId = replace(@'/virtualMachines.*', '', id)
+| extend metadata = pack('kind', 'VM Scale Set', 'vmssName', vmssName, 'vmssInstanceId', vmssInstanceId, 'vmssId', vmssId)
+| project name = strcat(vmssName, '_', vmssInstanceId), id, privateIps, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc
 """
 
-FIREWALL_VNET = """
+FIREWALL_VNET = r"""
 resources
 | where type =~ 'Microsoft.Network/azureFirewalls'
 | where subscriptionId !in~ {}
 | where properties.sku.name =~ 'AZFW_VNet'
 | extend ipConfigs = array_length(properties.ipConfigurations)
 | mv-expand ipConfig = properties.ipConfigurations
-| project tenant_id = tenantId, id = id, name = name, size = properties.sku.tier, resource_group = resourceGroup, subscription_id = subscriptionId, private_ip = ipConfig.properties.privateIPAddress, private_ip_alloc_method = ipConfig.properties.privateIPAllocationMethod, subnet_id = tostring(ipConfig.properties.subnet.id), public_ip_id = tostring(ipConfig.properties.publicIPAddress.id)
-| extend subnet_id_lower = tolower(subnet_id)
-| extend public_ip_id_lower = tolower(public_ip_id)
+| project tenantId, id = id, name = name, size = properties.sku.tier, resourceGroup, subscriptionId, privateIp = ipConfig.properties.privateIPAddress, privateIpAllocationMethod = ipConfig.properties.privateIPAllocationMethod, subnetId = tostring(ipConfig.properties.subnet.id), publicIpId = tostring(ipConfig.properties.publicIPAddress.id)
+| extend subnetIdLower = tolower(subnetId)
+| extend publicIpIdLower = tolower(publicIpId)
 | join kind = leftouter (
     resources
     | where type =~ 'Microsoft.Network/PublicIpAddresses'
-    | project public_ip_id = tostring(id), public_ip = properties.ipAddress, public_ip_alloc_method = properties.publicIPAllocationMethod
-    | extend public_ip_id_lower = tolower(public_ip_id)
-) on public_ip_id_lower
+    | project publicIpId = tostring(id), publicIp = properties.ipAddress, publicIpAllocationMethod = properties.publicIPAllocationMethod
+    | extend publicIpIdLower = tolower(publicIpId)
+) on publicIpIdLower
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.network/virtualnetworks'
     | extend subnets = array_length(properties.subnets)
     | mv-expand subnet = properties.subnets
-    | project subnet_id = tostring(subnet.id), subnet_name = subnet.name, vnet_id = id, vnet_name = name
-    | extend subnet_id_lower = tolower(subnet_id)
-) on subnet_id_lower
-| extend metadata = pack('kind', 'Firewall', 'size', size, 'public_ip', public_ip, 'public_ip_id', public_ip_id, 'private_ip_alloc_method', private_ip_alloc_method, 'public_ip_alloc_method', public_ip_alloc_method)
-| project name, id, private_ip, resource_group, subscription_id, tenant_id, vnet_name, vnet_id, subnet_name, subnet_id, metadata
+    | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = id, vnetName = name
+    | extend subnetIdLower = tolower(subnetId)
+) on subnetIdLower
+| extend metadata = pack('kind', 'Firewall', 'size', size, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
+| project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
-# FIREWALL_VHUB = """
+# FIREWALL_VHUB = r"""
 # resources
 # | where type =~ 'Microsoft.Network/azureFirewalls'
 # | where subscriptionId !in~ {}
 # | where properties.sku.name =~ 'AZFW_Hub'
-# | project name = name, id = id, size = properties.sku.tier, resource_group = resourceGroup, subscription_id = subscriptionId, private_ip_address = properties.hubIPAddresses.privateIPAddress, virtual_hub_id = properties.virtualHub.id, tenant_id = tenantId
+# | project name = name, id = id, size = properties.sku.tier, resourceGroup, subscriptionId, privateIpAddress = properties.hubIPAddresses.privateIPAddress, virtualHubId = properties.virtualHub.id, tenantId
 # | join kind = leftouter (
 # resources
 #     | where type =~ 'Microsoft.Network/azureFirewalls'
 #     | where properties.sku.name =~ 'AZFW_Hub'
 #     | mv-expand publicIps = properties.hubIPAddresses.publicIPAddresses
-#     | summarize public_ip_addresses = make_list(publicIps.address), id = any(id)
+#     | summarize publicIpAddresses = make_list(publicIps.address), id = any(id)
 # ) on id
 # | project-away id1
 # """
 
-BASTION = """
+BASTION = r"""
 resources
 | where type =~ 'Microsoft.Network/bastionHosts'
 | where subscriptionId !in~ {}
 | extend ipConfigs = array_length(properties.ipConfigurations)
 | mv-expand ipConfig = properties.ipConfigurations
-| project tenant_id = tenantId, id = id, name = name, size = sku.name, resource_group = resourceGroup, subscription_id = subscriptionId, private_ip = dynamic(null), private_ip_alloc_method = ipConfig.properties.privateIPAllocationMethod, subnet_id = tostring(ipConfig.properties.subnet.id), public_ip_id = tostring(ipConfig.properties.publicIPAddress.id)
-| extend subnet_id_lower = tolower(subnet_id)
-| extend public_ip_id_lower = tolower(public_ip_id)
+| project tenantId, id = id, name = name, size = sku.name, resourceGroup, subscriptionId, privateIp = dynamic(null), privateIpAllocationMethod = ipConfig.properties.privateIPAllocationMethod, subnetId = tostring(ipConfig.properties.subnet.id), publicIpId = tostring(ipConfig.properties.publicIPAddress.id)
+| extend subnetIdLower = tolower(subnetId)
+| extend publicIpIdLower = tolower(publicIpId)
 | join kind = leftouter (
     resources
     | where type =~ 'Microsoft.Network/PublicIpAddresses'
-    | project public_ip_id = tostring(id), public_ip = properties.ipAddress, public_ip_alloc_method = properties.publicIPAllocationMethod
-    | extend public_ip_id_lower = tolower(public_ip_id)
-) on public_ip_id_lower
+    | project publicIpId = tostring(id), publicIp = properties.ipAddress, publicIpAllocationMethod = properties.publicIPAllocationMethod
+    | extend publicIpIdLower = tolower(publicIpId)
+) on publicIpIdLower
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.network/virtualnetworks'
     | extend subnets = array_length(properties.subnets)
     | mv-expand subnet = properties.subnets
-    | project subnet_id = tostring(subnet.id), subnet_name = subnet.name, vnet_id = id, vnet_name = name
-    | extend subnet_id_lower = tolower(subnet_id)
-) on subnet_id_lower
-| extend metadata = pack('kind', 'Bastion', 'size', size, 'public_ip', public_ip, 'public_ip_id', public_ip_id, 'private_ip_alloc_method', private_ip_alloc_method, 'public_ip_alloc_method', public_ip_alloc_method)
-| project name, id, private_ip, resource_group, subscription_id, tenant_id, vnet_name, vnet_id, subnet_name, subnet_id, metadata
+    | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = id, vnetName = name
+    | extend subnetIdLower = tolower(subnetId)
+) on subnetIdLower
+| extend metadata = pack('kind', 'Bastion', 'size', size, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
+| project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
-VNET_GATEWAY = """
+VNET_GATEWAY = r"""
 resources
 | where type =~ 'microsoft.Network/virtualNetworkGateways'
 | where subscriptionId !in~ {}
 | mv-expand ipConfig = properties.ipConfigurations
-| project name, id, resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId, private_ip_id = ipConfig.id, private_ip_alloc_method = ipConfig.properties.privateIPAllocationMethod, public_ip_id = tostring(ipConfig.properties.publicIPAddress.id), subnet_id = tostring(ipConfig.properties.subnet.id), type = properties.gatewayType
-| extend private_ip_id_lower = tolower(private_ip_id)
-| extend public_ip_id_lower = tolower(public_ip_id)
-| extend subnet_id_lower = tolower(subnet_id)
+| project name, id, resourceGroup, subscriptionId, tenantId, privateIpId = ipConfig.id, privateIpAllocationMethod = ipConfig.properties.privateIPAllocationMethod, publicIpId = tostring(ipConfig.properties.publicIPAddress.id), subnetId = tostring(ipConfig.properties.subnet.id), type = properties.gatewayType
+| extend privateIpIdLower = tolower(privateIpId)
+| extend publicIpIdLower = tolower(publicIpId)
+| extend subnetIdLower = tolower(subnetId)
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.Network/virtualNetworkGateways'
     | mv-expand bgpConfig = properties.bgpSettings.bgpPeeringAddresses
-    | extend private_ip_id = bgpConfig.ipconfigurationId
-    | extend private_ip_id_lower = tolower(private_ip_id)
-) on private_ip_id_lower
-| extend private_ip = bgpConfig.defaultBgpIpAddresses[0]
+    | extend privateIpId = bgpConfig.ipconfigurationId
+    | extend privateIpIdLower = tolower(privateIpId)
+) on privateIpIdLower
+| extend privateIp = bgpConfig.defaultBgpIpAddresses[0]
 | join kind = leftouter (
     resources
     | where type =~ 'Microsoft.Network/PublicIpAddresses'
-    | project public_ip_id = tostring(id), public_ip = properties.ipAddress, public_ip_alloc_method = properties.publicIPAllocationMethod
-    | extend public_ip_id_lower = tolower(public_ip_id)
-) on public_ip_id_lower
+    | project publicIpId = tostring(id), publicIp = properties.ipAddress, publicIpAllocationMethod = properties.publicIPAllocationMethod
+    | extend publicIpIdLower = tolower(publicIpId)
+) on publicIpIdLower
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.network/virtualnetworks'
     | extend subnets = array_length(properties.subnets)
     | mv-expand subnet = properties.subnets
-    | project subnet_id = tostring(subnet.id), subnet_name = subnet.name, vnet_id = id, vnet_name = name
-    | extend subnet_id_lower = tolower(subnet_id)
-) on subnet_id_lower
-| extend metadata_vpn = pack('kind', 'Virtual Network Gateway', 'type', type, 'public_ip', public_ip, 'public_ip_id', public_ip_id, 'private_ip_alloc_method', private_ip_alloc_method, 'public_ip_alloc_method', public_ip_alloc_method)
-| extend metadata_exr = pack('kind', 'Virtual Network Gateway', 'type', type, 'public_ip', public_ip, 'public_ip_id', public_ip_id, 'public_ip_alloc_method', public_ip_alloc_method)
-| project name, id, private_ip, resource_group, subscription_id, tenant_id, vnet_name, vnet_id, subnet_name, subnet_id, metadata = iff(tolower(type) == 'vpn', metadata_vpn, metadata_exr)
+    | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = id, vnetName = name
+    | extend subnetIdLower = tolower(subnetId)
+) on subnetIdLower
+| extend metadataVpn = pack('kind', 'Virtual Network Gateway', 'type', type, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
+| extend metadataExr = pack('kind', 'Virtual Network Gateway', 'type', type, 'publicIp', publicIp, 'publicIpId', publicIpId, 'publicIpAllocationMethod', publicIpAllocationMethod)
+| project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata = iff(tolower(type) == 'vpn', metadataVpn, metadataExr)
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
-APP_GATEWAY = """
+APP_GATEWAY = r"""
 resources
 | where type =~ 'Microsoft.Network/applicationGateways'
 | where subscriptionId !in~ {}
 | mv-expand ipConfig = properties.frontendIPConfigurations
 | where isnotempty(ipConfig.properties.privateIPAddress)
-| project name, tenant_id = tenantId, id, size = properties.sku.tier, resource_group = resourceGroup, subscription_id = subscriptionId, private_ip = ipConfig.properties.privateIPAddress, private_ip_alloc_method = ipConfig.properties.privateIPAllocationMethod, subnet_id = tostring(ipConfig.properties.subnet.id)
-| extend name_lower = tolower(name)
-| extend subnet_id_lower = tolower(subnet_id)
+| project name, tenantId, id, size = properties.sku.tier, resourceGroup, subscriptionId, privateIp = ipConfig.properties.privateIPAddress, privateIpAllocationMethod = ipConfig.properties.privateIPAllocationMethod, subnetId = tostring(ipConfig.properties.subnet.id)
+| extend idLower = tolower(id)
+| extend subnetIdLower = tolower(subnetId)
 | join kind = leftouter (
     resources
     | where type =~ 'Microsoft.Network/applicationGateways'
     | mv-expand ipConfig = properties.frontendIPConfigurations
     | where isnotempty(ipConfig.properties.publicIPAddress)
-    | project name, public_ip_id = tostring(ipConfig.properties.publicIPAddress.id), public_ip_alloc_method = ipConfig.properties.privateIPAllocationMethod
-    | extend name_lower = tolower(name)
-    | extend public_ip_id_lower = tolower(public_ip_id)
-) on name_lower
+    | project idLower = tolower(id), publicIpId = tostring(ipConfig.properties.publicIPAddress.id)
+    | extend publicIpIdLower = tolower(publicIpId)
+) on idLower
 | join kind = leftouter (
     resources
     | where type =~ 'Microsoft.Network/PublicIpAddresses'
-    | project public_ip_id = tostring(id), public_ip = properties.ipAddress, public_ip_alloc_method = properties.publicIPAllocationMethod
-    | extend public_ip_id_lower = tolower(public_ip_id)
-) on public_ip_id_lower
+    | project publicIpId = tostring(id), publicIp = properties.ipAddress, publicIpAllocationMethod = properties.publicIPAllocationMethod
+    | extend publicIpIdLower = tolower(publicIpId)
+) on publicIpIdLower
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.network/virtualnetworks'
     | extend subnets = array_length(properties.subnets)
     | mv-expand subnet = properties.subnets
-    | project subnet_id = tostring(subnet.id), subnet_name = subnet.name, vnet_id = id, vnet_name = name
-    | extend subnet_id_lower = tolower(subnet_id)
-) on subnet_id_lower
-| extend metadata = pack('kind', 'Application Gateway', 'size', size, 'public_ip', public_ip, 'public_ip_id', public_ip_id, 'private_ip_alloc_method', private_ip_alloc_method, 'public_ip_alloc_method', public_ip_alloc_method)
-| project name, id, private_ip, resource_group, subscription_id, tenant_id, vnet_name, vnet_id, subnet_name, subnet_id, metadata
+    | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = id, vnetName = name
+    | extend subnetIdLower = tolower(subnetId)
+) on subnetIdLower
+| extend metadata = pack('kind', 'Application Gateway', 'size', size, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
+| project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
-APIM = """
+APIM = r"""
 resources
 | where type =~ 'Microsoft.ApiManagement/service'
 | where subscriptionId !in~ {}
 | where properties.provisioningState =~ 'Succeeded'
 | where isnotnull(properties.virtualNetworkConfiguration)
-| mv-expand privateIP = properties.privateIPAddresses, publicIP = properties.publicIPAddresses
-| project name, id, resource_group = resourceGroup, subscription_id = subscriptionId, private_ip = privateIP, public_ip = publicIP, subnet_id = tostring(properties.virtualNetworkConfiguration.subnetResourceId), tenant_id = tenantId, vnet_type = properties.virtualNetworkType
-| extend subnet_id_lower = tolower(subnet_id)
+| mv-expand privateIp = properties.privateIPAddresses, publicIp = properties.publicIPAddresses
+| project name, id, resourceGroup, subscriptionId, privateIp, publicIp, subnetId = tostring(properties.virtualNetworkConfiguration.subnetResourceId), tenantId, vnetType = properties.virtualNetworkType
+| extend subnetIdLower = tolower(subnetId)
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.network/virtualnetworks'
     | extend subnets = array_length(properties.subnets)
     | mv-expand subnet = properties.subnets
-    | project subnet_id = tostring(subnet.id), subnet_name = subnet.name, vnet_id = id, vnet_name = name
-    | extend subnet_id_lower = tolower(subnet_id)
-) on subnet_id_lower
-| extend metadata = pack('kind', 'API Management', 'vnet_type', vnet_type, 'public_ip', public_ip)
-| project name, id, private_ip, resource_group, subscription_id, tenant_id, vnet_name, vnet_id, subnet_name, subnet_id, metadata
+    | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = id, vnetName = name
+    | extend subnetIdLower = tolower(subnetId)
+) on subnetIdLower
+| extend metadata = pack('kind', 'API Management', 'vnetType', vnetType, 'publicIp', publicIp)
+| project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tostring(privateIp) asc, tostring(metadata.publicIp) asc
 """
 
-LB = """
+LB = r"""
 resources
 | where type =~ 'microsoft.Network/LoadBalancers'
 | where subscriptionId !in~ {}
 | mv-expand ipConfig = properties.frontendIPConfigurations
-| project name, id, resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId, private_ip = ipConfig.properties.privateIPAddress, private_ip_alloc_method = ipConfig.properties.privateIPAllocationMethod, public_ip_id = tostring(ipConfig.properties.publicIPAddress.id), subnet_id = tostring(ipConfig.properties.subnet.id)
-| extend public_ip_id_lower = tolower(public_ip_id)
-| extend subnet_id_lower = tolower(subnet_id)
+| project name, id, resourceGroup, subscriptionId, tenantId, privateIp = ipConfig.properties.privateIPAddress, privateIpAllocationMethod = ipConfig.properties.privateIPAllocationMethod, publicIpId = tostring(ipConfig.properties.publicIPAddress.id), subnetId = tostring(ipConfig.properties.subnet.id)
+| extend publicIpIdLower = tolower(publicIpId)
+| extend subnetIdLower = tolower(subnetId)
 | join kind = leftouter (
     resources
     | where type =~ 'Microsoft.Network/PublicIpAddresses'
-    | project public_ip_id = tostring(id), public_ip = properties.ipAddress, public_ip_alloc_method = properties.publicIPAllocationMethod
-    | extend public_ip_id_lower = tolower(public_ip_id)
-) on public_ip_id_lower
+    | project publicIpId = tostring(id), publicIp = properties.ipAddress, publicIpAllocationMethod = properties.publicIPAllocationMethod
+    | extend publicIpIdLower = tolower(publicIpId)
+) on publicIpIdLower
 | join kind = leftouter (
     resources
     | where type =~ 'microsoft.network/virtualnetworks'
     | extend subnets = array_length(properties.subnets)
     | mv-expand subnet = properties.subnets
-    | project subnet_id = tostring(subnet.id), subnet_name = subnet.name, vnet_id = todynamic(id), vnet_name = todynamic(name)
-    | extend subnet_id_lower = tolower(subnet_id)
-) on subnet_id_lower
-| extend type = iff(isnotnull(private_ip), 'Private', 'Public')
-| extend metadata = pack('kind', 'Load Balancer', 'type', type, 'public_ip', public_ip, 'public_ip_id', public_ip_id, 'private_ip_alloc_method', private_ip_alloc_method, 'public_ip_alloc_method', public_ip_alloc_method)
-| project name, id, private_ip, resource_group, subscription_id, tenant_id, vnet_name, vnet_id, subnet_name, subnet_id, metadata
+    | project subnetId = tostring(subnet.id), subnetName = subnet.name, vnetId = todynamic(id), vnetName = todynamic(name)
+    | extend subnetIdLower = tolower(subnetId)
+) on subnetIdLower
+| extend type = iff(isnotnull(privateIp), 'Private', 'Public')
+| extend metadata = pack('kind', 'Load Balancer', 'type', type, 'publicIp', publicIp, 'publicIpId', publicIpId, 'privateIpAllocationMethod', privateIpAllocationMethod, 'publicIpAllocationMethod', publicIpAllocationMethod)
+| project name, id, privateIp, resourceGroup, subscriptionId, tenantId, vnetName, vnetId, subnetName, subnetId, metadata
+| order by tolower(id) asc, tolower(tostring(subnetId)) asc, tostring(privateIp) asc, tolower(tostring(metadata.publicIpId)) asc
 """
 
-VHUB_ENDPOINT = """
+VHUB_ENDPOINT = r"""
 resources
 | where subscriptionId !in~ {}
 | where isnotnull(properties.virtualHub.id)
 | extend type = extract(@'[^/]*Microsoft.Network[^/]*\/[^/]*', 0, id)
-| extend vhub_id = tostring(properties.virtualHub.id)
-| extend vhub_name = extract(@'virtualHubs\/(.*)', 1, vhub_id)
-| extend fw_sku = tostring(properties.sku.name)
-| mv-expand fw_ips = properties.hubIPAddresses.publicIPs.addresses
-| mv-expand vpn_ips = properties.ipConfigurations
-| extend fw_private_ip = tostring(properties.hubIPAddresses.privateIPAddress)
-| extend exr_private_ip = tostring(dynamic(null))
-| extend vpn_private_ip = tostring(vpn_ips.privateIpAddress)
-| extend vpn_public_ip = tostring(vpn_ips.publicIpAddress)
-| summarize fw_public_ips = make_list(fw_ips.address) by id, name, type, resourceGroup, subscriptionId, tenantId, vhub_name, vhub_id, fw_private_ip, fw_sku, exr_private_ip, vpn_private_ip, vpn_public_ip
-| extend fw_metadata = iff(type =~ 'Microsoft.Network/azureFirewalls', pack('kind', 'vHub Firewall', 'sku', fw_sku, 'public_ip', fw_public_ips), dynamic(null))
-| extend exr_metadata = iff(type =~ 'Microsoft.Network/expressRouteGateways', pack('kind', 'vHub ExpressRoute Gateway'), dynamic(null))
-| extend vpn_metadata = iff(type =~ 'Microsoft.Network/vpnGateways', pack('kind','vHub VPN Gateway', 'public_ip', vpn_public_ip), dynamic(null))
-| extend private_ip = coalesce(vpn_private_ip, exr_private_ip, fw_private_ip)
-| extend metadata = coalesce(vpn_metadata, exr_metadata, fw_metadata)
-| project name, id, todynamic(private_ip), resource_group = resourceGroup, subscription_id = subscriptionId, tenant_id = tenantId, vnet_name = vhub_name, vnet_id = vhub_id, subnet_name = dynamic(null), subnet_id = dynamic(null), metadata
+| extend vhubId = tostring(properties.virtualHub.id)
+| extend vhubName = extract(@'virtualHubs\/(.*)', 1, vhubId)
+| extend fwSku = tostring(properties.sku.name)
+| mv-expand fwIps = properties.hubIPAddresses.publicIPs.addresses
+| mv-expand vpnIps = properties.ipConfigurations
+| extend fwPrivateIp = tostring(properties.hubIPAddresses.privateIPAddress)
+| extend exrPrivateIp = tostring(dynamic(null))
+| extend vpnPrivateIp = tostring(vpnIps.privateIpAddress)
+| extend vpnPublicIp = tostring(vpnIps.publicIpAddress)
+| summarize fwPublicIps = make_list(fwIps.address) by id, name, type, resourceGroup, subscriptionId, tenantId, vhubName, vhubId, fwPrivateIp, fwSku, exrPrivateIp, vpnPrivateIp, vpnPublicIp
+| extend fwMetadata = iff(type =~ 'Microsoft.Network/azureFirewalls', pack('kind', 'vHub Firewall', 'sku', fwSku, 'publicIp', fwPublicIps), dynamic(null))
+| extend exrMetadata = iff(type =~ 'Microsoft.Network/expressRouteGateways', pack('kind', 'vHub ExpressRoute Gateway'), dynamic(null))
+| extend vpnMetadata = iff(type =~ 'Microsoft.Network/vpnGateways', pack('kind','vHub VPN Gateway', 'publicIp', vpnPublicIp), dynamic(null))
+| extend privateIp = coalesce(vpnPrivateIp, exrPrivateIp, fwPrivateIp)
+| extend metadata = coalesce(vpnMetadata, exrMetadata, fwMetadata)
+| project name, id, todynamic(privateIp), resourceGroup, subscriptionId, tenantId, vnetName = vhubName, vnetId = vhubId, subnetName = dynamic(null), subnetId = dynamic(null), metadata
+| order by tolower(id) asc, tostring(privateIp) asc, tostring(metadata.publicIp) asc
 """
