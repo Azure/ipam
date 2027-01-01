@@ -287,10 +287,10 @@ export function getAdmins() {
   return api.get(url);
 }
 
-export function replaceAdmins(body) {
+export function updateAdmins(body) {
   var url = new URL(`${ENGINE_URL}/api/admin/admins`);
 
-  return api.put(url, body);
+  return api.patch(url, body);
 }
 
 export function getExclusions() {

@@ -196,6 +196,21 @@ The failure mode is a document in a shape the running release can't read. Every 
 
 When no default is right for every document, work the value out as the document is read. For example, `pool` on External Subnets depends on each subnet's endpoints. `cosmos_query()` adds it through `normalize_space()` in `engine/app/routers/common/legacy.py`, which also converts what releases before v4 store differently. Reading never writes the result, so add a convergence step that stores it.
 
+## Saving Lists
+
+When the UI saves a list that someone else can also change, such as a Block's associations, never send the page's copy of it with `PUT`. Send a [JSON Patch](https://datatracker.ietf.org/doc/html/rfc6902) that starts with a `test` of the list the page read, followed by a `replace`. `replaceIfUnchanged()` in `ui/src/utils/listChanges.js` builds both operations. If the list has changed since, the Engine returns `409` and saves nothing.
+
+How the page prepares its save depends on what the list controls:
+
+- **Merge when each item stands on its own.** The Associations and Subscription Exclusions pages read the latest list just before saving, and use `applyChanges()` to apply only what the user added or removed.
+- **Ask the user when the whole list matters.** The Admins page tests against the list it loaded, so any change made since then is refused. It then shows the latest list with the user's changes in place, for them to check and save again. Merging could remove the last administrator without anyone seeing it, and an empty list makes every user an administrator.
+
+In the Engine, build the route with `list_patch_rules()` and `patch_list()` from `engine/app/routers/common/patch.py`, and decorate it with `cosmos_retry`. Pass `patch_list()` the list as `GET` returns it rather than as it's stored, because the `test` compares it with what the page read.
+
+The ETag check in `cosmos_replace()` doesn't cover this. It protects the time between the Engine's own read and write, not the time a page has been open, and a retry writes the same outdated list again.
+
+The failure mode is a change that disappears without an error. An administrator whose access was removed gets it back, or a fulfilled Reservation loses its network and its range looks free.
+
 ## Querying Azure Resource Graph
 
 End every query in `engine/app/routers/argquery.py` with an `order by` on columns that together identify a row. That's the resource ID for a query that returns one row per resource, and the resource ID followed by the subnet and IP addresses for a query that returns one row per IP configuration. Lowercase IDs with `tolower()`, as Azure doesn't keep their capitalization consistent, and wrap `dynamic` values such as `privateIp` in `tostring()` so they sort as text.

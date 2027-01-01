@@ -35,11 +35,13 @@ import { visuallyHidden } from "@mui/utils";
 
 import {
   getAdmins,
-  replaceAdmins
+  updateAdmins
 } from "@/api/ipamAPI";
 
 import { getMeAsync } from "@/app/slices/ipamSlice";
 import { fetchNotificationsAsync } from "@/features/notifications/notificationsSlice";
+
+import { applyChanges, replaceIfUnchanged } from "@/utils/listChanges";
 
 import {
   callMsGraphUsersFilter,
@@ -228,12 +230,15 @@ export default function Admins() {
 
   const fetchUsers = useMemo(() => throttle((input) => SearchUsers(input), 500), [SearchUsers]);
 
+  const showAdmins = useCallback((saved, edited = saved) => {
+    setLoadedAdmins(saved);
+    setAdmins(edited);
+  }, []);
+
   const refreshData = useCallback(() => {
     (async () => {
       try {
-        const data = await getAdmins();
-        setAdmins(data);
-        setLoadedAdmins(data);
+        showAdmins(await getAdmins());
       } catch (e) {
         console.log("ERROR");
         console.log("------------------");
@@ -242,7 +247,7 @@ export default function Admins() {
         enqueueSnackbar("Error fetching admins", { variant: "error" });
       }
     })();
-  }, [enqueueSnackbar]);
+  }, [showAdmins, enqueueSnackbar]);
 
   useEffect(() => {
     if(!adminLoadedRef.current) {
@@ -280,9 +285,9 @@ export default function Admins() {
     (async () => {
       try {
         setSending(true);
-        await replaceAdmins(admins);
+        // Tested against the list on the page, as an unseen change could end with nobody on it, making everyone an admin
+        showAdmins(await updateAdmins(replaceIfUnchanged(loadedAdmins, admins)));
         enqueueSnackbar("Successfully updated admins", { variant: "success" });
-        refreshData();
         // Changing the admins can end or start setup mode, and change the caller's own role.
         dispatch(fetchNotificationsAsync());
         dispatch(getMeAsync());
@@ -292,6 +297,10 @@ export default function Admins() {
         console.log(e);
         console.log("------------------");
         enqueueSnackbar(e.message, { variant: "error" });
+        // Someone else's change may be why the save was refused, so bring in the latest to review
+        await getAdmins()
+          .then((latest) => showAdmins(latest, applyChanges(latest, loadedAdmins, admins, "id")))
+          .catch(() => {});
       } finally {
         setSending(false);
       }
@@ -390,6 +399,7 @@ export default function Admins() {
               </Tooltip>
               <Autocomplete
                 size="small"
+                disabled={!admins || sending}
                 autoHighlight
                 blurOnSelect={true}
                 forcePopupIcon={false}

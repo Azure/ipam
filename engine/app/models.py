@@ -658,6 +658,8 @@ class Admin(BaseModel):
 
         return data
 
+AdminsUpdate = Annotated[list[JSONPatch], None]
+
 Subscription = Annotated[UUID, None]
 
 Exclusions = Annotated[list[UUID], None]

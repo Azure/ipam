@@ -75,7 +75,7 @@ DESCRIPTIONS = {
     Permission.AZURE_READ_ALL: "See Azure resources through Azure IPAM's own access, beyond your own Azure permissions.",
     Permission.ADMINS_READ: "List Azure IPAM administrators.",
     Permission.ADMINS_CREATE: "Add Azure IPAM administrators.",
-    Permission.ADMINS_UPDATE: "Replace the list of Azure IPAM administrators.",
+    Permission.ADMINS_UPDATE: "Change the list of Azure IPAM administrators.",
     Permission.ADMINS_DELETE: "Remove Azure IPAM administrators.",
     Permission.EXCLUSIONS_READ: "List excluded subscriptions.",
     Permission.EXCLUSIONS_CREATE: "Exclude subscriptions.",

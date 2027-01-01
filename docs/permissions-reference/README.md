@@ -99,7 +99,7 @@ Creating Reservations, viewing and canceling your own and seeing other users' pe
 |---------------------|-------------------------------------------------|---------------------------------------------------------------|---------------|
 | `admins/read`       | List Azure IPAM administrators.                 | `GET /admin/admins` and `GET /admin/admins/{objectId}`        | Administrator |
 | `admins/create`     | Add Azure IPAM administrators.                  | `POST /admin/admins`                                          | Administrator |
-| `admins/update`     | Replace the list of Azure IPAM administrators.  | `PUT /admin/admins`                                           | Administrator |
+| `admins/update`     | Change the list of Azure IPAM administrators.   | `PUT /admin/admins` and `PATCH /admin/admins`                 | Administrator |
 | `admins/delete`     | Remove Azure IPAM administrators.               | `DELETE /admin/admins/{objectId}`                             | Administrator |
 | `exclusions/read`   | List excluded subscriptions.                    | `GET /admin/exclusions`                                       | Administrator |
 | `exclusions/create` | Exclude subscriptions.                          | `POST /admin/exclusions`                                      | Administrator |

@@ -3400,6 +3400,43 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
     }
   }
 
+  Context 'Admins' {
+    # These save the same list or expect a refusal, so the instance's own administrators never change
+
+    # PATCH /api/admin/admins
+    It 'Update Admins with a JSON Patch' {
+      $admins, $adminsStatus = Get-ApiResource '/admin/admins'
+
+      $adminsStatus | Should -Be 200
+
+      $body = @(
+        @{ op = 'test'; path = ''; value = @($admins) }
+        @{ op = 'replace'; path = ''; value = @($admins) }
+      )
+
+      $updated, $updatedStatus = Update-ApiResource '/admin/admins' $body
+
+      $updatedStatus | Should -Be 200
+      @($updated | Select-Object -ExpandProperty id) | Should -Be @($admins | Select-Object -ExpandProperty id)
+    }
+
+    # PATCH /api/admin/admins
+    It 'Reject Admins Update if the List Has Changed Since It Was Read' {
+      $admins, $null = Get-ApiResource '/admin/admins'
+
+      $body = @(
+        @{ op = 'test'; path = ''; value = @($admins) + @{ type = 'Principal'; name = 'Removed'; id = (New-Guid).Guid } }
+        @{ op = 'replace'; path = ''; value = @($admins) }
+      )
+
+      { Update-ApiResource '/admin/admins' $body } | Should -Throw -ExpectedMessage '*409*'
+
+      $current, $null = Get-ApiResource '/admin/admins'
+
+      @($current | Select-Object -ExpandProperty id) | Should -Be @($admins | Select-Object -ExpandProperty id)
+    }
+  }
+
   Context 'Exclusions' {
     # These save the same list or expect a refusal, so the instance's own exclusions never change
 

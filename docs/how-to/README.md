@@ -39,6 +39,8 @@ Type a name in the search bar to find matches in Microsoft Entra ID, then select
 
 To remove an administrator, select its row, then select **Delete** on that row. The **Save** button in the upper-right corner appears only when you have unsaved changes. Select it to save the updated list.
 
+If another administrator has changed the list since you opened the page, nothing is saved and a message tells you so. The page then shows the latest list with your changes still in place. Check it, and select **Save** again if you still have unsaved changes.
+
 ![Azure IPAM Admins Config](./images/ipam_admin_user_delete.png)
 
 ## Subscription Exclusion/Inclusion

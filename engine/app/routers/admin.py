@@ -11,7 +11,7 @@ from app.dependencies import (
     get_tenant_id,
     get_token_auth_header,
 )
-from app.models import Admin, ExclusionsUpdate, Subscription
+from app.models import Admin, AdminsUpdate, ExclusionsUpdate, Subscription
 from app.notifications import recheck
 from app.permissions import Permission, requires
 from app.routers.common.cosmos import (
@@ -46,6 +46,12 @@ async def new_admin_db(admin_list, exclusion_list, tenant_id):
 
     return query_results
 
+def check_unique_admins(ids):
+    """Refuse a list of administrators if anyone is on it more than once."""
+
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status_code=400, detail="List contains one or more duplicate objectId's.")
+
 async def check_subscriptions(subscriptions):
     """Refuse a list of subscription IDs if any of them doesn't exist."""
 
@@ -57,6 +63,8 @@ async def check_subscriptions(subscriptions):
 
     if invalid_subscriptions:
         raise HTTPException(status_code=400, detail="One or more invalid subscriptions id's provided.")
+
+ADMINS_PATCH_RULES = list_patch_rules(Admin, "Invalid administrator in list.")
 
 EXCLUSIONS_PATCH_RULES = list_patch_rules(Subscription, "Invalid subscription ID in list.")
 
@@ -153,11 +161,7 @@ async def update_admins(
         - **id**: Azure AD ObjectID for the Administrator user Service Principal
     """
 
-    id_list = [x.id for x in admin_list]
-    unique_admins = len(set(id_list)) == len(admin_list)
-
-    if not unique_admins:
-        raise HTTPException(status_code=400, detail="List contains one or more duplicate objectId's.")
+    check_unique_admins([x.id for x in admin_list])
 
     admin_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'admin'", tenant_id)
 
@@ -173,6 +177,56 @@ async def update_admins(
     await recheck("setup")
 
     return PlainTextResponse(status_code=status.HTTP_200_OK)
+
+@router.patch(
+    "/admins",
+    summary = "Update IPAM Admins",
+    response_model = list[Admin],
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.ADMINS_UPDATE))]
+)
+@cosmos_retry(
+    max_retry = 5,
+    error_msg = "Error updating admins, please try again."
+)
+async def patch_admins(
+    updates: AdminsUpdate,
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
+):
+    """
+    Update the list of IPAM Administrators with a JSON patch.
+
+    The patch applies to the list as **GET** returns it. Start with a **test** operation to change the list only if it's still the one you read. If it isn't, nothing is changed and the response is **409**.
+
+    Allowed operations:
+    - **add**
+    - **remove**
+    - **replace**
+    - **test**
+
+    Any other operation is ignored.
+    """
+
+    admin_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'admin'", tenant_id)
+
+    current = [Admin(**x).model_dump(mode='json') for x in admin_query[0]['admins']] if admin_query else []
+    admins = await patch_list(current, updates, ADMINS_PATCH_RULES)
+
+    check_unique_admins([x['id'] for x in admins])
+
+    if not admin_query:
+        await new_admin_db(admins, [], tenant_id)
+    else:
+        admin_data = copy.deepcopy(admin_query[0])
+
+        admin_data['admins'] = admins
+
+        await cosmos_replace(admin_query[0], admin_data)
+
+    await recheck("setup")
+
+    return admins
 
 @router.get(
     "/admins/{objectId}",
