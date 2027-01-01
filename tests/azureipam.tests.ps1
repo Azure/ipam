@@ -769,7 +769,7 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
 
       $body = @(
         @{ op = 'test'; path = ''; value = @($current) }
-        @{ op = 'replace'; path = ''; value = @($current | Where-Object id -ne $script:newNetB.Id) }
+        @{ op = 'replace'; path = ''; value = @($current | Where-Object { $_.id -ne $script:newNetB.Id }) }
       )
 
       $updated, $updatedStatus = Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/networks' $body

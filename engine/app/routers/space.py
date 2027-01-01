@@ -92,7 +92,12 @@ from app.routers.common.names import (
     target_item,
     target_items,
 )
-from app.routers.common.patch import PatchRule, list_patch_rules, patch_list, scrub_patch
+from app.routers.common.patch import (
+    PatchRule,
+    list_patch_rules,
+    patch_list,
+    scrub_patch,
+)
 from app.routers.common.validation import (
     BLOCK_NAME,
     EXTENDPOINT_DESC,
