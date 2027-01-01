@@ -58,12 +58,12 @@ Paths are relative to the `/api` base path, as in the [API documentation](/api/R
 
 ### Block Network Associations
 
-| Permission            | Allows                                          | Routes and Decisions                                     | Held By       |
-|-----------------------|-------------------------------------------------|----------------------------------------------------------|---------------|
-| `associations/read`   | List the networks associated with a Block.      | `GET /spaces/{space}/blocks/{block}/networks`            | Administrator, User |
-| `associations/create` | Associate a network with a Block.               | `POST /spaces/{space}/blocks/{block}/networks`           | Administrator |
-| `associations/update` | Replace the networks associated with a Block.   | `PUT /spaces/{space}/blocks/{block}/networks`            | Administrator |
-| `associations/delete` | Remove networks from a Block.                   | `DELETE /spaces/{space}/blocks/{block}/networks`         | Administrator |
+| Permission            | Allows                                       | Routes and Decisions                                                                              | Held By             |
+|-----------------------|----------------------------------------------|---------------------------------------------------------------------------------------------------|---------------------|
+| `associations/read`   | List the networks associated with a Block.   | `GET /spaces/{space}/blocks/{block}/networks`                                                     | Administrator, User |
+| `associations/create` | Associate a network with a Block.            | `POST /spaces/{space}/blocks/{block}/networks`                                                    | Administrator       |
+| `associations/update` | Change the networks associated with a Block. | `PUT /spaces/{space}/blocks/{block}/networks` and `PATCH /spaces/{space}/blocks/{block}/networks` | Administrator       |
+| `associations/delete` | Remove networks from a Block.                | `DELETE /spaces/{space}/blocks/{block}/networks`                                                  | Administrator       |
 
 Users can still associate a virtual network they own without `associations/create`, by creating a Reservation and tagging the virtual network with its ID. See [Using the Reservation Tag](/how-to/README.md#using-the-reservation-tag).
 

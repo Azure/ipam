@@ -192,7 +192,7 @@ BeforeAll {
 	    [hashtable[]]$body
     )
 
-    $jsonBody = $body | ConvertTo-Json -AsArray
+    $jsonBody = $body | ConvertTo-Json -AsArray -Depth 5
 
     Invoke-ApiRequest -method Patch -resource $resource -body $jsonBody
   }
@@ -759,6 +759,68 @@ Describe 'Azure IPAM API Integration Tests' -Tag @('Integration') {
       ($networks | Select-Object -ExpandProperty id) | Should -Contain $script:newNetA.Id
       ($networks | Select-Object -ExpandProperty id) | Should -Contain $script:newNetB.Id
       ($networks | Select-Object -ExpandProperty id) | Should -Not -Contain $script:newNetD.Id
+    }
+
+    # PATCH /api/spaces/{space}/blocks/{block}/networks
+    It 'Update Block Virtual Networks with a JSON Patch' {
+      $current, $currentStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/networks'
+
+      $currentStatus | Should -Be 200
+
+      $body = @(
+        @{ op = 'test'; path = ''; value = @($current) }
+        @{ op = 'replace'; path = ''; value = @($current | Where-Object id -ne $script:newNetB.Id) }
+      )
+
+      $updated, $updatedStatus = Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/networks' $body
+
+      $updatedStatus | Should -Be 200
+
+      ($updated | Select-Object -ExpandProperty id) | Should -Contain $script:newNetA.Id
+      ($updated | Select-Object -ExpandProperty id) | Should -Not -Contain $script:newNetB.Id
+
+      $script:outdatedNets = $current
+    }
+
+    # PATCH /api/spaces/{space}/blocks/{block}/networks
+    It 'Reject Block Network Update if the Networks Have Changed Since They Were Read' {
+      $body = @(
+        @{ op = 'test'; path = ''; value = @($script:outdatedNets) }
+        @{ op = 'replace'; path = ''; value = @() }
+      )
+
+      { Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/networks' $body } | Should -Throw -ExpectedMessage '*409*'
+
+      $networks, $networksStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/networks'
+
+      $networksStatus | Should -Be 200
+
+      ($networks | Select-Object -ExpandProperty id) | Should -Contain $script:newNetA.Id
+    }
+
+    # PATCH /api/spaces/{space}/blocks/{block}/networks
+    It 'Reject Block Network Update if Any In-Block Prefix Overlaps Existing Network' {
+      $body = @(
+        @{ op = 'add'; path = '/-'; value = @{ id = $script:newNetD.Id } }
+      )
+
+      { Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/networks' $body } | Should -Throw -ExpectedMessage '*400*'
+    }
+
+    # PATCH /api/spaces/{space}/blocks/{block}/networks
+    It 'Add a Virtual Network to Block with a JSON Patch' {
+      $body = @(
+        @{ op = 'add'; path = '/-'; value = @{ id = $script:newNetB.Id } }
+      )
+
+      Update-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/networks' $body
+
+      $networks, $networksStatus = Get-ApiResource '/spaces/TestSpaceA/blocks/TestBlockA/networks'
+
+      $networksStatus | Should -Be 200
+
+      ($networks | Select-Object -ExpandProperty id) | Should -Contain $script:newNetA.Id
+      ($networks | Select-Object -ExpandProperty id) | Should -Contain $script:newNetB.Id
     }
 
     # POST /api/spaces/{space}/blocks/{block}/networks

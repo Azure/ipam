@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import PlainTextResponse
 from netaddr import IPAddress, IPNetwork, IPSet
+from pydantic import TypeAdapter
 
 from app.dependencies import (
     UNAUTHORIZED,
@@ -49,6 +50,7 @@ from app.models import (
     SpaceUpdate,
     SpaceUtil,
     VNet,
+    VNetsPatch,
     VNetsUpdate,
     timestamp_now,
 )
@@ -188,6 +190,80 @@ def add_block_utilization(block, nets, expand):
             ext_subnet['used'] = len(ext_subnet['endpoints'])
 
             ext['used'] += ext_subnet['size']
+
+async def checked_block_vnets(target_block, vnets, token):
+    """Check that a Block can hold the networks with the IDs in ``vnets``, and return them as it stores them."""
+
+    # Azure reports resource IDs with inconsistent casing, so IDs that differ only in case are the same network
+    unique_nets = len(vnets) == len({vnet.lower() for vnet in vnets})
+
+    if not unique_nets:
+        raise HTTPException(status_code=400, detail="List contains duplicate networks.")
+
+    # Occupancy check for overlap against every network in the Block.
+    net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
+
+    invalid_nets = []
+    outside_block_cidr = []
+    net_overlap = []
+    resv_overlap = []
+    ext_overlap = []
+    net_ipset = IPSet([])
+    resv_cidrs = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledAt'])
+    ext_cidrs = IPSet(x['cidr'] for x in target_block['externals'])
+
+    for v in vnets:
+        target_net = next((x for x in net_list if x['id'].lower() == v.lower()), None)
+
+        if not target_net:
+            invalid_nets.append(v)
+        else:
+            target_cidrs = prefixes_in_block(target_net['prefixes'], target_block['cidr'])
+
+            if not target_cidrs:
+                outside_block_cidr.append(v)
+            else:
+                target_ipset = IPSet(target_cidrs)
+
+                # Compared per network rather than against the merged set, so the caller is told
+                # which of the networks it submitted is the problem.
+                if target_ipset & resv_cidrs:
+                    resv_overlap.append(v)
+
+                if target_ipset & ext_cidrs:
+                    ext_overlap.append(v)
+
+                if not net_ipset & target_ipset:
+                    net_ipset.update(target_ipset)
+                else:
+                    net_overlap.append(v)
+
+    if len(invalid_nets) > 0:
+        raise HTTPException(status_code=400, detail=f"Invalid network ID(s): {invalid_nets}")
+
+    if net_overlap:
+        raise HTTPException(status_code=400, detail=f"Network list contains overlapping CIDRs: {net_overlap}")
+
+    if resv_overlap:
+        raise HTTPException(status_code=400, detail=f"Network list contains CIDR(s) that overlap outstanding reservations: {resv_overlap}")
+
+    if ext_overlap:
+        raise HTTPException(status_code=400, detail=f"Network list contains CIDR(s) that overlap external networks: {ext_overlap}")
+
+    if len(outside_block_cidr) > 0:
+        raise HTTPException(status_code=400, detail=f"Network CIDR(s) not within Block CIDR: {outside_block_cidr}")
+
+    new_net_list = []
+
+    for net in vnets:
+        new_net = {
+            "id": net,
+            "active": True
+        }
+
+        new_net_list.append(new_net)
+
+    return new_net_list
 
 async def valid_space_name_update(name, space_id, tenant_id):
     """Spaces are separate documents, so the others are queried, leaving out the one being renamed by its ID."""
@@ -1374,76 +1450,61 @@ async def update_block_vnets(
 
     target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-    # Azure reports resource IDs with inconsistent casing, so IDs that differ only in case are the same network
-    unique_nets = len(vnets) == len({vnet.lower() for vnet in vnets})
+    target_block['vnets'] = await checked_block_vnets(target_block, vnets, token)
 
-    if not unique_nets:
-        raise HTTPException(status_code=400, detail="List contains duplicate networks.")
+    await cosmos_replace(stored_space, target_space)
 
-    # Occupancy check for overlap against every network in the Block.
-    net_list = await fetch_network_prefixes(token, scope=AzureScope.SYSTEM)
+    return target_block['vnets']
 
-    invalid_nets = []
-    outside_block_cidr = []
-    net_overlap = []
-    resv_overlap = []
-    ext_overlap = []
-    net_ipset = IPSet([])
-    resv_cidrs = IPSet(x['cidr'] for x in target_block['resv'] if not x['settledAt'])
-    ext_cidrs = IPSet(x['cidr'] for x in target_block['externals'])
+@router.patch(
+    "/{space}/blocks/{block}/networks",
+    summary = "Update Block Networks",
+    response_model = list[Network],
+    status_code = 200,
+    dependencies = [Depends(requires(Permission.ASSOCIATIONS_UPDATE))]
+)
+@cosmos_retry(
+    max_retry = 5,
+    error_msg = "Error updating block networks, please try again."
+)
+async def patch_block_vnets(
+    updates: VNetsPatch,
+    space: str = Path(..., description="Name of the target Space"),
+    block: str = Path(..., description="Name of the target Block"),
+    token: str = Depends(get_token_auth_header),
+    tenant_id: str = Depends(get_tenant_id)
+):
+    """
+    Update the list of networks currently associated to the target Block with a JSON patch.
 
-    for v in vnets:
-        target_net = next((x for x in net_list if x['id'].lower() == v.lower()), None)
+    The patch applies to the list as **GET** returns it. Start with a **test** operation to change the list only if it's still the one you read. If it isn't, nothing is changed and the response is **409**.
 
-        if not target_net:
-            invalid_nets.append(v)
-        else:
-            target_cidrs = prefixes_in_block(target_net['prefixes'], target_block['cidr'])
+    Allowed operations:
+    - **add**
+    - **remove**
+    - **replace**
+    - **test**
+    """
 
-            if not target_cidrs:
-                outside_block_cidr.append(v)
-            else:
-                target_ipset = IPSet(target_cidrs)
+    space_query = await cosmos_query("SELECT * FROM c WHERE c.type = 'space' AND LOWER(c.name) = LOWER(@space)", tenant_id, [{"name": "@space", "value": space}])
+    stored_space = target_item(space_query, space, "Space", "Invalid space name.")
+    target_space = copy.deepcopy(stored_space)
 
-                # Compared per network rather than against the merged set, so the caller is told
-                # which of the networks it submitted is the problem.
-                if target_ipset & resv_cidrs:
-                    resv_overlap.append(v)
+    target_block = target_item(target_space['blocks'], block, "Block", "Invalid block name.")
 
-                if target_ipset & ext_cidrs:
-                    ext_overlap.append(v)
+    # A test compares with the list the caller read, so the patch is applied to the list as the API returns it
+    network_list = TypeAdapter(list[Network])
+    current_nets = network_list.dump_python(network_list.validate_python(target_block['vnets']))
 
-                if not net_ipset & target_ipset:
-                    net_ipset.update(target_ipset)
-                else:
-                    net_overlap.append(v)
+    try:
+        patch = jsonpatch.JsonPatch([x.model_dump(exclude_unset=True) for x in updates])
+        vnets = [x.id for x in network_list.validate_python(patch.apply(current_nets))]
+    except jsonpatch.JsonPatchTestFailed:
+        raise HTTPException(status_code=409, detail="The networks in this Block have changed since they were read, so nothing was saved. Please review and try again.")
+    except (jsonpatch.JsonPatchException, jsonpatch.JsonPointerException, TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid JSON patch, please review and try again.")
 
-    if len(invalid_nets) > 0:
-        raise HTTPException(status_code=400, detail=f"Invalid network ID(s): {invalid_nets}")
-
-    if net_overlap:
-        raise HTTPException(status_code=400, detail=f"Network list contains overlapping CIDRs: {net_overlap}")
-
-    if resv_overlap:
-        raise HTTPException(status_code=400, detail=f"Network list contains CIDR(s) that overlap outstanding reservations: {resv_overlap}")
-
-    if ext_overlap:
-        raise HTTPException(status_code=400, detail=f"Network list contains CIDR(s) that overlap external networks: {ext_overlap}")
-
-    if len(outside_block_cidr) > 0:
-        raise HTTPException(status_code=400, detail=f"Network CIDR(s) not within Block CIDR: {outside_block_cidr}")
-
-    new_net_list = []
-
-    for net in vnets:
-        new_net = {
-            "id": net,
-            "active": True
-        }
-
-        new_net_list.append(new_net)
-
-    target_block['vnets'] = new_net_list
+    target_block['vnets'] = await checked_block_vnets(target_block, vnets, token)
 
     await cosmos_replace(stored_space, target_space)
 

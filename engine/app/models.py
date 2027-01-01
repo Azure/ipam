@@ -585,6 +585,8 @@ ExtEndpointUpdate = Annotated[list[JSONPatch], None]
 
 VNetsUpdate = Annotated[list[str], None]
 
+VNetsPatch = Annotated[list[JSONPatch], None]
+
 ExtNetsUpdate = Annotated[list[ExtNet], None]
 
 DeleteExtEndpointsReq = Annotated[list[str], None]

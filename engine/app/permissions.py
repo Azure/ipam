@@ -64,7 +64,7 @@ DESCRIPTIONS = {
     Permission.BLOCKS_DELETE: "Delete Blocks.",
     Permission.ASSOCIATIONS_READ: "List the networks associated with a Block.",
     Permission.ASSOCIATIONS_CREATE: "Associate a network with a Block.",
-    Permission.ASSOCIATIONS_UPDATE: "Replace the networks associated with a Block.",
+    Permission.ASSOCIATIONS_UPDATE: "Change the networks associated with a Block.",
     Permission.ASSOCIATIONS_DELETE: "Remove networks from a Block.",
     Permission.EXTERNALS_READ: "Read External Networks, and their subnets and endpoints.",
     Permission.EXTERNALS_CREATE: "Create External Networks, and their subnets and endpoints.",

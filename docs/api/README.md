@@ -381,9 +381,10 @@ The API base path for Virtual Network Association operations is:
 | `GET` | `/spaces/{space}/blocks/{block}/networks` | List currently associated virtual networks |
 | `POST` | `/spaces/{space}/blocks/{block}/networks` | Add a single virtual network association |
 | `PUT` | `/spaces/{space}/blocks/{block}/networks` | Replace all associations (full replacement) |
+| `PATCH` | `/spaces/{space}/blocks/{block}/networks` | Update associations (JSON Patch) |
 | `DELETE` | `/spaces/{space}/blocks/{block}/networks` | Remove one or more associations |
 
-> **NOTE:** Every signed-in user can call `GET /available` and `GET /networks`. The other association endpoints (`POST`, `PUT` and `DELETE`) are restricted to Azure IPAM administrators, and return `403 Forbidden` to anyone else.
+> **NOTE:** Every signed-in user can call `GET /available` and `GET /networks`. The other association endpoints (`POST`, `PUT`, `PATCH` and `DELETE`) are restricted to Azure IPAM administrators, and return `403 Forbidden` to anyone else.
 >
 > When an administrator calls `GET /available`, the Azure Resource Graph query runs with the application's service principal credentials, returning networks across the entire tenant. When any other user calls the same endpoint, the query runs on the user's behalf, so only networks in Azure subscriptions the user has RBAC read access to are returned, along with every network already associated with the Block, which is part of the address plan. `GET /networks` only ever returns networks already associated with the Block, which are shared with every user, so with `expand=true` it returns full details for all of them, whoever calls it.
 
@@ -496,7 +497,7 @@ The virtual network must meet all eligibility requirements: its address space mu
 
 #### Replace All Associations
 
-This replaces the Block's entire association list with the provided array of resource IDs. It's useful when you want to set the exact list of associated networks in a single call. The UI also uses it when you select **Save**, after applying your changes to the Block's latest list.
+This replaces the Block's entire association list with the provided array of resource IDs. It's useful when you want to set the exact list of associated networks in a single call.
 
 ```powershell
 $body = @(
@@ -523,7 +524,47 @@ The following validations are enforced:
 - No CIDR overlap with unsettled Reservations or External Networks in the Block
 
 > [!WARNING]
-> This replaces the whole list. Any associated virtual network that isn't in the new list is disassociated.
+> This replaces the whole list. Any associated virtual network that isn't in the new list is disassociated, including one that was associated after you read the list. To avoid that, [update the associations](#update-associations) instead.
+
+#### Update Associations
+
+Change the list with a [JSON Patch](https://datatracker.ietf.org/doc/html/rfc6902) that starts with a `test` operation, so it only applies if the list is still the one you read. This protects changes made in the meantime by another administrator, or by Azure IPAM when it fulfills a Reservation. The UI does this when you select **Save**.
+
+This example adds one virtual network and removes another:
+
+```powershell
+$uri = "https://$ipamHost/api/spaces/$space/blocks/$block/networks"
+$addId = "/subscriptions/<subscription-id>/resourceGroups/<vnet-rg>/providers/Microsoft.Network/virtualNetworks/<vnet-to-add>"
+$removeId = "/subscriptions/<subscription-id>/resourceGroups/<vnet-rg>/providers/Microsoft.Network/virtualNetworks/<vnet-to-remove>"
+
+# Get the Current Associations
+$current = Invoke-RestMethod `
+    -Method 'Get' `
+    -Uri $uri `
+    -Authentication 'Bearer' `
+    -Token $accessToken `
+    -Headers $headers
+
+$updated = @($current | Where-Object id -ne $removeId) + @{ id = $addId }
+
+# Update Them if They Haven't Changed
+$body = @(
+    @{ op = 'test'; path = ''; value = @($current) }
+    @{ op = 'replace'; path = ''; value = $updated }
+) | ConvertTo-Json -Depth 5
+
+$response = Invoke-RestMethod `
+    -Method 'Patch' `
+    -Uri $uri `
+    -Authentication 'Bearer' `
+    -Token $accessToken `
+    -Headers $headers `
+    -Body $body
+```
+
+If the list has changed since you read it, the response is `409 Conflict` and nothing is changed. Read the list again and repeat the update.
+
+The `add`, `remove`, `replace` and `test` operations are supported, and the resulting list must pass the same validations as when you [replace all associations](#replace-all-associations). The response is the Block's updated list of associations. Only the `id` of each network is used, since Azure IPAM maintains `active` itself.
 
 #### Remove Associations
 
