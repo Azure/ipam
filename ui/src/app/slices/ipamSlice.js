@@ -10,7 +10,7 @@ import {
   createBlock,
   updateBlock,
   deleteBlock,
-  replaceBlockNetworks,
+  updateBlockNetworks,
   createBlockExternal,
   updateBlockExternal,
   deleteBlockExternal,
@@ -192,11 +192,11 @@ export const deleteBlockAsync = createAsyncThunk(
   }
 );
 
-export const replaceBlockNetworksAsync = createAsyncThunk(
-  'ipam/replaceBlockNetworks',
+export const updateBlockNetworksAsync = createAsyncThunk(
+  'ipam/updateBlockNetworks',
   async (args, { rejectWithValue }) => {
     try {
-      const response = await replaceBlockNetworks(args.space, args.block, args.body);
+      const response = await updateBlockNetworks(args.space, args.block, args.body);
 
       return response;
     } catch (err) {
@@ -620,7 +620,7 @@ export const ipamSlice = createSlice({
         console.log(action);
         throw action.payload;
       })
-      .addCase(replaceBlockNetworksAsync.fulfilled, (state, action) => {
+      .addCase(updateBlockNetworksAsync.fulfilled, (state, action) => {
         const spaceName = action.meta.arg.space;
         const blockName = action.meta.arg.block;
 
@@ -662,8 +662,8 @@ export const ipamSlice = createSlice({
           state.vHubs = state.vHubs.map(reassociate);
         }
       })
-      .addCase(replaceBlockNetworksAsync.rejected, (state, action) => {
-        console.log("replaceBlockNetworksAsync Rejected");
+      .addCase(updateBlockNetworksAsync.rejected, (state, action) => {
+        console.log("updateBlockNetworksAsync Rejected");
         console.log(action);
         throw action.payload;
       })

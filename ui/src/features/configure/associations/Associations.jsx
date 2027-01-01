@@ -37,7 +37,7 @@ import {
   selectBlocks,
   selectSubscriptions,
   fetchSpacesAsync,
-  replaceBlockNetworksAsync,
+  updateBlockNetworksAsync,
   getAdminStatus
 } from "@/app/slices/ipamSlice";
 
@@ -335,12 +335,17 @@ const Associations = () => {
       try {
         setSending(true);
 
-        // Saving replaces the whole list, so it starts from what's saved now
         const { vnets: latest } = await fetchBlock(selectedBlock.parentSpace, selectedBlock.name);
-        const saved = await dispatch(replaceBlockNetworksAsync({
+        const networks = applyChanges(latest, loadedRows, selectedRows).map(({ id }) => ({ id }));
+
+        // The test refuses the save if the Block's networks have changed since they were read above
+        const saved = await dispatch(updateBlockNetworksAsync({
           space: selectedBlock.parentSpace,
           block: selectedBlock.name,
-          body: applyChanges(latest, loadedRows, selectedRows).map(({ id }) => id)
+          body: [
+            { op: "test", path: "", value: latest },
+            { op: "replace", path: "", value: networks }
+          ]
         })).unwrap();
 
         applySelection(vNets, saved);

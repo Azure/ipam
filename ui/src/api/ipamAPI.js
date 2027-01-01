@@ -156,10 +156,10 @@ export function fetchBlockNetworks(space, block, options) {
   return api.get(url, options);
 }
 
-export function replaceBlockNetworks(space, block, body) {
+export function updateBlockNetworks(space, block, body) {
   const url = new URL(`${ENGINE_URL}/api/spaces/${space}/blocks/${block}/networks`);
 
-  return api.put(url, body);
+  return api.patch(url, body);
 }
 
 export function createBlockExternal(space, block, body) {
